@@ -1,0 +1,176 @@
+/**
+ * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql).
+ *
+ * Todo pasa por RPC: las tablas viven en el esquema `private` y nadie de la
+ * API las ve. Las funciones no piden sesión (confianza total: cualquiera con el
+ * enlace de la mesa puede tocarla); el id de la mesa, un uuid que sólo va en el
+ * enlace, es lo que la protege.
+ *
+ * Tiempo real: cada escritura emite un Broadcast público `cambio` con la
+ * versión nueva en el canal `mesa:<canal>`. El mensaje no lleva datos; quien lo
+ * recibe vuelve a leer la mesa (ver ../Mesa/useMesaCompartida.ts).
+ */
+import { getSupabase } from "./client";
+import { parsearMesa, type MesaCompartida } from "../Mesa/estadoMesa";
+import type { DinastiaLE } from "../Mesa/dinastias";
+
+/** Mismo tope que la capa de lectura (../data/supabaseSource.ts). */
+const TIMEOUT_MS = 10_000;
+
+interface RespuestaRpc<T> {
+  data: T | null;
+  error: { message: string } | null;
+}
+
+async function llamar<T>(
+  ejecutar: (signal: AbortSignal) => PromiseLike<RespuestaRpc<T>>
+): Promise<T | null> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const { data, error } = await ejecutar(signal);
+  if (error) {
+    // El aborto por tope no lanza: llega como error. Se reconoce por la señal
+    // (ver la nota de fetchAllPages).
+    if (signal.aborted) {
+      throw new Error(`La base de datos no ha respondido en ${TIMEOUT_MS / 1000} s.`);
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export interface MesaCreada {
+  id: string;
+  claveHost: string;
+  canal: string;
+}
+
+export interface DatosNuevaMesa {
+  /** En orden de asiento. */
+  jugadores: string[];
+  /** Índice del rey en `jugadores`. */
+  rey: number;
+  nivel: number;
+  isRanked: boolean;
+  numPartida: number | null;
+  torneoId: number | null;
+}
+
+export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
+  const r = await llamar((signal) =>
+    getSupabase()
+      .rpc("crear_mesa", {
+        p_payload: {
+          jugadores: datos.jugadores,
+          rey: datos.rey,
+          nivel: datos.nivel,
+          is_ranked: datos.isRanked,
+          num_partida: datos.numPartida,
+          torneo_id: datos.torneoId,
+        },
+      })
+      .abortSignal(signal)
+  );
+  const o = (r ?? {}) as Record<string, unknown>;
+  if (typeof o.id !== "string" || typeof o.clave_host !== "string" || typeof o.canal !== "string") {
+    throw new Error("La base de datos no ha devuelto la mesa creada.");
+  }
+  return { id: o.id, claveHost: o.clave_host, canal: o.canal };
+}
+
+/** La mesa enmascarada, o null si no existe o ha caducado. */
+export async function leerMesa(id: string): Promise<MesaCompartida | null> {
+  return parsearMesa(
+    await llamar((signal) => getSupabase().rpc("leer_mesa", { p_id: id }).abortSignal(signal))
+  );
+}
+
+/** La mesa completa (también los stealth sin revelar). Null si la clave no vale. */
+export async function leerMesaHost(
+  id: string,
+  claveHost: string
+): Promise<MesaCompartida | null> {
+  return parsearMesa(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("leer_mesa_host", { p_id: id, p_clave_host: claveHost })
+        .abortSignal(signal)
+    )
+  );
+}
+
+export async function reclamarAsiento(id: string, posicion: number): Promise<void> {
+  await llamar((signal) =>
+    getSupabase().rpc("reclamar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+  );
+}
+
+export async function liberarAsiento(id: string, posicion: number): Promise<void> {
+  await llamar((signal) =>
+    getSupabase().rpc("liberar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+  );
+}
+
+/** excelId null: quita el personaje. Cambiar de carta borra la dinastía y el revelado. */
+export async function elegirPersonaje(
+  id: string,
+  posicion: number,
+  carta: { excelId: number; esStealth: boolean; esLe: boolean } | null
+): Promise<void> {
+  await llamar((signal) =>
+    getSupabase()
+      .rpc("elegir_personaje", {
+        p_id: id,
+        p_posicion: posicion,
+        // Los tipos generados no saben que la función admite null.
+        p_excel_id: (carta?.excelId ?? null) as number,
+        p_es_stealth: carta?.esStealth ?? false,
+        p_es_le: carta?.esLe ?? false,
+      })
+      .abortSignal(signal)
+  );
+}
+
+export async function elegirDinastia(
+  id: string,
+  posicion: number,
+  dinastia: DinastiaLE | null
+): Promise<void> {
+  await llamar((signal) =>
+    getSupabase()
+      .rpc("elegir_dinastia", {
+        p_id: id,
+        p_posicion: posicion,
+        p_dinastia: dinastia as string,
+      })
+      .abortSignal(signal)
+  );
+}
+
+export async function revelarPersonaje(id: string, posicion: number): Promise<void> {
+  await llamar((signal) =>
+    getSupabase().rpc("revelar_personaje", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+  );
+}
+
+/**
+ * Se suscribe a los avisos de cambio de una mesa. `onEstado(true)` cuando la
+ * suscripción está viva y `false` si se cae (entonces la web relee por su
+ * cuenta cada pocos segundos). Devuelve la función para darse de baja.
+ */
+export function suscribirMesa(
+  canal: string,
+  onCambio: (payload: unknown) => void,
+  onEstado: (conectado: boolean) => void
+): () => void {
+  const supabase = getSupabase();
+  // Canal público (sin `private: true`): la BD emite con private => false y
+  // anon tiene que poder escuchar sin sesión.
+  const ch = supabase
+    .channel(`mesa:${canal}`)
+    .on("broadcast", { event: "cambio" }, (mensaje) => onCambio(mensaje.payload))
+    .subscribe((estado) => onEstado(estado === "SUBSCRIBED"));
+  return () => {
+    onEstado(false);
+    void supabase.removeChannel(ch);
+  };
+}

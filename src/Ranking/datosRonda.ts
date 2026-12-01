@@ -20,7 +20,7 @@ import {
 } from "./niveles";
 
 /** De dónde sale el nivel con el que arranca el desplegable del modal. */
-export type OrigenNivel = "propia" | "anterior" | "automatico";
+export type OrigenNivel = "propia" | "mesa" | "anterior" | "automatico";
 
 export interface ValoresInicialesRonda {
   nivel: number;
@@ -40,6 +40,9 @@ const nivelValido = (nivel: unknown): nivel is number =>
  * Los valores con los que nace el modal de la ronda `ronda` (empezando en 1).
  *
  *   1. Los de la propia ronda, si ya se envió con Submit (o se importó).
+ *   1b. Si no, los de la Mesa compartida de la ronda, si se creó: el host los
+ *      eligió al crearla (paso 3 del asistente) y la mesa ya ofreció los
+ *      personajes de ese nivel.
  *   2. Si no, los de la ronda ANTERIOR más cercana que los tenga. En un torneo
  *      se juega casi siempre al mismo nivel; si alguien sube a mitad, se cambia
  *      una vez y las siguientes lo heredan.
@@ -55,7 +58,8 @@ const nivelValido = (nivel: unknown): nivel is number =>
 export function valoresInicialesRonda(
   gameScores: readonly (GameScore | null | undefined)[],
   ronda: number,
-  nivelAutomatico: number | null
+  nivelAutomatico: number | null,
+  mesa: { nivel: number; isRanked: boolean } | null = null
 ): ValoresInicialesRonda {
   const propia = gameScores[ronda - 1];
 
@@ -64,9 +68,16 @@ export function valoresInicialesRonda(
   if (nivelValido(propia?.nivel)) {
     nivel = Number(propia!.nivel);
     origenNivel = "propia";
+  } else if (mesa && nivelValido(mesa.nivel)) {
+    nivel = Number(mesa.nivel);
+    origenNivel = "mesa";
   }
   let isRanked: boolean | null =
-    typeof propia?.isRanked === "boolean" ? propia.isRanked : null;
+    typeof propia?.isRanked === "boolean"
+      ? propia.isRanked
+      : mesa
+        ? mesa.isRanked
+        : null;
 
   for (let r = ronda - 1; r >= 1 && (nivel === null || isRanked === null); r -= 1) {
     const anterior = gameScores[r - 1];

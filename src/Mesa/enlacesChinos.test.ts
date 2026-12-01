@@ -24,7 +24,7 @@ describe("enlaces chinos del personaje", () => {
 
   it.each([
     ["HL", "sgs"],
-    ["手机", "msgs"],
+    ["Mobile", "msgs"],
     ["OL", "sgsol"],
     ["欢乐杀", "hsgs"],
   ])("elige Biwiki para el servidor %s", (servidor, ruta) => {

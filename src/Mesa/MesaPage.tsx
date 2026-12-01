@@ -5,12 +5,18 @@ import type { Personaje, PersonajeFragmentoTexto } from "../data";
 import {
   crearSearchFicha,
   leerAsientosMesa,
-  leerFilaFicha,
+  leerExcelIdFicha,
   posicionAsiento,
-  quitarFilaFicha,
-  siguienteFilaFicha,
+  quitarExcelIdFicha,
+  siguienteExcelIdFicha,
 } from "./mesa";
 import { crearEnlacesChinos } from "./enlacesChinos";
+import { ILUSTRACION_STEALTH, nombreEnMesa } from "./ilustraciones";
+import IlustracionPersonaje from "./IlustracionPersonaje";
+import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
+import { useMesaCompartida } from "./useMesaCompartida";
+import PanelMesaCompartida from "./PanelMesaCompartida";
+import { COLOR_DINASTIA } from "./dinastias";
 import "./Mesa.css";
 
 type PanelFicha = "faq" | "lore" | "metadata" | "chino";
@@ -144,12 +150,26 @@ function IconoLupa({ signo }: { signo: "mas" | "menos" }) {
 export default function MesaPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  /*
+   * Dos clases de enlace:
+   *   - `?m=<uuid>`: Mesa compartida, guardada en la BD y al día en vivo
+   *     (estadoMesa.ts, BD/migration/pg/27). La que crea Ranking desde 2026-12.
+   *   - `?jugadores=…&personajes=…`: el estado entero en la URL (mesa.ts). Los
+   *     enlaces ya compartidos siguen funcionando.
+   */
+  const idMesa = leerIdMesa(location.search);
+  const compartida = useMesaCompartida(idMesa);
   const asientosDesdeUrl = useMemo(
-    () => leerAsientosMesa(location.search),
-    [location.search]
+    () =>
+      idMesa
+        ? compartida.mesa
+          ? asientosParaPintar(compartida.mesa)
+          : null
+        : leerAsientosMesa(location.search),
+    [idMesa, compartida.mesa, location.search]
   );
   const totalJugadores = asientosDesdeUrl?.length ?? 0;
-  const filaSeleccionada = leerFilaFicha(location.search);
+  const excelIdSeleccionado = leerExcelIdFicha(location.search);
   const desdeMesa =
     typeof location.state === "object" &&
     location.state !== null &&
@@ -184,42 +204,42 @@ export default function MesaPage() {
     };
   }, []);
 
-  const personajesPorFila = useMemo(
-    () => new Map(personajes?.map((personaje) => [personaje.filaExcel, personaje]) ?? []),
+  const personajesPorExcelId = useMemo(
+    () => new Map(personajes?.map((personaje) => [personaje.excelId, personaje]) ?? []),
     [personajes]
   );
-  const ficha = filaSeleccionada === null
+  const ficha = excelIdSeleccionado === null
     ? undefined
-    : personajesPorFila.get(filaSeleccionada);
+    : personajesPorExcelId.get(excelIdSeleccionado);
   const indicePerspectiva = jugadorPerspectiva === null
     ? null
     : asientosDesdeUrl?.findIndex(
         ({ jugadorId }) => jugadorId === jugadorPerspectiva
       ) ?? -1;
-  const filaSiguiente = useMemo(
+  const excelIdSiguiente = useMemo(
     () =>
-      asientosDesdeUrl && filaSeleccionada !== null
-        ? siguienteFilaFicha(asientosDesdeUrl, filaSeleccionada)
+      asientosDesdeUrl && excelIdSeleccionado !== null
+        ? siguienteExcelIdFicha(asientosDesdeUrl, excelIdSeleccionado)
         : null,
-    [asientosDesdeUrl, filaSeleccionada]
+    [asientosDesdeUrl, excelIdSeleccionado]
   );
 
   // Grupos flotantes sobre la ficha; se ocultan con un panel abierto para no
   // taparlo. Los botones de tamaño salen siempre que hay ficha; "Siguiente"
   // sólo si queda otro personaje.
   const mostrarFlotantes = Boolean(ficha) && panelFicha === null;
-  const mostrarSiguiente = mostrarFlotantes && filaSiguiente !== null;
+  const mostrarSiguiente = mostrarFlotantes && excelIdSiguiente !== null;
 
   const irAlSiguientePersonaje = useCallback(() => {
-    if (filaSiguiente === null) return;
+    if (excelIdSiguiente === null) return;
     navigate(
       {
         pathname: location.pathname,
-        search: crearSearchFicha(location.search, filaSiguiente),
+        search: crearSearchFicha(location.search, excelIdSiguiente),
       },
       { replace: true, state: { desdeMesa: true } }
     );
-  }, [filaSiguiente, location.pathname, location.search, navigate]);
+  }, [excelIdSiguiente, location.pathname, location.search, navigate]);
 
   const volverAMesa = useCallback(() => {
     setPanelFicha(null);
@@ -234,7 +254,7 @@ export default function MesaPage() {
     navigate(
       {
         pathname: location.pathname,
-        search: quitarFilaFicha(location.search),
+        search: quitarExcelIdFicha(location.search),
       },
       { replace: true, state: null }
     );
@@ -247,7 +267,7 @@ export default function MesaPage() {
   ]);
 
   useEffect(() => {
-    if (filaSeleccionada === null) return;
+    if (excelIdSeleccionado === null) return;
     const cerrarConEscape = (evento: KeyboardEvent) => {
       if (evento.key !== "Escape") return;
       if (panelFicha !== null) {
@@ -258,12 +278,12 @@ export default function MesaPage() {
     };
     window.addEventListener("keydown", cerrarConEscape);
     return () => window.removeEventListener("keydown", cerrarConEscape);
-  }, [filaSeleccionada, panelFicha, volverAMesa]);
+  }, [excelIdSeleccionado, panelFicha, volverAMesa]);
 
   useEffect(() => {
     setPanelFicha(null);
     setMenuInformacionVisible(false);
-  }, [filaSeleccionada]);
+  }, [excelIdSeleccionado]);
 
   useEffect(() => {
     escribirIndiceTamano(indiceTamano);
@@ -278,9 +298,37 @@ export default function MesaPage() {
     return () => window.removeEventListener("keydown", cerrarConEscape);
   }, [selectorPerspectivaAbierto]);
 
-  if (!asientosDesdeUrl && filaSeleccionada === null) {
+  if (idMesa && !compartida.mesa && excelIdSeleccionado === null) {
     return (
-      <main className={filaSeleccionada === null ? "mesa-page" : "ficha-pagina"}>
+      <main className="mesa-page">
+        <section
+          className="mesa-message"
+          role={compartida.cargando ? "status" : "alert"}
+        >
+          {compartida.cargando ? (
+            <h1>Cargando la mesa…</h1>
+          ) : compartida.error ? (
+            <>
+              <h1>No se ha podido cargar la mesa</h1>
+              <p>{compartida.error}</p>
+              <button type="button" onClick={() => void compartida.recargar()}>
+                Reintentar
+              </button>
+            </>
+          ) : (
+            <>
+              <h1>Esta mesa no existe o ha caducado</h1>
+              <p>Las mesas duran 14 días. Pide al host el enlace de la ronda actual.</p>
+            </>
+          )}
+        </section>
+      </main>
+    );
+  }
+
+  if (!asientosDesdeUrl && excelIdSeleccionado === null) {
+    return (
+      <main className={excelIdSeleccionado === null ? "mesa-page" : "ficha-pagina"}>
         <section className="mesa-message" role="alert">
           <h1>Enlace de mesa no válido</h1>
           <p>El enlace debe incluir entre 5 y 10 jugadores y sus personajes.</p>
@@ -296,7 +344,24 @@ export default function MesaPage() {
           No se pudo cargar el catálogo de personajes: {errorCarga}
         </p>
       )}
-      {filaSeleccionada === null ? (
+      {excelIdSeleccionado === null && compartida.mesa && (
+        <PanelMesaCompartida
+          mesa={compartida.mesa}
+          personajes={personajes}
+          enVivo={compartida.enVivo}
+          recargar={compartida.recargar}
+          abrirFicha={(excelId) =>
+            navigate(
+              {
+                pathname: location.pathname,
+                search: crearSearchFicha(location.search, excelId),
+              },
+              { state: { desdeMesa: true } }
+            )
+          }
+        />
+      )}
+      {excelIdSeleccionado === null ? (
         <section className="mesa-board" aria-label="Jugadores sentados alrededor de la mesa">
           <div className="mesa-superficie" aria-hidden="true" />
           <div className="mesa-selector-perspectiva">
@@ -361,33 +426,57 @@ export default function MesaPage() {
                 ? null
                 : indicePerspectiva
             );
-            const personaje = asiento.filaPersonaje
-              ? personajesPorFila.get(asiento.filaPersonaje)
+            const personaje = asiento.excelIdPersonaje
+              ? personajesPorExcelId.get(asiento.excelIdPersonaje)
               : undefined;
-            const tituloPersonaje = asiento.filaPersonaje
-              ? personajes === null
-                ? "Cargando…"
-                : personaje?.nombre ?? `Fila ${asiento.filaPersonaje} no encontrada`
-              : "pendiente";
+            // Sólo la Mesa compartida distingue "listo" (ya ha elegido, aún no
+            // se enseña) y "stealth" (hidden_image.jpg hasta que lo revela).
+            const stealth = asiento.estado === "stealth";
+            const listo = asiento.estado === "listo";
+            const tituloPersonaje = stealth
+              ? "Stealth"
+              : asiento.excelIdPersonaje
+                ? personajes === null
+                  ? "Cargando…"
+                  : personaje
+                    ? nombreEnMesa(personaje)
+                    : `Personaje ${asiento.excelIdPersonaje} no encontrado`
+                : listo
+                  ? "elegido"
+                  : "pendiente";
+            const pendiente = asiento.excelIdPersonaje === null && !stealth;
+            const colorDinastia = asiento.dinastia
+              ? COLOR_DINASTIA[asiento.dinastia]
+              : undefined;
+            const etiquetaEstado = stealth
+              ? "Personaje con stealth, oculto"
+              : listo
+                ? "Personaje elegido, aún sin revelar"
+                : pendiente
+                  ? "Personaje pendiente"
+                  : tituloPersonaje;
 
             return (
               <button
                 type="button"
-                className="mesa-asiento"
+                className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}`}
                 key={`${asiento.jugadorId}-${indice}`}
                 style={{
                   left: `${x}%`,
                   top: `${y}%`,
                   width: `${anchoAsiento}%`,
+                  ...(colorDinastia ? { borderColor: colorDinastia } : {}),
                 }}
-                aria-label={`${asiento.jugadorId}, ${tituloPersonaje}`}
-                disabled={asiento.filaPersonaje === null}
+                aria-label={`${etiquetaEstado}${
+                  asiento.dinastia ? `, dinastía ${asiento.dinastia}` : ""
+                }, ${asiento.esRey ? "rey " : ""}${asiento.jugadorId}`}
+                disabled={asiento.excelIdPersonaje === null}
                 onClick={() => {
-                  if (asiento.filaPersonaje !== null) {
+                  if (asiento.excelIdPersonaje !== null) {
                     navigate(
                       {
                         pathname: location.pathname,
-                        search: crearSearchFicha(location.search, asiento.filaPersonaje),
+                        search: crearSearchFicha(location.search, asiento.excelIdPersonaje),
                       },
                       { state: { desdeMesa: true } }
                     );
@@ -396,12 +485,30 @@ export default function MesaPage() {
                 }}
               >
                 <span className="mesa-numero">{indice + 1}</span>
-                <strong className="mesa-jugador">{asiento.jugadorId}</strong>
                 <span
-                  className={`mesa-personaje ${personaje ? "" : "mesa-pendiente"}`}
+                  className={`mesa-ilustracion${
+                    pendiente ? " mesa-ilustracion--pendiente" : ""
+                  }`}
+                  aria-hidden="true"
+                >
+                  {/* Mientras carga el catálogo no se pide nada: si no, se
+                      bajaría la silueta para cambiarla enseguida. */}
+                  {(personajes !== null || pendiente || stealth) && (
+                    <IlustracionPersonaje
+                      imagen={stealth ? ILUSTRACION_STEALTH : personaje?.imagen}
+                      alt=""
+                    />
+                  )}
+                </span>
+                <strong
+                  className={`mesa-personaje ${personaje || stealth ? "" : "mesa-pendiente"}`}
                   title={tituloPersonaje}
                 >
                   {tituloPersonaje}
+                </strong>
+                <span className="mesa-jugador">
+                  {asiento.esRey && <span aria-hidden="true">👑 </span>}
+                  {asiento.jugadorId}
                 </span>
               </button>
             );
@@ -419,10 +526,21 @@ export default function MesaPage() {
               } as CSSProperties
             }
           >
+            {ficha && (
+              <div className="ficha-ilustracion">
+                <IlustracionPersonaje
+                  key={ficha.excelId}
+                  imagen={ficha.imagen}
+                  alt={`Ilustración de ${nombreEnMesa(ficha)}`}
+                  loading="eager"
+                />
+              </div>
+            )}
+            <div className="ficha-principal">
             <header className="ficha-cabecera">
               <div className="ficha-titulo-y-atributos">
                 <h1 id="ficha-titulo">
-                  {ficha?.nombre ?? "Ficha de personaje"}
+                  {ficha ? nombreEnMesa(ficha) : "Ficha de personaje"}
                   {ficha && (ficha.hp || ficha.shield || ficha.charges) && (
                     <span className="ficha-atributos" aria-label="Atributos del personaje">
                       {(ficha.hp || ficha.shield) && (
@@ -626,6 +744,7 @@ export default function MesaPage() {
                 </button>
               </div>
             )}
+            </div>
           </div>
         </section>
       )}

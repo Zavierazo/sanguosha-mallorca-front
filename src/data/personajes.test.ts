@@ -10,20 +10,20 @@ const arrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
 };
 
 describe("parsearCatalogoPersonajes", () => {
-  it("lee el catálogo real de characters.xlsx con el número y niveles esperados", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsx", import.meta.url));
+  it("lee el catálogo real de characters.xlsm con el número y niveles esperados", async () => {
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
     const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
 
-    expect(personajes).toHaveLength(1560);
+    expect(personajes).toHaveLength(1606);
     expect(personajes).toContainEqual(expect.objectContaining({
       nombre: "Cao Rui",
-      nivel: 8,
-      filaExcel: expect.any(Number),
+      nivel: 13,
+      excelId: expect.any(Number),
     }));
     expect(personajes).toContainEqual(expect.objectContaining({
       nombre: "Ma Yunlu",
       nivel: 6.5,
-      filaExcel: expect.any(Number),
+      excelId: expect.any(Number),
     }));
     expect(personajes).toContainEqual(expect.objectContaining({
       nombre: "Lu Xun",
@@ -32,9 +32,9 @@ describe("parsearCatalogoPersonajes", () => {
   });
 
   it("lee los campos de la ficha por cabecera y conserva los saltos de línea", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsx", import.meta.url));
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
     const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
-    const personaje = personajes.find((item) => item.filaExcel === 1518);
+    const personaje = personajes.find((item) => item.excelId === 610);
 
     expect(personaje).toMatchObject({
       nombre: "Ji Miao & Ji Mu",
@@ -45,7 +45,7 @@ describe("parsearCatalogoPersonajes", () => {
       lore: expect.stringContaining("Cao Cao"),
       servidor: "HL",
       expansion: "芝兰玉树",
-      version: "v. 2025-12-25",
+      version: "2025-12-25",
       codigo: expect.any(String),
     });
     expect(personaje?.shield).toBeNull();
@@ -53,12 +53,39 @@ describe("parsearCatalogoPersonajes", () => {
     expect(personaje?.additionalSkills).toBeNull();
   });
 
+  // Name_Pinyin e image son sólo para la Mesa. `nombre` tiene que seguir siendo
+  // Name_EN: entra en la clave de la carta en la BD, y si cambiara, cada carta
+  // ya jugada se guardaría como una fila nueva de `personajes`.
+  it("lee Name_Pinyin e image sin tocar el nombre de la clave (Name_EN)", async () => {
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
+    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
+
+    expect(personajes).toContainEqual(expect.objectContaining({
+      nombre: "Sima Yi",
+      nombrePinyin: "Sīmǎ Yì",
+      imagen: "jin_simayi.jpg",
+    }));
+  });
+
+  // La Mesa oculta a los stealth hasta que su dueño los revela. Si la columna
+  // isStealth se renombra o cambia de formato, todos pasarían a false sin
+  // avisar y los stealth se verían en cuanto se eligen.
+  it("lee isStealth del Excel (booleanos reales)", async () => {
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
+    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
+    const stealth = personajes.filter((p) => p.esStealth);
+
+    expect(stealth.length).toBeGreaterThan(0);
+    expect(stealth).toContainEqual(expect.objectContaining({ nombre: "Sima Yi", excelId: 4 }));
+    expect(personajes.find((p) => p.excelId === 610)?.esStealth).toBe(false);
+  });
+
   // personajes_clave_key (BD/migration/pg/24) es única sobre estos seis campos,
   // con el nombre sin distinguir mayúsculas (citext). Si el Excel repite una
   // combinación, dos filas distintas del selector se guardarían como la misma
   // carta. generar_24.py aborta en ese caso; esto avisa desde la web.
   it("no repite la clave de la carta (codigo, servidor, expansion, version, nombre, nivel)", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsx", import.meta.url));
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
     const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
     const claves = personajes.map((p) =>
       JSON.stringify([p.codigo, p.servidor, p.expansion, p.version, p.nombre.toLowerCase(), p.nivel])
@@ -69,7 +96,7 @@ describe("parsearCatalogoPersonajes", () => {
   });
 
   it("preserva los fragmentos y estilos de Skills, AdditionalSkills y FAQ", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsx", import.meta.url));
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
     const buffer = arrayBuffer(archivo);
     const { default: readXlsxFile } = await import("read-excel-file/browser");
     const workbook = await readXlsxFile(buffer);
@@ -87,15 +114,17 @@ describe("parsearCatalogoPersonajes", () => {
       skillsRich?.skills
     );
     expect(skillsRich?.skillsRichText?.some((fragmento) => fragmento.subrayado)).toBe(true);
-    expect(additionalSkillsRich?.additionalSkillsRichText?.some((fragmento) => fragmento.negrita))
-      .toBe(true);
-    expect(
-      additionalSkillsRich?.additionalSkillsRichText?.some((fragmento) => fragmento.cursiva)
-    ).toBe(true);
+    // No se fija en un personaje concreto: el orden del Excel cambia.
+    expect(additionalSkillsRich).toBeDefined();
+    const fragmentosAdicionales = personajes.flatMap(
+      (personaje) => personaje.additionalSkillsRichText ?? []
+    );
+    expect(fragmentosAdicionales.some((fragmento) => fragmento.negrita)).toBe(true);
+    expect(fragmentosAdicionales.some((fragmento) => fragmento.cursiva)).toBe(true);
     expect(faqRich?.faqRichText?.some((fragmento) => fragmento.subrayado)).toBe(true);
-    expect(personajes.find((personaje) => personaje.filaExcel === 1518)?.loreRichText).toBeNull();
+    expect(personajes.find((personaje) => personaje.excelId === 610)?.loreRichText).toBeNull();
 
-    const skillsJiMiao = personajes.find((personaje) => personaje.filaExcel === 1518)
+    const skillsJiMiao = personajes.find((personaje) => personaje.excelId === 610)
       ?.skillsRichText;
     expect(skillsJiMiao?.[0]).toMatchObject({
       texto: "Discuss and Plan",

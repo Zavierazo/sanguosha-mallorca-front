@@ -31,11 +31,11 @@
 import type { GameScore, PlayerScore } from "../Ranking/Ranking";
 
 /**
- * v2 desde que el nivel y el ranked son de cada ronda. La v1 se abandona sin
- * convertirla: el cambio se desplegó con la web en mantenimiento y todo el
- * mundo empezó de cero.
+ * v3 desde que el personaje se identifica por `excelID` y no por número de fila
+ * del Excel (los números de fila antiguos apuntarían a otras cartas). v2: el
+ * nivel y el ranked son de cada ronda. Lo anterior se abandona sin convertir.
  */
-export const CLAVE_BORRADOR = "borradorRonda-v2";
+export const CLAVE_BORRADOR = "borradorRonda-v3";
 
 /** Holgado para una partida de dos o tres horas; corto para la sesión siguiente. */
 export const CADUCIDAD_MS = 12 * 60 * 60 * 1000;
@@ -45,8 +45,8 @@ export interface BorradorRonda {
   base: string;
   /** El `data` del formulario de jugadores (roles, vivos, personajes, ganador). */
   jugadores: Record<string, unknown>;
-  /** Fila exacta de characters.xlsx elegida por jugador, si está disponible. */
-  filasPersonaje?: Record<string, number>;
+  /** `excelID` de characters.xlsm elegido por jugador, si está disponible. */
+  excelIdsPersonaje?: Record<string, number>;
   /** El `data` del formulario de datos adicionales. */
   dinamicos: Record<string, unknown>;
   /** Nivel y ranked elegidos en el modal, si ya se había escrito alguno. */
@@ -73,7 +73,7 @@ export interface DatosRondaBorrador {
 }
 
 export interface EstadoBorradores {
-  version: 2;
+  version: 3;
   mesa: string;
   /** La ronda cuyo modal estaba abierto, o null. Es lo que se reabre al recargar. */
   abierta: number | null;
@@ -117,7 +117,7 @@ export function baseDeRonda(
 const esObjeto = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-function leerFilasPersonaje(valor: unknown): Record<string, number> | undefined {
+function leerExcelIdsPersonaje(valor: unknown): Record<string, number> | undefined {
   if (!esObjeto(valor)) return undefined;
   const filas: Record<string, number> = {};
   for (const [jugador, fila] of Object.entries(valor)) {
@@ -157,7 +157,7 @@ export function parsearEstado(texto: string | null): EstadoBorradores | null {
   } catch {
     return null;
   }
-  if (!esObjeto(crudo) || crudo.version !== 2 || typeof crudo.mesa !== "string") return null;
+  if (!esObjeto(crudo) || crudo.version !== 3 || typeof crudo.mesa !== "string") return null;
   if (!esObjeto(crudo.rondas)) return null;
   const abierta = typeof crudo.abierta === "number" ? crudo.abierta : null;
 
@@ -170,21 +170,21 @@ export function parsearEstado(texto: string | null): EstadoBorradores | null {
       esObjeto(b.dinamicos) &&
       typeof b.actualizado === "string"
     ) {
-      const filasPersonaje = leerFilasPersonaje(b.filasPersonaje);
+      const excelIdsPersonaje = leerExcelIdsPersonaje(b.excelIdsPersonaje);
       // Con mala forma se descarta sólo esta parte: el modal vuelve al nivel
       // heredado o automático, y el resto del borrador sigue valiendo.
       const datosRonda = leerDatosRonda(b.ronda);
       rondas[ronda] = {
         base: b.base,
         jugadores: b.jugadores,
-        ...(filasPersonaje ? { filasPersonaje } : {}),
+        ...(excelIdsPersonaje ? { excelIdsPersonaje } : {}),
         dinamicos: b.dinamicos,
         ...(datosRonda ? { ronda: datosRonda } : {}),
         actualizado: b.actualizado,
       };
     }
   }
-  return { version: 2, mesa: crudo.mesa, abierta, rondas };
+  return { version: 3, mesa: crudo.mesa, abierta, rondas };
 }
 
 const fresco = (b: BorradorRonda, ahora: Date): boolean => {
@@ -244,7 +244,7 @@ export function conBorrador(
     }
   }
   rondas[String(ronda)] = { ...borrador, actualizado: ahora.toISOString() };
-  return { version: 2, mesa, abierta: ronda, rondas };
+  return { version: 3, mesa, abierta: ronda, rondas };
 }
 
 /** Tras Submit: la ronda ya está en `playerScores`, su borrador sobra. */

@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Navbar from "../Navbar";
 import CreatableSelect from "react-select/creatable";
 import Modal from "react-modal";
@@ -34,6 +34,19 @@ import {
   type CrearTorneoResultado,
 } from "../supabase/crearTorneo";
 import ErrorConexion from "../ui/ErrorConexion";
+import Stepper from "@mui/material/Stepper";
+import Step from "@mui/material/Step";
+import StepButton from "@mui/material/StepButton";
+import StepContent from "@mui/material/StepContent";
+import MesaDeRonda from "./MesaDeRonda";
+import {
+  mesaVigente,
+  pasoInicial,
+  pasoTrasEnviar,
+  siguienteRondaSinEnviar,
+  type MesasPorRonda,
+  type Paso,
+} from "./mesaRonda";
 import {
   datos,
   describeError,
@@ -62,17 +75,17 @@ export interface PlayerScore {
    * de un torneo ya guardado tampoco: su personaje ya está en la base de datos y
    * no se reenvía.
    *
-   * Sólo para mostrar: lo que se guarda es `filaPersonaje`.
+   * Sólo para mostrar: lo que se guarda es `excelIdPersonaje`.
    */
   personaje?: string | null;
   /**
-   * Fila de characters.xlsx (`Personaje.filaExcel`) del personaje elegido.
+   * `excelID` de characters.xlsm (`Personaje.excelId`) del personaje elegido.
    * Al guardar, `buildFilas` la traduce con el catálogo cargado a los seis
    * campos de la carta (codigo, servidor, expansion, version, nombre, nivel).
    * Sin comprobar el nombre, a propósito: el Excel no cambia entre elegir y
    * guardar. Si cambiara, se guardaría la carta que ahora ocupa esa fila.
    */
-  filaPersonaje?: number | null;
+  excelIdPersonaje?: number | null;
 }
 export interface GameScore {
   winner: string | null;
@@ -365,7 +378,7 @@ const Ranking = () => {
   }, [refrescarDatos]);
 
   /**
-   * El catálogo de characters.xlsx, o null mientras no haya llegado.
+   * El catálogo de characters.xlsm, o null mientras no haya llegado.
    *
    * Va aparte del `Promise.all` de arriba a propósito: es un dato opcional (el
    * personaje se puede dejar en blanco), y si su lectura falla no tiene que
@@ -401,17 +414,17 @@ const Ranking = () => {
    * la web en mantenimiento y todo el mundo empezó de cero. Por lo mismo ya no
    * se usan `gameLevel-v1`, `gameLevelElegidoAMano-v1` ni `isRanked-v1`.
    *
-   * `-v3` desde que el personaje se guarda por carta (PlayerScore.filaPersonaje,
+   * `-v3` desde que el personaje se guarda por carta (PlayerScore.excelIdPersonaje,
    * BD/migration/pg/24). Una ronda `-v2` con personaje no sabría qué carta
    * mandar, así que también se abandona; las dos claves cambian juntas para
    * que playerScores y gameScores no se desalineen.
    */
   const [playerScores, setPlayerScores] = useLocalStorage<PlayerScore[][]>(
-    "playerScore-v3",
+    "playerScore-v4",
     []
   );
   const [gameScores, setGameScores] = useLocalStorage<GameScore[]>(
-    "gameScore-v3",
+    "gameScore-v4",
     []
   );
   const [currentRound, setCurrentRound] = useState<number>(0);
@@ -444,6 +457,35 @@ const Ranking = () => {
    * partida.
    */
   const [fechaImportada, setFechaImportada] = useState<string | null>(null);
+
+  /**
+   * La Mesa compartida de cada ronda (paso 3), por número de ronda. Guardada
+   * en el navegador porque lleva la `claveHost`, lo único que deja leer los
+   * stealth sin revelar al cerrar la ronda. Se vacía al cambiar los jugadores;
+   * si sólo cambia el orden, `mesaVigente` la deja de dar por buena.
+   */
+  const [mesasRonda, setMesasRonda] = useLocalStorage<MesasPorRonda>("mesasRonda-v1", {});
+
+  /**
+   * La ronda con la que trabaja el asistente (pasos 3 y 4): siempre la
+   * siguiente a la última con puntuación. Derivada y no estado, para que ningún
+   * camino (nueva partida, importar, Continue Tournament, Submit) tenga que
+   * acordarse de ponerla. null: ya están todas apuntadas.
+   */
+  const rondaPendiente = siguienteRondaSinEnviar(playerScores, playerChoice.length);
+  const rondaEnCurso = rondaPendiente ?? playerChoice.length;
+
+  /** El paso del asistente. Tras una recarga, el que toca según lo guardado. */
+  const [paso, setPaso] = useState<Paso>(() => {
+    const ronda = siguienteRondaSinEnviar(playerScores, playerChoice.length);
+    return pasoInicial({
+      numJugadores: playerChoice.length,
+      ronda,
+      rondaTieneMesa:
+        ronda !== null && mesaVigente(mesasRonda[String(ronda)], playerChoice),
+      hayRondasEnviadas: playerScores.some((r) => r?.some((p) => p?.role)),
+    });
+  });
 
   /** La fecha de esta partida: la del texto importado, o la de hoy. */
   const fechaPartida = fechaImportada ?? fechaDeHoy();
@@ -756,11 +798,17 @@ const Ranking = () => {
       setGameDescription(partida.descripcion);
       setLastTorneoId(partida.torneoId === null ? "" : String(partida.torneoId));
       setFechaImportada(partida.fecha);
+      // Las mesas compartidas eran de la partida que hubiera antes.
+      setMesasRonda({});
+      // Un Raw Data trae las rondas ya jugadas: lo normal es revisar y guardar.
+      // Si quedan rondas por jugar, se sigue desde la mesa de la siguiente.
+      setPaso(scores.some((r) => r.some((p) => p.role)) ? 4 : 2);
     },
     [
       setGameDescription,
       setGameScores,
       setLastTorneoId,
+      setMesasRonda,
       setPlayerChoice,
       setPlayerScores,
     ]
@@ -845,6 +893,10 @@ const Ranking = () => {
     setPlayerScores(newPlayerScores);
     setGameScores(newGameScores);
     closeModal();
+
+    // El asistente pasa a la mesa de la siguiente ronda, o a guardar.
+    const siguiente = siguienteRondaSinEnviar(newPlayerScores, playerChoice.length);
+    setPaso(pasoTrasEnviar(siguiente));
   }
 
   function getShuffledIndices(length: number) {
@@ -912,61 +964,74 @@ const Ranking = () => {
     setPlayerScores(newPlayerScores);
   }
 
-  return (
-    <div className="Ranking-component">
-      <Navbar />
-      <h1 className="text-3xl font-bold underline m-6">Generador de puntuaciones 2024-2026</h1>
-      <SesionOrganizador auth={auth} />
-      <div className="mb-4">
-      <a
-        href="/Puntuaciones_2024_v2.pdf"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="text-blue-600 underline"
+  const hayJugadores = playerChoice.length >= 5 && playerChoice.length <= 10;
+
+  /** La mesa compartida de una ronda, sólo si sigue valiendo para esta mesa. */
+  const mesaDeRonda = (ronda: number) => {
+    const m = mesasRonda[String(ronda)];
+    return mesaVigente(m, playerChoice) ? m : null;
+  };
+  const mesaDeLaRonda = mesaDeRonda(rondaEnCurso);
+
+  /** Con qué nivel y ranked se propone la mesa nueva (sin mesa: ronda anterior o automático). */
+  const valoresMesaNueva = valoresInicialesRonda(gameScores, rondaEnCurso, nivelAutomatico);
+
+  /** Pasos 3 y 4 cuando ya no queda ninguna ronda por jugar. */
+  const todasApuntadas = hayJugadores && rondaPendiente === null && (
+    <div className="text-sm text-gray-700">
+      <p className="mb-2">
+        Todas las rondas están apuntadas. Para corregir una, usa el «+» de su fila
+        en la tabla.
+      </p>
+      <button
+        type="button"
+        className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+        onClick={() => setPaso(4)}
       >
-      Puntuaciones 2024 en PDF
-  </a>
-      <label htmlFor="gameDescription" className="block text-lg font-medium mt-4">
-        Descripción:
+        Ir a guardar →
+      </button>
+    </div>
+  );
+
+  const bloqueGuardar = hayJugadores ? (
+    <>
+      <label htmlFor="gameDescription" className="block text-sm font-medium">
+        Descripción de la sesión
       </label>
       <input
         id="gameDescription"
         type="text"
         value={gameDescription}
         onChange={(e) => setGameDescription(e.target.value)}
-        className="mt-1 border border-gray-300 rounded px-2 py-1"
+        className="mt-1 mb-3 w-full max-w-md rounded border border-gray-300 px-2 py-1"
       />
-      {/* El nivel y el ranked ya no van aquí: se eligen en cada ronda. */}
-    </div>      
-      <div className="flex items-center justify-center gap-2 mb-4">
-        <input
-          id="monthsFilter"
-          name="monthsFilter"
-          type="number"
-          min="1"
-          max="120"
-          value={monthsFilter}
-          onChange={(e) => setMonthsFilter(Math.max(1, Math.min(120, parseInt(e.target.value) || 3)))}
-          className="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
-          title="Número de meses hacia atrás para filtrar jugadores"
-        />
-        <span className="text-sm text-gray-600">meses</span>
-        <button
-          type="button"
-          className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300"
-          onClick={refrescarDatos}
-          title="Volver a leer jugadores, niveles y torneos de la base de datos"
-          disabled={updateStatus === 'updating'}
-        >
-          🔄 Actualizar jugadores
-        </button>
-        {updateStatus === 'updating' && (
-          <span className="text-yellow-600 text-sm font-medium">Actualizando...</span>
-        )}
-        {updateStatus === 'done' && (
-          <span className="text-green-600 text-sm font-medium">✅ Done</span>
-        )}
-      </div>
+      <GuardarPartida
+        auth={auth}
+        filas={filasParaBD}
+        muertos={muertos}
+        jugadores={playerChoice}
+        torneoId={torneoIdParaBD}
+        descripcion={gameDescription}
+        /* La del Raw Data importado si hay uno; si no, la de hoy. */
+        fecha={fechaPartida}
+        scoringSystem={SCORING_SYSTEM}
+        partidas={datosPartidas.partidas}
+        rondasIncompletas={datosPartidas.incompletas}
+        personajesSinResolver={sinResolver}
+        catalogoCargado={personajes !== null}
+        onGuardado={handleGuardado}
+      />
+      <RawData texto={rawText} vacio={filasParaBD.length === 0} />
+    </>
+  ) : (
+    <p className="text-sm text-gray-700">Primero elige entre 5 y 10 jugadores.</p>
+  );
+
+  return (
+    <div className="Ranking-component">
+      <Navbar />
+      <h1 className="text-3xl font-bold underline m-6">Generador de puntuaciones 2024-2026</h1>
+      <SesionOrganizador auth={auth} />
       {/*
         La base de datos no responde.
 
@@ -1018,156 +1083,308 @@ const Ranking = () => {
           </ErrorConexion>
         </div>
       )}
-      {/*
-        Importar un Raw Data va aquí, antes del selector, porque cargar
-        reconstruye la mesa desde cero: el orden de la pantalla es el orden en
-        que se hacen las cosas.
-      */}
-      <ImportarRawData
-        sistemaEsperado={SCORING_SYSTEM}
-        nivelesValidos={NIVELES_PARTIDA}
-        hayDatos={filasParaBD.length > 0}
-        onImportar={importarRawData}
-      />
-      <CreatableSelect
-        isMulti
-        isSearchable={true}
-        isOptionDisabled={() => playerChoice.length >= 10}
-        options={playerOptions}
-        /*
-          Controlado (`value`) y no `defaultValue`.
+      <div className="mx-auto max-w-3xl px-2 text-left">
+      <Stepper nonLinear activeStep={paso} orientation="vertical">
+        <Step key="empezar" completed={hayJugadores}>
+          <StepButton onClick={() => setPaso(0)}>Empezar: nueva partida o importar</StepButton>
+          <StepContent>
+            <p className="mb-2 text-sm text-gray-700">
+              Una partida nueva se monta eligiendo los jugadores. Si alguien te ha
+              pasado el Raw Data de una partida, impórtalo y revisa la tabla.
+            </p>
+            <button
+              type="button"
+              className="mb-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+              onClick={() => setPaso(1)}
+            >
+              🆕 Nueva partida
+            </button>
+            {/*
+              Importar un Raw Data va aquí, antes del selector, porque cargar
+              reconstruye la mesa desde cero: el orden de la pantalla es el orden en
+              que se hacen las cosas.
+            */}
+            <ImportarRawData
+              sistemaEsperado={SCORING_SYSTEM}
+              nivelesValidos={NIVELES_PARTIDA}
+              hayDatos={filasParaBD.length > 0}
+              onImportar={importarRawData}
+            />
+          </StepContent>
+        </Step>
+        <Step key="jugadores" completed={hayJugadores}>
+          <StepButton onClick={() => setPaso(1)}>Jugadores y orden de asiento</StepButton>
+          <StepContent>
+      
+            <div className="flex items-center justify-center gap-2 mb-4">
+              <input
+                id="monthsFilter"
+                name="monthsFilter"
+                type="number"
+                min="1"
+                max="120"
+                value={monthsFilter}
+                onChange={(e) => setMonthsFilter(Math.max(1, Math.min(120, parseInt(e.target.value) || 3)))}
+                className="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
+                title="Número de meses hacia atrás para filtrar jugadores"
+              />
+              <span className="text-sm text-gray-600">meses</span>
+              <button
+                type="button"
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300"
+                onClick={refrescarDatos}
+                title="Volver a leer jugadores, niveles y torneos de la base de datos"
+                disabled={updateStatus === 'updating'}
+              >
+                🔄 Actualizar jugadores
+              </button>
+              {updateStatus === 'updating' && (
+                <span className="text-yellow-600 text-sm font-medium">Actualizando...</span>
+              )}
+              {updateStatus === 'done' && (
+                <span className="text-green-600 text-sm font-medium">✅ Done</span>
+              )}
+            </div>
+            <CreatableSelect
+              isMulti
+              isSearchable={true}
+              isOptionDisabled={() => playerChoice.length >= 10}
+              options={playerOptions}
+              /*
+                Controlado (`value`) y no `defaultValue`.
 
-          `defaultValue` sólo se lee al montar, así que el selector no reflejaba
-          los cambios de `playerChoice` hechos desde el código: continuar un
-          torneo reordenaba la mesa y las etiquetas seguían en el orden viejo. Con
-          la importación de Raw Data eso pasa de ser un detalle a un problema:
-          cargar una partida cambia los jugadores enteros y el selector se
-          quedaría enseñando los anteriores.
-        */
-        value={playerChoice.map((player) => ({
-          value: player,
-          label: player,
-        }))}
-        onChange={(choices) => {
-          const selectedValues = choices.map((option) => option.value);
-          setPlayerChoice(selectedValues);
+                `defaultValue` sólo se lee al montar, así que el selector no reflejaba
+                los cambios de `playerChoice` hechos desde el código: continuar un
+                torneo reordenaba la mesa y las etiquetas seguían en el orden viejo. Con
+                la importación de Raw Data eso pasa de ser un detalle a un problema:
+                cargar una partida cambia los jugadores enteros y el selector se
+                quedaría enseñando los anteriores.
+              */
+              value={playerChoice.map((player) => ({
+                value: player,
+                label: player,
+              }))}
+              onChange={(choices) => {
+                const selectedValues = choices.map((option) => option.value);
+                setPlayerChoice(selectedValues);
           
-          // Capturar el orden de introducción (manejar borrados y reintroducciones)
-          const currentIntroductionOrder = [...introductionOrder];
+                // Capturar el orden de introducción (manejar borrados y reintroducciones)
+                const currentIntroductionOrder = [...introductionOrder];
           
-          // Mantener los jugadores que siguen seleccionados en su posición actual
-          const remainingPlayers = currentIntroductionOrder.filter(player => selectedValues.includes(player));
+                // Mantener los jugadores que siguen seleccionados en su posición actual
+                const remainingPlayers = currentIntroductionOrder.filter(player => selectedValues.includes(player));
           
-          // Añadir los jugadores nuevos o reintroducidos al final
-          const newOrReintroducedPlayers = selectedValues.filter(player => !remainingPlayers.includes(player));
-          const updatedIntroductionOrder = [...remainingPlayers, ...newOrReintroducedPlayers];
+                // Añadir los jugadores nuevos o reintroducidos al final
+                const newOrReintroducedPlayers = selectedValues.filter(player => !remainingPlayers.includes(player));
+                const updatedIntroductionOrder = [...remainingPlayers, ...newOrReintroducedPlayers];
           
-          setIntroductionOrder(updatedIntroductionOrder);
+                setIntroductionOrder(updatedIntroductionOrder);
           
-          // Cambiar la mesa descarta la fecha que trajera un Raw Data
-          // importado: era de otra partida. El nivel y el ranked se van con
-          // las rondas, que se vacían aquí abajo.
-          setFechaImportada(null);
+                // Cambiar la mesa descarta la fecha que trajera un Raw Data
+                // importado: era de otra partida. El nivel y el ranked se van con
+                // las rondas, que se vacían aquí abajo.
+                setFechaImportada(null);
           
-          setPlayerScores(
-            new Array<PlayerScore[]>(selectedValues.length).fill(
-              new Array<PlayerScore>(selectedValues.length).fill({
-                role: null,
-                score: 0,
-                alive: true,
-                winner: false,
-                imported: false,
-              })
-            )
-          );
-          setGameScores(
-            Array.from({ length: selectedValues.length }, gameScoreVacio)
-          );
-          // Resetear estados de randomización cuando cambian los jugadores
-          setOriginalPlayerOrder([]);
-          setIntroductionOrder([]);
-          setHasBeenRandomized(false);
-          // Limpiar ID de continuación de torneo porque cambió la lista de jugadores
-          setLastTorneoId("");
-        }}
-      />
-      {tournamentCheckMessage && (
-        <div className={`mt-2 p-2 rounded text-sm ${
-          tournamentCheckMessage.includes("🔴") 
-            ? "bg-red-100 text-red-800 border border-red-300" 
-            : tournamentCheckMessage.includes("⚠️") 
-            ? "bg-yellow-100 text-yellow-800 border border-yellow-300" 
-            : "bg-green-100 text-green-800 border border-green-300"
-        }`}>
-          {tournamentCheckMessage}
-        </div>
-      )}
-      {/*
-        El nivel de la partida ya no se elige aquí sino en el modal de cada
-        ronda, con su aviso de "puede que hoy suba de nivel".
-      */}
-      <div className="flex items-center justify-center mt-2">
-        <label htmlFor="lastTorneoId" className="text-sm font-medium">
-          Continuación de torneo:
-        </label>
-        <input
-          id="lastTorneoId"
-          type="number"
-          min="0"
-          max="999"
-          value={lastTorneoId}
-          onChange={(e) => setLastTorneoId(e.target.value)}
-          className="ml-2 border border-gray-300 rounded px-2 py-1"
-        />
+                setPlayerScores(
+                  new Array<PlayerScore[]>(selectedValues.length).fill(
+                    new Array<PlayerScore>(selectedValues.length).fill({
+                      role: null,
+                      score: 0,
+                      alive: true,
+                      winner: false,
+                      imported: false,
+                    })
+                  )
+                );
+                setGameScores(
+                  Array.from({ length: selectedValues.length }, gameScoreVacio)
+                );
+                // Resetear estados de randomización cuando cambian los jugadores
+                setOriginalPlayerOrder([]);
+                setIntroductionOrder([]);
+                setHasBeenRandomized(false);
+                // Limpiar ID de continuación de torneo porque cambió la lista de jugadores
+                setLastTorneoId("");
+                // Las mesas compartidas eran de otra mesa de jugadores.
+                setMesasRonda({});
+              }}
+            />
+            {tournamentCheckMessage && (
+              <div className={`mt-2 p-2 rounded text-sm ${
+                tournamentCheckMessage.includes("🔴") 
+                  ? "bg-red-100 text-red-800 border border-red-300" 
+                  : tournamentCheckMessage.includes("⚠️") 
+                  ? "bg-yellow-100 text-yellow-800 border border-yellow-300" 
+                  : "bg-green-100 text-green-800 border border-green-300"
+              }`}>
+                {tournamentCheckMessage}
+              </div>
+            )}
+            {/*
+              El nivel de la partida ya no se elige aquí sino en el modal de cada
+              ronda, con su aviso de "puede que hoy suba de nivel".
+            */}
+            <div className="flex items-center justify-center mt-2">
+              <label htmlFor="lastTorneoId" className="text-sm font-medium">
+                Continuación de torneo:
+              </label>
+              <input
+                id="lastTorneoId"
+                type="number"
+                min="0"
+                max="999"
+                value={lastTorneoId}
+                onChange={(e) => setLastTorneoId(e.target.value)}
+                className="ml-2 border border-gray-300 rounded px-2 py-1"
+              />
+            </div>
+            <button
+              type="button"
+              className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 focus:ring-4 focus:outline-none focus:ring-green-300"
+              onClick={handleRandomize}
+            >
+              🎲 Randomize Order
+            </button>
+            {hasBeenRandomized && (
+              <button
+                type="button"
+                className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
+                onClick={handleRestoreOriginalOrder}
+                title="Restaurar al orden original en que se introdujeron los jugadores"
+              >
+                ↩️ Restore Original Order
+              </button>
+            )}
+            {activeTournament && !activeTournament.isCompleted && (
+              <>
+                {(activeTournament.scoringSystem === '2024-01-01' || activeTournament.scoringSystem === null) && (
+                  <button
+                    type="button"
+                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300"
+                    onClick={handleTournamentOrder}
+                  >
+                    🏆 Continue Tournament
+                  </button>
+                )}
+                {activeTournament.scoringSystem === '2021-04-01' && (
+                  <button
+                    type="button"
+                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
+                    onClick={handleTournamentOrder}
+                  >
+                    🏆 Torneo de 2021
+                  </button>
+                )}
+                {activeTournament.scoringSystem && activeTournament.scoringSystem < '2021-04-01' && (
+                  <button
+                    type="button"
+                    disabled
+                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-gray-400 rounded-lg cursor-not-allowed"
+                  >
+                    🏆 Torneo anterior a 2021
+                  </button>
+                )}
+              </>
+            )}
+            <div className="mt-3">
+              <button
+                type="button"
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-gray-400"
+                disabled={!hayJugadores}
+                onClick={() => setPaso(2)}
+              >
+                Siguiente: la mesa de la ronda →
+              </button>
+            </div>
+          </StepContent>
+        </Step>
+        <Step key="mesa" disabled={!hayJugadores}>
+          <StepButton onClick={() => setPaso(2)}>
+            {rondaPendiente === null
+              ? "Mesa de la ronda: todas apuntadas"
+              : `Mesa de la ronda ${rondaPendiente}: cada jugador elige su personaje`}
+          </StepButton>
+          <StepContent>
+            {todasApuntadas}
+            {hayJugadores && rondaPendiente !== null && (
+              <>
+                <MesaDeRonda
+                  key={`${rondaPendiente}-${firmaMesa(playerChoice)}`}
+                  auth={auth}
+                  ronda={rondaPendiente}
+                  jugadores={playerChoice}
+                  nivelInicial={valoresMesaNueva.nivel}
+                  isRankedInicial={valoresMesaNueva.isRanked}
+                  avisoNivel={avisoNivel}
+                  torneoId={torneoIdParaBD}
+                  mesaGuardada={mesasRonda[String(rondaPendiente)] ?? null}
+                  onCreada={(m) => {
+                    setMesasRonda({ ...mesasRonda, [String(rondaPendiente)]: m });
+                  }}
+                  onDescartar={() => {
+                    const { [String(rondaPendiente)]: _descartada, ...resto } = mesasRonda;
+                    void _descartada;
+                    setMesasRonda(resto);
+                  }}
+                  onCerrarRonda={() => setPaso(3)}
+                />
+                <button
+                  type="button"
+                  className="mt-3 px-3 py-1 text-sm text-gray-600 underline"
+                  onClick={() => setPaso(3)}
+                >
+                  Jugar sin mesa compartida (apuntar los personajes al cerrar la ronda)
+                </button>
+              </>
+            )}
+          </StepContent>
+        </Step>
+        <Step key="cerrar" disabled={!hayJugadores}>
+          <StepButton onClick={() => setPaso(3)}>
+            {rondaPendiente === null
+              ? "Cerrar la ronda: todas apuntadas"
+              : `Cerrar la ronda ${rondaPendiente}: roles, vivos y ganador`}
+          </StepButton>
+          <StepContent>
+            {todasApuntadas}
+            {rondaPendiente !== null && (
+              <>
+                <p className="mb-2 text-sm text-gray-700">
+                  Al acabar la partida, marca el rol de cada jugador, quién sigue vivo
+                  y el bando ganador.
+                  {mesaDeLaRonda
+                    ? " Los personajes y el rey vienen de la mesa compartida."
+                    : " Esta ronda no tiene mesa compartida: los personajes se apuntan en el formulario."}
+                </p>
+                <button
+                  type="button"
+                  className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                  onClick={() => openModal(rondaPendiente)}
+                >
+                  ✍️ Cerrar la ronda {rondaPendiente}
+                </button>
+              </>
+            )}
+          </StepContent>
+        </Step>
+        <Step key="guardar" disabled={!hayJugadores}>
+          <StepButton onClick={() => setPaso(4)}>Guardar la sesión o copiar el Raw Data</StepButton>
+          <StepContent>
+            {bloqueGuardar}
+          </StepContent>
+        </Step>
+      </Stepper>
       </div>
-      <button
-        type="button"
-        className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 focus:ring-4 focus:outline-none focus:ring-green-300"
-        onClick={handleRandomize}
-      >
-        🎲 Randomize Order
-      </button>
-      {hasBeenRandomized && (
-        <button
-          type="button"
-          className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
-          onClick={handleRestoreOriginalOrder}
-          title="Restaurar al orden original en que se introdujeron los jugadores"
+      <p className="mt-4 text-sm">
+        <a
+          href="/Puntuaciones_2024_v2.pdf"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-600 underline"
         >
-          ↩️ Restore Original Order
-        </button>
-      )}
-      {activeTournament && !activeTournament.isCompleted && (
-        <>
-          {(activeTournament.scoringSystem === '2024-01-01' || activeTournament.scoringSystem === null) && (
-            <button
-              type="button"
-              className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300"
-              onClick={handleTournamentOrder}
-            >
-              🏆 Continue Tournament
-            </button>
-          )}
-          {activeTournament.scoringSystem === '2021-04-01' && (
-            <button
-              type="button"
-              className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
-              onClick={handleTournamentOrder}
-            >
-              🏆 Torneo de 2021
-            </button>
-          )}
-          {activeTournament.scoringSystem && activeTournament.scoringSystem < '2021-04-01' && (
-            <button
-              type="button"
-              disabled
-              className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-gray-400 rounded-lg cursor-not-allowed"
-            >
-              🏆 Torneo anterior a 2021
-            </button>
-          )}
-        </>
-      )}
+          Puntuaciones 2024 en PDF
+        </a>
+      </p>
       <div className="table w-full p-2">
         {playerChoice.length < 5 || playerChoice.length > 10 ? (
           <h2>Number of players must be between 5 and 10 players.</h2>
@@ -1259,23 +1476,6 @@ const Ranking = () => {
                 </tr>
               </tbody>
             </table>
-            <GuardarPartida
-              auth={auth}
-              filas={filasParaBD}
-              muertos={muertos}
-              jugadores={playerChoice}
-              torneoId={torneoIdParaBD}
-              descripcion={gameDescription}
-              /* La del Raw Data importado si hay uno; si no, la de hoy. */
-              fecha={fechaPartida}
-              scoringSystem={SCORING_SYSTEM}
-              partidas={datosPartidas.partidas}
-              rondasIncompletas={datosPartidas.incompletas}
-              personajesSinResolver={sinResolver}
-              catalogoCargado={personajes !== null}
-              onGuardado={handleGuardado}
-            />
-            <RawData texto={rawText} vacio={filasParaBD.length === 0} />
           </>
         )}
         <Modal
@@ -1291,12 +1491,13 @@ const Ranking = () => {
           <RankingModal
             // Un montaje por ronda: el modal lee su borrador al montarse.
             key={currentRound}
-            auth={auth}
+            mesaRonda={mesaDeRonda(currentRound)}
             personajes={personajes}
             valoresIniciales={valoresInicialesRonda(
               gameScores,
               currentRound,
-              nivelAutomatico
+              nivelAutomatico,
+              mesaDeRonda(currentRound)
             )}
             nivelAutomatico={nivelAutomatico}
             avisoNivel={avisoNivel}

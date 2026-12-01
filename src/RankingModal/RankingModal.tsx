@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { crearRutaMesa } from "../Mesa/mesa";
-import type { AuthState } from "../supabase/useAuth";
-import { avisarMesa } from "../supabase/crearTorneo";
+import { leerMesaHost } from "../supabase/mesaCompartida";
+import { datosDesdeMesa, type MesaRondaGuardada } from "../Ranking/mesaRonda";
 import "./RankingModal.css";
 import {
   baseDeRonda,
@@ -30,8 +29,8 @@ import { pointByNumberPlayers, PointsData, RoleConfig } from "./config";
 import { ErrorObject } from "ajv";
 import { GameScore, PlayerScore } from "../Ranking//Ranking";
 import {
-  filaExcelPersonajePorNivel,
-  reconciliarFilaPersonaje,
+  excelIdPersonajePorNivel,
+  reconciliarExcelIdPersonaje,
   type PersonajeCatalogo,
 } from "../Ranking/personajes";
 import type { Personaje } from "../data";
@@ -59,11 +58,12 @@ function igualesPorValor(
 
 interface RankingModalProps {
   /**
-   * La sesión, elevada a Ranking. El botón de la mesa la usa para decidir si
-   * además de copiar el enlace lo publica en el grupo de Telegram: sólo lo hace
-   * un organizador identificado.
+   * La Mesa compartida de esta ronda (paso 3 de Ranking), ya comprobada contra
+   * la mesa de jugadores, o null. Con ella el modal toma de la mesa el rey y
+   * los personajes (en sólo lectura); el nivel y el ranked llegan ya en
+   * `valoresIniciales`.
    */
-  auth: AuthState;
+  mesaRonda: MesaRondaGuardada | null;
   /** El catálogo, o null si no ha cargado: el campo sale deshabilitado. */
   personajes: Personaje[] | null;
   /**
@@ -87,7 +87,7 @@ interface RankingModalProps {
 }
 
 const RankingModal = ({
-  auth,
+  mesaRonda,
   personajes,
   valoresIniciales,
   nivelAutomatico,
@@ -180,27 +180,27 @@ const RankingModal = ({
   const [playersData, setPlayersData] = useState(
     () => datosIniciales as typeof initialData
   );
-  const [filasPersonaje, setFilasPersonaje] = useState<Record<string, number | null>>(
+  const [excelIdsPersonaje, setExcelIdsPersonaje] = useState<Record<string, number | null>>(
     () => {
       const filas: Record<string, number | null> = {};
       for (let indice = 0; indice < players.length; indice += 1) {
         const player = players[indice];
         const nombre = datosIniciales[`${player}_personaje` as keyof typeof datosIniciales];
         // El borrador manda; si no, la fila con la que se envió la ronda.
-        const filaGuardada =
-          borrador?.filasPersonaje?.[player] ??
-          previousPoints?.[indice]?.filaPersonaje ??
+        const excelIdGuardado =
+          borrador?.excelIdsPersonaje?.[player] ??
+          previousPoints?.[indice]?.excelIdPersonaje ??
           undefined;
-        const filaGuardadaValida =
+        const excelIdGuardadoValido =
           typeof nombre === "string" &&
           personajes?.some(
             (personaje) =>
-              personaje.filaExcel === filaGuardada &&
+              personaje.excelId === excelIdGuardado &&
               personaje.nombre.toLowerCase() === nombre.trim().toLowerCase()
           );
-        filas[player] = filaGuardadaValida
-          ? filaGuardada ?? null
-          : filaExcelPersonajePorNivel(
+        filas[player] = excelIdGuardadoValido
+          ? excelIdGuardado ?? null
+          : excelIdPersonajePorNivel(
               personajes ?? [],
               typeof nombre === "string" ? nombre : null,
               nivel
@@ -209,18 +209,105 @@ const RankingModal = ({
       return filas;
     }
   );
-  const filasPersonajeElegidas = useRef<Record<string, number | null>>({});
-  const cambiarFilaPersonaje = useCallback((player: string, fila: number | null) => {
-    filasPersonajeElegidas.current[player] = fila;
-    setFilasPersonaje((actuales) => ({ ...actuales, [player]: fila }));
+  const excelIdsPersonajeElegidas = useRef<Record<string, number | null>>({});
+  const cambiarExcelIdPersonaje = useCallback((player: string, fila: number | null) => {
+    excelIdsPersonajeElegidas.current[player] = fila;
+    setExcelIdsPersonaje((actuales) => ({ ...actuales, [player]: fila }));
   }, []);
+  /*
+   * La Mesa compartida de la ronda: de ahí salen los personajes (cada jugador
+   * eligió el suyo) y el rey. Se lee la vista del host (leer_mesa_host), que
+   * incluye los stealth sin revelar: al guardar va la carta real.
+   *
+   * Se aplica sola una vez, cuando hay catálogo (hace falta para el nombre de
+   * cada carta), y luego con "Actualizar desde la mesa". Los personajes que
+   * vienen de la mesa salen en sólo lectura; los que faltan siguen editables.
+   * El rey sólo se toma si la ronda no se había enviado ni tenía borrador: si
+   * no, manda lo que el host ya marcó.
+   */
+  const rondaEnviada = previousPoints?.some((p) => p?.role) ?? false;
+  const [jugadoresDesdeMesa, setJugadoresDesdeMesa] = useState<ReadonlySet<string>>(
+    () => new Set()
+  );
+  const [estadoMesaRonda, setEstadoMesaRonda] = useState<{
+    cargando: boolean;
+    error: string | null;
+    sinPersonaje: string[];
+    sinDinastia: string[];
+  }>({ cargando: false, error: null, sinPersonaje: [], sinDinastia: [] });
+  const mesaAplicada = useRef(false);
+  const aplicarMesa = useCallback(
+    async (tomarRey: boolean) => {
+      if (!mesaRonda || !personajes) return;
+      setEstadoMesaRonda((e) => ({ ...e, cargando: true, error: null }));
+      try {
+        const leida = await leerMesaHost(mesaRonda.id, mesaRonda.claveHost);
+        if (!leida) {
+          setEstadoMesaRonda((e) => ({
+            ...e,
+            cargando: false,
+            error: "La mesa de esta ronda ya no existe (caducó o se perdió la clave).",
+          }));
+          return;
+        }
+        const d = datosDesdeMesa(leida, players);
+        const nombres: Record<string, string> = {};
+        for (const [jugador, excelId] of Object.entries(d.excelIds)) {
+          const carta = personajes.find((p) => p.excelId === excelId);
+          if (carta) {
+            nombres[jugador] = carta.nombre;
+            excelIdsPersonajeElegidas.current[jugador] = excelId;
+          }
+        }
+        setExcelIdsPersonaje((actuales) => {
+          const siguientes = { ...actuales };
+          for (const jugador of Object.keys(nombres)) siguientes[jugador] = d.excelIds[jugador];
+          return siguientes;
+        });
+        setPlayersData((actual) => {
+          const siguiente = { ...actual } as Record<string, unknown>;
+          for (const [jugador, nombre] of Object.entries(nombres)) {
+            siguiente[`${jugador}_personaje`] = nombre;
+          }
+          if (tomarRey && d.rey) {
+            for (const jugador of players) {
+              const clave = `${jugador}_role`;
+              if (jugador === d.rey) siguiente[clave] = "King";
+              else if (siguiente[clave] === "King") siguiente[clave] = "Rebel";
+            }
+          }
+          return siguiente as typeof actual;
+        });
+        setJugadoresDesdeMesa(new Set(Object.keys(nombres)));
+        setEstadoMesaRonda({
+          cargando: false,
+          error: null,
+          sinPersonaje: d.sinPersonaje,
+          sinDinastia: d.sinDinastia,
+        });
+      } catch (e: unknown) {
+        setEstadoMesaRonda((s) => ({
+          ...s,
+          cargando: false,
+          error: `No se ha podido leer la mesa: ${e instanceof Error ? e.message : String(e)}`,
+        }));
+      }
+    },
+    [mesaRonda, personajes, players]
+  );
+  useEffect(() => {
+    if (mesaAplicada.current || !mesaRonda || !personajes) return;
+    mesaAplicada.current = true;
+    void aplicarMesa(!rondaEnviada && !borrador);
+  }, [aplicarMesa, mesaRonda, personajes, rondaEnviada, borrador]);
+
   const personajesSelector = useMemo<PersonajeCatalogo[] | null>(
     () =>
-      personajes?.map(({ nombre, nivel, dinastia, filaExcel }) => ({
+      personajes?.map(({ nombre, nivel, dinastia, excelId }) => ({
         nombre,
         nivel,
         dinastia,
-        filaExcel,
+        excelId,
       })) ?? null,
     [personajes]
   );
@@ -231,10 +318,11 @@ const RankingModal = ({
       generateId: true,
       personajes: personajesSelector,
       nivel,
-      filasSeleccionadas: filasPersonaje,
-      onCambiarFilaSeleccionada: cambiarFilaPersonaje,
+      excelIdsSeleccionados: excelIdsPersonaje,
+      onCambiarExcelIdSeleccionado: cambiarExcelIdPersonaje,
+      jugadoresDesdeMesa,
     } satisfies ConfigPersonaje & { generateId: boolean }),
-    [personajesSelector, nivel, filasPersonaje, cambiarFilaPersonaje]
+    [personajesSelector, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
   );
   const [playersDataValid, setPlayersDataValid] = useState(true);
   const [dynamicData, setDynamicData] = useState(() => {
@@ -295,20 +383,20 @@ const RankingModal = ({
 
   useEffect(() => {
     if (!personajes) return;
-    setFilasPersonaje((actuales) => {
+    setExcelIdsPersonaje((actuales) => {
       let cambio = false;
       const siguientes = { ...actuales };
       for (const player of players) {
         const nombre = playersData[`${player}_personaje` as keyof typeof playersData];
-        const filaSiguiente = reconciliarFilaPersonaje(
+        const excelIdSiguiente = reconciliarExcelIdPersonaje(
           personajes,
           typeof nombre === "string" ? nombre : null,
           siguientes[player],
-          filasPersonajeElegidas.current[player],
+          excelIdsPersonajeElegidas.current[player],
           nivel
         );
-        if (filaSiguiente !== siguientes[player]) {
-          siguientes[player] = filaSiguiente;
+        if (excelIdSiguiente !== siguientes[player]) {
+          siguientes[player] = excelIdSiguiente;
           cambio = true;
         }
       }
@@ -327,10 +415,10 @@ const RankingModal = ({
   const enviado = useRef(false);
   useEffect(() => {
     if (enviado.current) return;
-    const filasGuardadas: Record<string, number> = {};
+    const excelIdsGuardados: Record<string, number> = {};
     for (const player of players) {
-      const fila = filasPersonaje[player];
-      if (fila !== null && fila !== undefined) filasGuardadas[player] = fila;
+      const fila = excelIdsPersonaje[player];
+      if (fila !== null && fila !== undefined) excelIdsGuardados[player] = fila;
     }
     escribirBorradores(
       conBorrador(
@@ -340,163 +428,16 @@ const RankingModal = ({
         {
           base,
           jugadores: playersData,
-          filasPersonaje: filasGuardadas,
+          excelIdsPersonaje: excelIdsGuardados,
           dinamicos: dynamicData,
           ronda: datosRonda,
         },
         new Date()
       )
     );
-  }, [playersData, filasPersonaje, dynamicData, datosRonda, mesa, base, currentRound, players]);
+  }, [playersData, excelIdsPersonaje, dynamicData, datosRonda, mesa, base, currentRound, players]);
   const [dynamicDataValid, setDynamicDataValid] = useState(true);
   const [additionalErrors, setAdditionalErrors] = useState<ErrorObject[]>([]);
-
-  /*
-   * El botón de la mesa: copia el enlace y, si eres organizador, lo publica.
-   *
-   * `mesaAviso` es el texto verde/rojo que sale bajo el pie; `mesaEstado` dice
-   * si se está enviando al grupo, para deshabilitar el botón mientras tanto. El
-   * temporizador borra el aviso solo y se cancela al desmontar (el modal se
-   * desmonta al cerrarse), para no escribir estado en un componente muerto.
-   */
-  const [mesaAviso, setMesaAviso] = useState<string | null>(null);
-  const [mesaAvisoError, setMesaAvisoError] = useState<boolean>(false);
-  const [mesaEstado, setMesaEstado] = useState<"idle" | "enviando">("idle");
-  const mesaTemporizador = useRef<number | null>(null);
-
-  useEffect(
-    () => () => {
-      if (mesaTemporizador.current !== null) {
-        window.clearTimeout(mesaTemporizador.current);
-      }
-    },
-    []
-  );
-
-  const avisarMesaUI = useCallback((mensaje: string, esError = false) => {
-    setMesaAviso(mensaje);
-    setMesaAvisoError(esError);
-    if (mesaTemporizador.current !== null) {
-      window.clearTimeout(mesaTemporizador.current);
-    }
-    // Los errores aguantan más en pantalla que los "copiado".
-    mesaTemporizador.current = window.setTimeout(
-      () => setMesaAviso(null),
-      esError ? 8000 : 4000
-    );
-  }, []);
-
-  /** El enlace a la vista de mesa con los asientos y personajes de ahora. */
-  const construirEnlaceMesa = useCallback((): string => {
-    const filasPersonajes = players.map((player) => filasPersonaje[player] ?? null);
-    const baseUrl = new URL(
-      import.meta.env.BASE_URL,
-      window.location.origin
-    ).toString();
-    const reyes = players.filter(
-      (player) =>
-        playersData[`${player}_role` as keyof typeof playersData] === "King"
-    );
-    const rey = reyes.length === 1 ? reyes[0] : null;
-    return crearRutaMesa(baseUrl, players, filasPersonajes, rey);
-  }, [players, filasPersonaje, playersData]);
-
-  /**
-   * Copia el enlace al portapapeles. `navigator.clipboard` no existe fuera de un
-   * contexto seguro (http:// que no sea localhost); ahí no se finge que ha ido
-   * bien. Mismo patrón que RawData.tsx.
-   */
-  const copiarEnlace = useCallback(async (enlace: string): Promise<boolean> => {
-    if (!navigator.clipboard?.writeText) return false;
-    try {
-      await navigator.clipboard.writeText(enlace);
-      return true;
-    } catch {
-      return false;
-    }
-  }, []);
-
-  /**
-   * Mensaje HTML para Telegram: jugadores (rey en negrita) y el enlace en un
-   * `<a href>` con el texto "Abrir la mesa".
-   *
-   * Telegram sólo hace clicable una URL (en `<a>` o en texto) si el host parece
-   * público: en desarrollo, con `window.location.origin` = `localhost:5174`,
-   * el enlace NO sale clicable, y es esperable. En producción
-   * (`mallorca.sanguosha.es`) sí. Los caracteres percent-encoded de la query
-   * (`%5B`, `%22`…) no son el problema; sólo lo era el host local.
-   */
-  const mensajeMesaTelegram = useCallback(
-    (enlace: string): string => {
-      const escapar = (t: string) =>
-        t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const reyes = players.filter(
-        (player) =>
-          playersData[`${player}_role` as keyof typeof playersData] === "King"
-      );
-      const rey = reyes.length === 1 ? reyes[0] : null;
-      const jugadores = players
-        .map((player) =>
-          player === rey ? `<b>${escapar(player)}</b> 👑` : escapar(player)
-        )
-        .join(", ");
-      return (
-        `🀄️ <b>Nueva mesa</b> (${players.length} jugadores)\n` +
-        `${jugadores}\n` +
-        `<a href="${escapar(enlace)}">Abrir la mesa</a>`
-      );
-    },
-    [players, playersData]
-  );
-
-  /**
-   * Un único botón, dos comportamientos según la sesión:
-   *   - organizador identificado: copia el enlace Y lo publica en el grupo;
-   *   - resto (sin sesión, sin permisos, o Supabase sin configurar): sólo copia.
-   * Publicar sin ser organizador no se ofrece: la Edge Function lo rechazaría, y
-   * el botón que cualquiera pudiera pulsar spamearía el grupo (era el riesgo).
-   */
-  const puedeEnviarMesa = auth.configured && auth.isOrganiser === true;
-
-  const compartirMesa = useCallback(async () => {
-    const enlace = construirEnlaceMesa();
-    const copiado = await copiarEnlace(enlace);
-
-    if (!puedeEnviarMesa) {
-      avisarMesaUI(
-        copiado
-          ? "Enlace copiado al portapapeles."
-          : "Este navegador no deja copiar automáticamente; copia el enlace de la barra a mano.",
-        !copiado
-      );
-      return;
-    }
-
-    setMesaEstado("enviando");
-    try {
-      await avisarMesa(mensajeMesaTelegram(enlace));
-      avisarMesaUI(
-        copiado
-          ? "Enlace copiado y enviado al grupo de Telegram."
-          : "Enviado al grupo de Telegram (no se ha podido copiar al portapapeles)."
-      );
-    } catch (e: unknown) {
-      avisarMesaUI(
-        `${copiado ? "Enlace copiado, pero " : ""}no se ha podido enviar al grupo: ${
-          e instanceof Error ? e.message : String(e)
-        }`,
-        true
-      );
-    } finally {
-      setMesaEstado("idle");
-    }
-  }, [
-    construirEnlaceMesa,
-    copiarEnlace,
-    puedeEnviarMesa,
-    mensajeMesaTelegram,
-    avisarMesaUI,
-  ]);
 
   const playerRoleSchema = useMemo(() => ({
     type: "object",
@@ -688,9 +629,9 @@ const RankingModal = ({
           score,
           alive,
           personaje: conPersonaje ? personaje.trim() : null,
-          // La fila del Excel es lo que identifica la carta al guardar
+          // El excelID es lo que identifica la carta al guardar
           // (buildFilas la traduce a los seis campos de la clave).
-          filaPersonaje: conPersonaje ? filasPersonaje[player] ?? null : null,
+          excelIdPersonaje: conPersonaje ? excelIdsPersonaje[player] ?? null : null,
           winner:
             playersData.winner === role ||
             (playersData.winner === "King" && role === "Loyalist"),
@@ -918,6 +859,41 @@ const RankingModal = ({
             })()}
           </p>
         )}
+        {mesaRonda && (
+          <div className="mt-2 rounded border border-sky-200 bg-sky-50 p-2 text-sm" aria-live="polite">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                {estadoMesaRonda.cargando
+                  ? "Leyendo los personajes de la mesa…"
+                  : estadoMesaRonda.error
+                    ? estadoMesaRonda.error
+                    : `🀄️ Personajes de la mesa: ${jugadoresDesdeMesa.size} de ${players.length}.`}
+              </span>
+              <button
+                type="button"
+                className="rounded border border-sky-300 bg-white px-2 py-1 text-xs"
+                disabled={estadoMesaRonda.cargando || !personajes}
+                onClick={() => void aplicarMesa(false)}
+              >
+                🔄 Actualizar desde la mesa
+              </button>
+            </div>
+            {!estadoMesaRonda.cargando && !estadoMesaRonda.error &&
+              estadoMesaRonda.sinPersonaje.length > 0 && (
+                <p className="mt-1 text-yellow-800">
+                  Sin personaje en la mesa: {listarNombres(estadoMesaRonda.sinPersonaje)}. Puedes
+                  ponerlo aquí o dejarlo en blanco.
+                </p>
+              )}
+            {estadoMesaRonda.sinDinastia.length > 0 && (
+              <p className="mt-1 text-yellow-800">
+                {listarNombres(estadoMesaRonda.sinDinastia)} no{" "}
+                {estadoMesaRonda.sinDinastia.length === 1 ? "eligió" : "eligieron"} dinastía
+                (no se guarda; sólo es para la mesa).
+              </p>
+            )}
+          </div>
+        )}
         <JsonForms
           schema={playerRoleSchema}
           uischema={playerRoleUISchema}
@@ -977,25 +953,9 @@ const RankingModal = ({
             Submit
           </button>
           {/*
-            Un solo botón. Si eres organizador identificado, copia el enlace Y
-            lo publica en el tema de mesas del grupo; si no, sólo lo copia. El
-            texto es el mismo en los dos casos para que los tres botones quepan
-            en una línea en el móvil; la diferencia la cuentan el `title` y el
-            aviso que sale debajo al pulsar.
+            El "Game link" que había aquí se fue al paso 3 de Ranking
+            (MesaDeRonda): la mesa se crea antes de jugar, con enlace fijo.
           */}
-          <button
-            type="button"
-            className="px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-sky-500 rounded-lg hover:bg-sky-600 focus:ring-4 focus:outline-none focus:ring-sky-300 disabled:bg-gray-400 disabled:cursor-not-allowed"
-            onClick={compartirMesa}
-            disabled={mesaEstado === "enviando"}
-            title={
-              puedeEnviarMesa
-                ? "Copia el enlace a esta mesa y lo publica en el grupo de Telegram"
-                : "Copia el enlace a esta mesa al portapapeles"
-            }
-          >
-            {mesaEstado === "enviando" ? "Enviando…" : "Game link"}
-          </button>
           {/*
             Antes "Cancel", y la gente creía que perdía lo escrito. No es así:
             cada cambio ya está en el borrador (./borrador.ts), y cerrar lo
@@ -1010,18 +970,6 @@ const RankingModal = ({
           >
             Save &amp; Close
           </button>
-        </div>
-        <div aria-live="polite">
-          {mesaAviso && (
-            <p
-              className={
-                "mt-1 text-center text-xs " +
-                (mesaAvisoError ? "text-red-600" : "text-green-700")
-              }
-            >
-              {mesaAviso}
-            </p>
-          )}
         </div>
       </div>
     </div>

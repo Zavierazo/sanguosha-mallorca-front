@@ -375,7 +375,7 @@ export function extraerFormatoTextoExcel(
   const sheetPath = encontrarRutaHojaPersonajes(files);
   const sheetBytes = sheetPath ? files[sheetPath] : undefined;
   if (!sharedStringsBytes || !stylesBytes || !sheetBytes) {
-    throw new Error("No se pudo leer el texto enriquecido de characters.xlsx.");
+    throw new Error("No se pudo leer el texto enriquecido de characters.xlsm.");
   }
 
   const fieldsByColumn = new Map<string, FieldName>();

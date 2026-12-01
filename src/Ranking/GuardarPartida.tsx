@@ -40,7 +40,7 @@ interface GuardarPartidaProps {
    * "sin personaje".
    */
   personajesSinResolver: PersonajeSinResolver[];
-  /** false mientras characters.xlsx no ha cargado (o si ha fallado). */
+  /** false mientras characters.xlsm no ha cargado (o si ha fallado). */
   catalogoCargado: boolean;
   /** Los jugadores de la mesa, para avisar de nombres no registrados. */
   jugadores: string[];

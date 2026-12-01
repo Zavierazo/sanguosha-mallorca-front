@@ -1,0 +1,340 @@
+import React, { useEffect, useRef, useState } from "react";
+import type { AuthState } from "../supabase/useAuth";
+import { avisarMesa } from "../supabase/crearTorneo";
+import { crearMesa } from "../supabase/mesaCompartida";
+import { isSupabaseConfigured } from "../supabase/client";
+import { crearRutaMesaCompartida } from "../Mesa/estadoMesa";
+import { useMesaCompartida } from "../Mesa/useMesaCompartida";
+import { NIVELES_PARTIDA } from "./niveles";
+import { formatearNivel } from "./formatoRawData";
+import { listarNombres, type AvisoNivel } from "./datosRonda";
+import { mesaVigente, reyPorDefecto, type MesaRondaGuardada } from "./mesaRonda";
+
+interface Props {
+  auth: AuthState;
+  ronda: number;
+  jugadores: string[];
+  /** Nivel y ranked con que se propone la mesa (los de la ronda anterior o el automático). */
+  nivelInicial: number;
+  isRankedInicial: boolean;
+  avisoNivel: AvisoNivel | null;
+  torneoId: number | null;
+  /** La mesa ya creada para esta ronda, si la hay (vigente o no). */
+  mesaGuardada: MesaRondaGuardada | null;
+  onCreada: (mesa: MesaRondaGuardada) => void;
+  /** Olvida la mesa de esta ronda (caducada o perdida) para crear otra. */
+  onDescartar: () => void;
+  onCerrarRonda: () => void;
+}
+
+const escapar = (t: string) =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Mensaje HTML para el tema de mesas del grupo de Telegram (avisar-mesa). */
+export function mensajeMesaTelegram(
+  enlace: string,
+  jugadores: readonly string[],
+  rey: number,
+  ronda: number,
+  nivel: number,
+  isRanked: boolean
+): string {
+  const lista = jugadores
+    .map((j, i) => (i === rey ? `<b>${escapar(j)}</b> 👑` : escapar(j)))
+    .join(", ");
+  return (
+    `🀄️ <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
+    `${isRanked ? "" : " · no ranked"} (${jugadores.length} jugadores)\n` +
+    `${lista}\n` +
+    `<a href="${escapar(enlace)}">Abrir la mesa y elegir personaje</a>`
+  );
+}
+
+/**
+ * Paso 3 del asistente: la Mesa compartida de la ronda.
+ *
+ * El host elige rey, nivel y ranked y crea la mesa (un enlace fijo para toda la
+ * ronda). Cada jugador elige allí su personaje; aquí se ve cuántos van listos.
+ * El modal de la ronda (paso 4) toma de la mesa el rey, el nivel, el ranked y
+ * los personajes. Crear la mesa no pide sesión; publicarla en el grupo, sí
+ * (sólo organizadores, como antes el "Game link" del modal).
+ */
+export default function MesaDeRonda({
+  auth,
+  ronda,
+  jugadores,
+  nivelInicial,
+  isRankedInicial,
+  avisoNivel,
+  torneoId,
+  mesaGuardada,
+  onCreada,
+  onDescartar,
+  onCerrarRonda,
+}: Props) {
+  const vigente = mesaVigente(mesaGuardada, jugadores) ? mesaGuardada : null;
+  const [rey, setRey] = useState(() => reyPorDefecto(ronda, jugadores.length));
+  const [nivel, setNivel] = useState(nivelInicial);
+  const [nivelTocado, setNivelTocado] = useState(false);
+  const [isRanked, setIsRanked] = useState(isRankedInicial);
+  const [estado, setEstado] = useState<"idle" | "creando" | "enviando">("idle");
+  const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
+  const temporizador = useRef<number | null>(null);
+
+  // El nivel propuesto puede llegar después (los niveles vienen de la BD):
+  // mientras nadie toque el desplegable, se sigue.
+  useEffect(() => {
+    if (!nivelTocado) setNivel(nivelInicial);
+  }, [nivelInicial, nivelTocado]);
+  useEffect(() => {
+    setRey(reyPorDefecto(ronda, jugadores.length));
+  }, [ronda, jugadores.length]);
+  useEffect(
+    () => () => {
+      if (temporizador.current !== null) window.clearTimeout(temporizador.current);
+    },
+    []
+  );
+
+  const avisar = (texto: string, error = false) => {
+    setAviso({ texto, error });
+    if (temporizador.current !== null) window.clearTimeout(temporizador.current);
+    temporizador.current = window.setTimeout(() => setAviso(null), error ? 10000 : 5000);
+  };
+
+  const enVivo = useMesaCompartida(vigente?.id ?? null, vigente?.claveHost ?? null);
+  const mesa = enVivo.mesa;
+  const enlace = vigente
+    ? crearRutaMesaCompartida(
+        new URL(import.meta.env.BASE_URL, window.location.origin).toString(),
+        vigente.id
+      )
+    : null;
+  const puedeEnviar = auth.configured && auth.isOrganiser === true;
+
+  const copiar = async (texto: string): Promise<boolean> => {
+    if (!navigator.clipboard?.writeText) return false;
+    try {
+      await navigator.clipboard.writeText(texto);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const crear = async () => {
+    setEstado("creando");
+    setAviso(null);
+    try {
+      const creada = await crearMesa({
+        jugadores,
+        rey,
+        nivel,
+        isRanked,
+        numPartida: ronda,
+        torneoId,
+      });
+      onCreada({
+        ...creada,
+        jugadores: [...jugadores],
+        nivel,
+        isRanked,
+        creada: new Date().toISOString(),
+      });
+    } catch (e: unknown) {
+      avisar(`No se ha podido crear la mesa: ${e instanceof Error ? e.message : String(e)}`, true);
+    } finally {
+      setEstado("idle");
+    }
+  };
+
+  const compartir = async () => {
+    if (!enlace || !mesa) return;
+    const copiado = await copiar(enlace);
+    if (!puedeEnviar) {
+      avisar(
+        copiado
+          ? "Enlace copiado: pásalo al grupo."
+          : "Este navegador no deja copiar: mantén pulsado el enlace para copiarlo.",
+        !copiado
+      );
+      return;
+    }
+    setEstado("enviando");
+    try {
+      await avisarMesa(
+        mensajeMesaTelegram(enlace, jugadores, mesa.rey, ronda, mesa.nivel, mesa.isRanked)
+      );
+      avisar(copiado ? "Enlace copiado y enviado al grupo." : "Enviado al grupo de Telegram.");
+    } catch (e: unknown) {
+      avisar(
+        `${copiado ? "Enlace copiado, pero " : ""}no se ha podido enviar al grupo: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+        true
+      );
+    } finally {
+      setEstado("idle");
+    }
+  };
+
+  if (!isSupabaseConfigured) {
+    return (
+      <p className="text-sm text-gray-700">
+        La mesa compartida necesita la base de datos, y este despliegue no la tiene
+        configurada. Puedes cerrar la ronda directamente y apuntar los personajes en
+        el formulario.
+      </p>
+    );
+  }
+
+  const listos = mesa?.asientos.filter((a) => a.listo).length ?? 0;
+  const conectados = mesa?.asientos.filter((a) => a.reclamado).length ?? 0;
+
+  return (
+    <div className="space-y-3 text-left">
+      {mesaGuardada && !vigente && (
+        <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
+          ⚠️ La mesa que se creó para esta ronda era de otros jugadores u otro orden
+          de asiento. Crea una nueva.
+        </p>
+      )}
+
+      {!vigente ? (
+        <>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              Rey
+              <select
+                value={rey}
+                onChange={(e) => setRey(Number(e.target.value))}
+                className="rounded border border-gray-300 px-2 py-1"
+              >
+                {jugadores.map((j, i) => (
+                  <option key={j} value={i}>
+                    {j}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              Nivel de la partida
+              <select
+                value={nivel}
+                onChange={(e) => {
+                  setNivel(Number(e.target.value));
+                  setNivelTocado(true);
+                }}
+                className="rounded border border-gray-300 px-2 py-1"
+              >
+                {NIVELES_PARTIDA.map((n) => (
+                  <option key={n} value={n}>
+                    {formatearNivel(n)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={isRanked}
+                onChange={(e) => setIsRanked(e.target.checked)}
+                className="h-4 w-4"
+              />
+              Ranked
+            </label>
+          </div>
+          {avisoNivel !== null && nivel < avisoNivel.siguiente && (
+            <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
+              ⚠️ {listarNombres(avisoNivel.jugadores)}{" "}
+              {avisoNivel.jugadores.length === 1 ? "está" : "están"} al 100 % de
+              experiencia y {avisoNivel.jugadores.length === 1 ? "tiene" : "tienen"}{" "}
+              desbloqueado al menos el nivel {formatearNivel(avisoNivel.desbloqueado)}.
+              Comprueba si esta partida es de nivel {formatearNivel(avisoNivel.nivelMesa)} o
+              de {formatearNivel(avisoNivel.siguiente)}.
+            </p>
+          )}
+          <button
+            type="button"
+            className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-gray-400"
+            disabled={estado !== "idle"}
+            onClick={() => void crear()}
+          >
+            {estado === "creando" ? "Creando…" : `🀄️ Crear la mesa de la ronda ${ronda}`}
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="text-sm">
+            Mesa de la ronda {ronda}
+            {mesa ? (
+              <>
+                {" "}· nivel {formatearNivel(mesa.nivel)}
+                {mesa.isRanked ? "" : " · no ranked"} · rey{" "}
+                <strong>{mesa.asientos[mesa.rey]?.jugador}</strong>
+              </>
+            ) : null}
+          </p>
+          {enlace && (
+            <p className="break-all text-sm">
+              <a href={enlace} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
+                {enlace}
+              </a>
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="px-3 py-2 text-sm font-medium text-white bg-sky-500 rounded-lg hover:bg-sky-600 disabled:bg-gray-400"
+              disabled={estado !== "idle" || !mesa}
+              onClick={() => void compartir()}
+              title={
+                puedeEnviar
+                  ? "Copia el enlace y lo publica en el grupo de Telegram"
+                  : "Copia el enlace al portapapeles"
+              }
+            >
+              {estado === "enviando"
+                ? "Enviando…"
+                : puedeEnviar
+                  ? "📋✈️ Copiar y enviar al grupo"
+                  : "📋 Copiar enlace"}
+            </button>
+            <button
+              type="button"
+              className="px-3 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700"
+              onClick={onCerrarRonda}
+            >
+              Siguiente: cerrar la ronda →
+            </button>
+          </div>
+          <p className="text-sm text-gray-700" aria-live="polite">
+            {enVivo.error
+              ? `No se puede leer la mesa: ${enVivo.error}`
+              : enVivo.noExiste
+                ? "La mesa ha caducado. Crea otra."
+                : mesa
+                  ? `${conectados} de ${mesa.asientos.length} jugadores conectados · ${listos} con personaje${
+                      mesa.fase === "revelada" ? " · mesa revelada" : ""
+                    }`
+                  : "Cargando la mesa…"}
+          </p>
+          {(enVivo.noExiste || !mesa) && !enVivo.cargando && (
+            <button
+              type="button"
+              className="px-3 py-1 text-sm text-blue-700 underline"
+              onClick={onDescartar}
+            >
+              Descartar esta mesa
+            </button>
+          )}
+        </>
+      )}
+      <div aria-live="polite">
+        {aviso && (
+          <p className={`text-sm ${aviso.error ? "text-red-600" : "text-green-700"}`}>{aviso.texto}</p>
+        )}
+      </div>
+    </div>
+  );
+}

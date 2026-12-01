@@ -1,9 +1,12 @@
 /**
  * Niveles de partida válidos: los enteros 1..15 y el 6.5.
  *
- * Es la única lista del front, y tiene que coincidir con otros dos sitios:
+ * Tiene que coincidir con estos sitios (BD/test/test_niveles_alineados.py los
+ * compara):
  *   - el CHECK de `public.personajes.nivel` (BD/migration/pg/18_personajes.sql)
- *   - NIVELES_VALIDOS de BD/migration/personajes/limpiar_personajes.py
+ *   - el CHECK de `public.partidas.nivel` (BD/migration/pg/23_datos_por_partida.sql)
+ *   - NIVELES_VALIDOS de BD/migration/personajes/generar_24.py
+ *   - NIVELES_VALIDOS de src/data/personajes.ts (el parser del Excel)
  *
  * El 6.5 existe en `partidas.nivel` desde antes de esta lista. Mientras el
  * desplegable sólo tenía enteros, una mesa cuyo nivel calculado fuera 6.5 no

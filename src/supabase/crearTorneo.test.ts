@@ -52,7 +52,7 @@ describe("emparejarFilas: el emparejado nombre-puntuación", () => {
         puntos: 5,
         ganada: true,
         personaje: null,
-        filaPersonaje: null,
+        excelIdPersonaje: null,
         vive: true,
       },
       {
@@ -62,7 +62,7 @@ describe("emparejarFilas: el emparejado nombre-puntuación", () => {
         puntos: 3,
         ganada: false,
         personaje: null,
-        filaPersonaje: null,
+        excelIdPersonaje: null,
         vive: true,
       },
       {
@@ -72,7 +72,7 @@ describe("emparejarFilas: el emparejado nombre-puntuación", () => {
         puntos: 1,
         ganada: false,
         personaje: null,
-        filaPersonaje: null,
+        excelIdPersonaje: null,
         vive: true,
       },
     ]);
@@ -235,9 +235,9 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
 
     expect(payload).toHaveLength(detalle.length);
     expect(payload).toEqual(
-      detalle.map(({ vive, filaPersonaje, ...resto }) => {
+      detalle.map(({ vive, excelIdPersonaje, ...resto }) => {
         void vive;
-        void filaPersonaje;
+        void excelIdPersonaje;
         return resto;
       })
     );
@@ -245,16 +245,16 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
 });
 
 /*
- * El personaje se elige por fila del Excel (`filaPersonaje`) y se manda como la
+ * El personaje se elige por fila del Excel (`excelIdPersonaje`) y se manda como la
  * carta completa: los seis campos de `personajes_clave_key`
  * (BD/migration/pg/24_personajes_por_id.sql). Si buildFilas mandara otra cosa
  * (otro campo, '' en vez de null), crear_torneo() no casaría con la fila
  * existente y crearía una duplicada sin dar error.
  */
 const catalogo: Personaje[] = [
-  { filaExcel: 10, codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7 },
-  { filaExcel: 11, codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", nivel: 1 },
-  { filaExcel: 12, codigo: "WU 007", servidor: "HL", expansion: "标", version: null, nombre: "Sūn Quán", nivel: 12 },
+  { excelId: 10, codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7 },
+  { excelId: 11, codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", nivel: 1 },
+  { excelId: 12, codigo: "WU 007", servidor: "HL", expansion: "标", version: null, nombre: "Sūn Quán", nivel: 12 },
 ];
 
 describe("personaje: viaja con su jugador hasta el payload", () => {
@@ -269,9 +269,9 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
         puntuacion({ role: "V", imported: true }),
       ],
       [
-        puntuacion({ role: "V", personaje: "Cáo Cāo", filaPersonaje: 10 }),
+        puntuacion({ role: "V", personaje: "Cáo Cāo", excelIdPersonaje: 10 }),
         puntuacion({ role: "R", personaje: null }),
-        puntuacion({ role: "L", personaje: "Sūn Quán", filaPersonaje: 12 }),
+        puntuacion({ role: "L", personaje: "Sūn Quán", excelIdPersonaje: 12 }),
       ],
     ];
 
@@ -285,7 +285,7 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
   });
 
   it("la fila decide la carta, no el nombre: mismo nombre en otra fila es otra carta", () => {
-    const rondas = [[puntuacion({ personaje: "Sūn Quán", filaPersonaje: 11 })]];
+    const rondas = [[puntuacion({ personaje: "Sūn Quán", excelIdPersonaje: 11 })]];
     expect(buildFilas(rondas, ["A"], catalogo)[0].personaje).toEqual({
       codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", nivel: 1,
     });
@@ -294,8 +294,8 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
   it("vacío o sólo espacios es sin personaje aunque quede una fila", () => {
     const rondas: PlayerScore[][] = [
       [
-        puntuacion({ personaje: "", filaPersonaje: 10 }),
-        puntuacion({ personaje: "   ", filaPersonaje: 10 }),
+        puntuacion({ personaje: "", excelIdPersonaje: 10 }),
+        puntuacion({ personaje: "   ", excelIdPersonaje: 10 }),
       ],
     ];
 
@@ -306,8 +306,8 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
   it("sin catálogo, o con una fila que no está, no se puede resolver", () => {
     const rondas: PlayerScore[][] = [
       [
-        puntuacion({ personaje: "Cáo Cāo", filaPersonaje: 10 }),
-        puntuacion({ personaje: "Fantasma", filaPersonaje: 999 }),
+        puntuacion({ personaje: "Cáo Cāo", excelIdPersonaje: 10 }),
+        puntuacion({ personaje: "Fantasma", excelIdPersonaje: 999 }),
         puntuacion({ personaje: "Sin fila" }),
       ],
     ];

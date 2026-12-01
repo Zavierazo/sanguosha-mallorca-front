@@ -138,8 +138,8 @@ export interface FilaPuntuacionDetalle extends FilaBase {
   vive: boolean;
   /** Nombre del personaje, para mostrar. */
   personaje: string | null;
-  /** Fila de characters.xlsx: lo que `buildFilas` traduce a la carta. */
-  filaPersonaje: number | null;
+  /** `excelID` de characters.xlsm: lo que `buildFilas` traduce a la carta. */
+  excelIdPersonaje: number | null;
 }
 
 /**
@@ -177,7 +177,7 @@ export function emparejarFilas(
         // `?.trim() || null`: los datos guardados en localStorage antes de que
         // existiera el campo no lo traen, y una cadena vacía es "sin apuntar".
         personaje: score.personaje?.trim() || null,
-        filaPersonaje: score.personaje?.trim() ? score.filaPersonaje ?? null : null,
+        excelIdPersonaje: score.personaje?.trim() ? score.excelIdPersonaje ?? null : null,
         vive: score.alive !== false,
       }))
   );
@@ -195,18 +195,18 @@ function cartaDe(personaje: Personaje): CartaPersonaje {
   };
 }
 
-function porFila(catalogo: readonly Personaje[] | null): Map<number, Personaje> {
+function porExcelId(catalogo: readonly Personaje[] | null): Map<number, Personaje> {
   return new Map(
     (catalogo ?? [])
-      .filter((p): p is Personaje & { filaExcel: number } => typeof p.filaExcel === "number")
-      .map((p) => [p.filaExcel, p])
+      .filter((p): p is Personaje & { excelId: number } => typeof p.excelId === "number")
+      .map((p) => [p.excelId, p])
   );
 }
 
 /**
  * Las mismas filas, con sólo las columnas que acepta crear_torneo().
  *
- * El personaje se traduce de `filaPersonaje` a la carta con el catálogo
+ * El personaje se traduce de `excelIdPersonaje` a la carta con el catálogo
  * cargado. Una fila con personaje que no se puede traducir (sin catálogo, o la
  * fila ya no existe) sale con personaje null: `personajesSinResolver` las
  * enumera y GuardarPartida no deja guardar mientras haya alguna, para que el
@@ -217,10 +217,10 @@ export function buildFilas(
   players: string[],
   catalogo: readonly Personaje[] | null
 ): FilaPuntuacion[] {
-  const cartas = porFila(catalogo);
+  const cartas = porExcelId(catalogo);
   return emparejarFilas(playerScores, players).map(
-    ({ num_partida, jugador, rol, puntos, ganada, filaPersonaje }) => {
-      const personaje = filaPersonaje === null ? undefined : cartas.get(filaPersonaje);
+    ({ num_partida, jugador, rol, puntos, ganada, excelIdPersonaje }) => {
+      const personaje = excelIdPersonaje === null ? undefined : cartas.get(excelIdPersonaje);
       return {
         num_partida,
         jugador,
@@ -250,12 +250,12 @@ export function personajesSinResolver(
   players: string[],
   catalogo: readonly Personaje[] | null
 ): PersonajeSinResolver[] {
-  const cartas = porFila(catalogo);
+  const cartas = porExcelId(catalogo);
   return emparejarFilas(playerScores, players)
     .filter(
       (f) =>
         f.personaje !== null &&
-        (f.filaPersonaje === null || !cartas.has(f.filaPersonaje))
+        (f.excelIdPersonaje === null || !cartas.has(f.excelIdPersonaje))
     )
     .map(({ num_partida, jugador, personaje }) => ({
       num_partida,

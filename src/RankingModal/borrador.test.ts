@@ -27,7 +27,7 @@ const MESA = firmaMesa(mesa);
 const BASE_VACIA = baseDeRonda(mesa, undefined, undefined);
 const datos = {
   jugadores: { Arcan_personaje: "Cáo Cāo" },
-  filasPersonaje: { Arcan: 107 },
+  excelIdsPersonaje: { Arcan: 107 },
   dinamicos: {},
 };
 
@@ -106,16 +106,16 @@ describe("ciclo de vida", () => {
   it("sobrevive al viaje por localStorage", () => {
     const e = parsearEstado(JSON.stringify(conUno()));
     expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)).not.toBeNull();
-    expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.filasPersonaje).toEqual({
+    expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.excelIdsPersonaje).toEqual({
       Arcan: 107,
     });
   });
 
   it("sigue leyendo borradores antiguos sin fila de variante", () => {
     const estadoAntiguo = conUno();
-    delete estadoAntiguo.rondas["2"].filasPersonaje;
+    delete estadoAntiguo.rondas["2"].excelIdsPersonaje;
     const e = parsearEstado(JSON.stringify(estadoAntiguo));
-    expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.filasPersonaje).toBeUndefined();
+    expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.excelIdsPersonaje).toBeUndefined();
   });
 });
 
@@ -124,7 +124,9 @@ describe("parsearEstado: un borrador dudoso se tira", () => {
     expect(parsearEstado("{roto")).toBeNull();
     // La v1 es la de antes de que el nivel fuera de cada ronda: no se convierte.
     expect(parsearEstado(JSON.stringify({ ...conUno(), version: 1 }))).toBeNull();
-    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 3 }))).toBeNull();
+    // La v2 usaba el número de fila del Excel como identidad del personaje.
+    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 2 }))).toBeNull();
+    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 4 }))).toBeNull();
     expect(parsearEstado(null)).toBeNull();
     expect(parsearEstado("[]")).toBeNull();
   });

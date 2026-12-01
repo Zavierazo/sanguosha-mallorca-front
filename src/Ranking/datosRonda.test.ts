@@ -25,6 +25,28 @@ const juego = (parcial: Partial<GameScore> = {}): GameScore => ({
   ...parcial,
 });
 
+describe("valoresInicialesRonda con Mesa compartida", () => {
+  // La mesa se creó con un nivel y la Mesa ofreció personajes de ese nivel:
+  // el modal tiene que nacer con él, no con el de la ronda anterior.
+  it("la mesa manda sobre la ronda anterior y el automático", () => {
+    const g = [juego({ nivel: 7, isRanked: true })];
+    expect(valoresInicialesRonda(g, 2, 5, { nivel: 9, isRanked: false })).toEqual({
+      nivel: 9,
+      isRanked: false,
+      origenNivel: "mesa",
+    });
+  });
+
+  it("pero no sobre la propia ronda ya enviada", () => {
+    const g = [juego({ nivel: 7, isRanked: true })];
+    expect(valoresInicialesRonda(g, 1, 5, { nivel: 9, isRanked: false })).toMatchObject({
+      nivel: 7,
+      isRanked: true,
+      origenNivel: "propia",
+    });
+  });
+});
+
 describe("valoresInicialesRonda", () => {
   it("una ronda ya enviada conserva sus valores", () => {
     const g = [juego({ nivel: 7, isRanked: true }), juego({ nivel: 8, isRanked: false })];

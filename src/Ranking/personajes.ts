@@ -3,7 +3,7 @@ import { sueloDelTramo } from "./niveles";
 
 export type PersonajeCatalogo = Pick<
   Personaje,
-  "nombre" | "nivel" | "dinastia" | "filaExcel"
+  "nombre" | "nivel" | "dinastia" | "excelId"
 >;
 
 /** Una opción representa una fila y una variante concretas del catálogo. */
@@ -11,7 +11,7 @@ export interface OpcionPersonaje {
   nombre: string;
   nivel: number;
   dinastia: string | null;
-  filaExcel: number | null;
+  excelId: number | null;
   /** true si esta variante pertenece al tramo sugerido para la partida. */
   delNivel: boolean;
 }
@@ -48,8 +48,8 @@ export function etiquetaOpcionPersonaje(opcion: OpcionPersonaje): string {
 }
 
 export function claveOpcionPersonaje(opcion: OpcionPersonaje): string {
-  return opcion.filaExcel !== null
-    ? `fila-${opcion.filaExcel}`
+  return opcion.excelId !== null
+    ? `id-${opcion.excelId}`
     : `${opcion.nombre.trim().toLowerCase()}-${opcion.nivel}-${opcion.dinastia ?? ""}`;
 }
 
@@ -70,7 +70,7 @@ export function sugerenciasPersonaje(
       nombre: personaje.nombre.trim(),
       nivel: Number(personaje.nivel),
       dinastia: personaje.dinastia?.trim() || null,
-      filaExcel: personaje.filaExcel ?? null,
+      excelId: personaje.excelId ?? null,
       delNivel:
         Number(personaje.nivel) >= desde && Number(personaje.nivel) <= hasta,
     }));
@@ -128,7 +128,7 @@ export function buscarPersonaje(
  * si no existe, se usa el nivel más alto disponible por debajo, o el más bajo
  * disponible si todos los niveles son superiores.
  */
-export function filaExcelPersonajePorNivel(
+export function excelIdPersonajePorNivel(
   personajes: readonly PersonajeCatalogo[],
   nombre: string | null | undefined,
   nivel: number
@@ -137,20 +137,20 @@ export function filaExcelPersonajePorNivel(
   if (!k) return null;
 
   const candidatos = personajes.filter(
-    (personaje): personaje is PersonajeCatalogo & { filaExcel: number } =>
+    (personaje): personaje is PersonajeCatalogo & { excelId: number } =>
       clave(personaje.nombre) === k &&
-      typeof personaje.filaExcel === "number" &&
-      Number.isSafeInteger(personaje.filaExcel) &&
-      personaje.filaExcel > 0
+      typeof personaje.excelId === "number" &&
+      Number.isSafeInteger(personaje.excelId) &&
+      personaje.excelId > 0
   );
   const exacto = candidatos.find((personaje) => personaje.nivel === nivel);
-  if (exacto?.filaExcel) return exacto.filaExcel;
+  if (exacto?.excelId) return exacto.excelId;
 
   const anteriores = candidatos
     .filter((personaje) => personaje.nivel <= nivel)
     .sort((a, b) => b.nivel - a.nivel);
   const seleccionado = anteriores[0] ?? candidatos.sort((a, b) => a.nivel - b.nivel)[0];
-  return seleccionado?.filaExcel ?? null;
+  return seleccionado?.excelId ?? null;
 }
 
 /**
@@ -158,28 +158,28 @@ export function filaExcelPersonajePorNivel(
  * asociado en su propio ciclo de estado; en el resto de casos reconcilia con
  * el catálogo y aplica el fallback heredado.
  */
-export function reconciliarFilaPersonaje(
+export function reconciliarExcelIdPersonaje(
   personajes: readonly PersonajeCatalogo[],
   nombre: string | null | undefined,
-  filaActual: number | null | undefined,
+  excelIdActual: number | null | undefined,
   filaElegidaRecientemente: number | null | undefined,
   nivel: number
 ): number | null {
   if (!nombre?.trim()) {
-    return filaElegidaRecientemente === filaActual ? filaActual ?? null : null;
+    return filaElegidaRecientemente === excelIdActual ? excelIdActual ?? null : null;
   }
 
   const nombreNormalizado = clave(nombre);
   const filaCoincide =
-    typeof filaActual === "number" &&
+    typeof excelIdActual === "number" &&
     personajes.some(
       (personaje) =>
-        personaje.filaExcel === filaActual &&
+        personaje.excelId === excelIdActual &&
         clave(personaje.nombre) === nombreNormalizado
     );
-  if (filaCoincide || filaActual === filaElegidaRecientemente) {
-    return filaActual ?? null;
+  if (filaCoincide || excelIdActual === filaElegidaRecientemente) {
+    return excelIdActual ?? null;
   }
 
-  return filaExcelPersonajePorNivel(personajes, nombre, nivel);
+  return excelIdPersonajePorNivel(personajes, nombre, nivel);
 }

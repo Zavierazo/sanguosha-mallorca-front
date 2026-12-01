@@ -4,10 +4,10 @@ import {
   crearRutaMesa,
   crearSearchFicha,
   leerAsientosMesa,
-  leerFilaFicha,
+  leerExcelIdFicha,
   posicionAsiento,
-  quitarFilaFicha,
-  siguienteFilaFicha,
+  quitarExcelIdFicha,
+  siguienteExcelIdFicha,
 } from "./mesa";
 
 describe("enlace de mesa", () => {
@@ -20,11 +20,11 @@ describe("enlace de mesa", () => {
 
     expect(url).toContain("/app/mesa?");
     expect(leerAsientosMesa(new URL(url).search)).toEqual([
-      { jugadorId: "Ana", filaPersonaje: 12 },
-      { jugadorId: "Biel", filaPersonaje: null },
-      { jugadorId: "Carla", filaPersonaje: 28 },
-      { jugadorId: "Dani", filaPersonaje: null },
-      { jugadorId: "Eli", filaPersonaje: 35 },
+      { jugadorId: "Ana", excelIdPersonaje: 12 },
+      { jugadorId: "Biel", excelIdPersonaje: null },
+      { jugadorId: "Carla", excelIdPersonaje: 28 },
+      { jugadorId: "Dani", excelIdPersonaje: null },
+      { jugadorId: "Eli", excelIdPersonaje: 35 },
     ]);
   });
 
@@ -41,10 +41,10 @@ describe("enlace de mesa", () => {
     const search = "?jugadores=%5B%22Ana%22%5D&personajes=%5B12%5D";
     const fichaSearch = crearSearchFicha(search, 12);
 
-    expect(leerFilaFicha(fichaSearch)).toBe(12);
-    expect(quitarFilaFicha(fichaSearch)).toBe(search);
-    expect(leerFilaFicha("?ficha=abc")).toBeNull();
-    expect(leerFilaFicha("?ficha=0")).toBeNull();
+    expect(leerExcelIdFicha(fichaSearch)).toBe(12);
+    expect(quitarExcelIdFicha(fichaSearch)).toBe(search);
+    expect(leerExcelIdFicha("?ficha=abc")).toBeNull();
+    expect(leerExcelIdFicha("?ficha=0")).toBeNull();
   });
 
   it("conserva en el enlace la fila exacta elegida entre personajes duplicados", () => {
@@ -54,7 +54,7 @@ describe("enlace de mesa", () => {
       [701, 207, null, null, null]
     );
 
-    expect(leerAsientosMesa(new URL(url).search)?.map((asiento) => asiento.filaPersonaje))
+    expect(leerAsientosMesa(new URL(url).search)?.map((asiento) => asiento.excelIdPersonaje))
       .toEqual([701, 207, null, null, null]);
   });
 
@@ -68,11 +68,11 @@ describe("enlace de mesa", () => {
 
     expect(new URL(url).searchParams.get("rey")).toBe("C");
     expect(leerAsientosMesa(new URL(url).search)).toEqual([
-      { jugadorId: "C", filaPersonaje: 30 },
-      { jugadorId: "D", filaPersonaje: 40 },
-      { jugadorId: "E", filaPersonaje: 50 },
-      { jugadorId: "A", filaPersonaje: 10 },
-      { jugadorId: "B", filaPersonaje: 20 },
+      { jugadorId: "C", excelIdPersonaje: 30 },
+      { jugadorId: "D", excelIdPersonaje: 40 },
+      { jugadorId: "E", excelIdPersonaje: 50 },
+      { jugadorId: "A", excelIdPersonaje: 10 },
+      { jugadorId: "B", excelIdPersonaje: 20 },
     ]);
   });
 
@@ -128,42 +128,42 @@ describe("enlace de mesa", () => {
   });
 });
 
-describe("siguienteFilaFicha (navegación circular entre personajes de la mesa)", () => {
+describe("siguienteExcelIdFicha (navegación circular entre personajes de la mesa)", () => {
   const mesa = (filas: (number | null)[]): AsientoMesa[] =>
-    filas.map((filaPersonaje, indice) => ({
+    filas.map((excelIdPersonaje, indice) => ({
       jugadorId: `J${indice}`,
-      filaPersonaje,
+      excelIdPersonaje,
     }));
 
   it("avanza al asiento siguiente en el orden de la mesa", () => {
-    expect(siguienteFilaFicha(mesa([10, 20, 30, 40, 50]), 20)).toBe(30);
+    expect(siguienteExcelIdFicha(mesa([10, 20, 30, 40, 50]), 20)).toBe(30);
   });
 
   it("vuelve al primero cuando está en el último (circular)", () => {
-    expect(siguienteFilaFicha(mesa([10, 20, 30, 40, 50]), 50)).toBe(10);
+    expect(siguienteExcelIdFicha(mesa([10, 20, 30, 40, 50]), 50)).toBe(10);
   });
 
-  it("salta los asientos sin personaje (filaPersonaje null)", () => {
-    expect(siguienteFilaFicha(mesa([10, null, null, 40, 50]), 10)).toBe(40);
+  it("salta los asientos sin personaje (excelIdPersonaje null)", () => {
+    expect(siguienteExcelIdFicha(mesa([10, null, null, 40, 50]), 10)).toBe(40);
   });
 
   it("salta nulos también al dar la vuelta circular", () => {
-    expect(siguienteFilaFicha(mesa([10, 20, null, null, 50]), 50)).toBe(10);
+    expect(siguienteExcelIdFicha(mesa([10, 20, null, null, 50]), 50)).toBe(10);
   });
 
   it("devuelve null cuando sólo hay un asiento con personaje", () => {
     // Invariante: sin otro personaje al que ir, no se renderiza el botón.
-    expect(siguienteFilaFicha(mesa([null, 20, null, null, null]), 20)).toBeNull();
+    expect(siguienteExcelIdFicha(mesa([null, 20, null, null, null]), 20)).toBeNull();
   });
 
   it("devuelve null cuando la fila actual no está en la mesa", () => {
-    expect(siguienteFilaFicha(mesa([10, 20, 30, 40, 50]), 999)).toBeNull();
+    expect(siguienteExcelIdFicha(mesa([10, 20, 30, 40, 50]), 999)).toBeNull();
   });
 
   it("salta al otro asiento cuando el personaje está duplicado y no se queda clavado", () => {
     // Dos jugadores con la fila 20: partir del primero debe llevar al segundo,
     // no devolver la propia fila como si no hubiera a dónde ir.
-    const siguiente = siguienteFilaFicha(mesa([20, 20, null, null, null]), 20);
+    const siguiente = siguienteExcelIdFicha(mesa([20, 20, null, null, null]), 20);
     expect(siguiente).toBe(20);
   });
 });

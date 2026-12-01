@@ -3,9 +3,13 @@ export interface EnlaceChino {
   url: string;
 }
 
+/**
+ * Valores de la columna `Server` del Excel con wiki en Biwiki. Los demás
+ * (`GOH`, `Offline`, `Multiserver`, `小程序`...) sólo tienen Moegirl.
+ */
 const basesBiwikiPorServidor: Record<string, string> = {
   HL: "https://wiki.biligame.com/sgs/",
-  "手机": "https://wiki.biligame.com/msgs/",
+  Mobile: "https://wiki.biligame.com/msgs/",
   OL: "https://wiki.biligame.com/sgsol/",
   "欢乐杀": "https://wiki.biligame.com/hsgs/",
 };

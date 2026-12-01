@@ -91,15 +91,19 @@ export type TournamentRounds = Map<number, Map<string, RoundEntry>>;
  * se manda esa combinación y `puntuaciones.personaje` guarda el id de la fila.
  */
 export interface Personaje {
-  /** Columna `subID` del Excel. No es única por sí sola. */
+  /** Columna `code` del Excel. No es única por sí sola. */
   codigo?: string | null;
   nombre: string;
   nombreDorso?: string | null;
   /** Entero de 1 a 15, o 6.5. */
   nivel: number;
   dinastia?: string | null;
-  /** Número de fila original de characters.xlsx, incluida la cabecera. */
-  filaExcel?: number;
+  /**
+   * Columna `excelID` de characters.xlsm: identificador único por línea. Es la
+   * identidad de la carta en el front (mesa, borrador, selector). No es el
+   * número de fila: ése cambia al reordenar la hoja.
+   */
+  excelId?: number;
   hp?: string | null;
   shield?: string | null;
   charges?: string | null;
@@ -111,6 +115,23 @@ export interface Personaje {
   shortLore?: string | null;
   /** Columna opcional `alternative versions` del Excel: texto plano. */
   alternativeVersions?: string | null;
+  /**
+   * Columna opcional `Name_Pinyin`: el nombre con tonos que enseña la Mesa.
+   * Sólo para mostrar; la clave de la carta en la BD sigue siendo `nombre`
+   * (`Name_EN`).
+   */
+  nombrePinyin?: string | null;
+  /**
+   * Columna opcional `image`: nombre del fichero (con extensión) dentro del
+   * bucket público `character_illustrations` de Supabase Storage.
+   */
+  imagen?: string | null;
+  /**
+   * Columna opcional `isStealth`: el personaje tiene stealth y la Mesa lo
+   * enseña como "Stealth" hasta que su dueño lo revela. Fuera de la clave de la
+   * carta en la BD.
+   */
+  esStealth?: boolean;
   servidor?: string | null;
   expansion?: string | null;
   version?: string | null;

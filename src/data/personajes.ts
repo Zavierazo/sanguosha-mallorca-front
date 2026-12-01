@@ -11,6 +11,38 @@ const NIVELES_REMAPEADOS = new Map([
   [7.4, 8],
 ]);
 
+/**
+ * Cabeceras de la hoja `Personajes` que se leen por nombre. Si se renombra una
+ * columna del Excel hay que cambiarla aquí y en BD/migration/personajes/
+ * generar_24.py (`CABECERAS`), que lee las mismas.
+ */
+/**
+ * Valor de la columna opcional `isStealth`. En el Excel son booleanos de
+ * verdad, pero se aceptan también las formas que alguien podría teclear a mano
+ * (1, "true", "sí"...). Cualquier otra cosa, incluida la celda vacía, es false:
+ * ante la duda, el personaje se enseña.
+ */
+export function leerEsStealth(valor: unknown): boolean {
+  if (valor === true || valor === 1) return true;
+  if (typeof valor !== "string") return false;
+  return ["true", "verdadero", "1", "sí", "si", "yes", "x"].includes(
+    valor.trim().toLowerCase()
+  );
+}
+
+const CABECERAS = {
+  codigo: "code",
+  nombre: "Name_EN",
+  nivel: "wgt",
+  servidor: "Server",
+  expansion: "Expansion",
+  dinastia: "Dynasty",
+  nombreDorso: "name_ZH",
+  // Identificador único por línea: sustituye al número de fila, que cambia al
+  // reordenar la hoja.
+  excelId: "excelID",
+} as const;
+
 /** Convierte la hoja `Personajes` del Excel público al catálogo del selector. */
 export async function parsearCatalogoPersonajes(
   archivo: ArrayBuffer
@@ -18,14 +50,17 @@ export async function parsearCatalogoPersonajes(
   const hojas = await readXlsxFile(archivo);
   const hoja = hojas.find(({ sheet }) => sheet === "Personajes");
   if (!hoja) {
-    throw new Error('El archivo characters.xlsx no contiene la hoja "Personajes".');
+    throw new Error('El archivo characters.xlsm no contiene la hoja "Personajes".');
   }
 
   const encabezados = hoja.data[0] ?? [];
-  const columnaNombre = encabezados.indexOf("Nombre");
-  const columnaNivel = encabezados.indexOf("Nivel");
-  if (columnaNombre < 0 || columnaNivel < 0) {
-    throw new Error('La hoja "Personajes" debe tener las columnas "Nombre" y "Nivel".');
+  const columnaNombre = encabezados.indexOf(CABECERAS.nombre);
+  const columnaNivel = encabezados.indexOf(CABECERAS.nivel);
+  const columnaExcelId = encabezados.indexOf(CABECERAS.excelId);
+  if (columnaNombre < 0 || columnaNivel < 0 || columnaExcelId < 0) {
+    throw new Error(
+      `La hoja "Personajes" debe tener las columnas "${CABECERAS.nombre}", "${CABECERAS.nivel}" y "${CABECERAS.excelId}".`
+    );
   }
   const columnasFicha = {
     hp: encabezados.indexOf("HP"),
@@ -35,37 +70,45 @@ export async function parsearCatalogoPersonajes(
     additionalSkills: encabezados.indexOf("AdditionalSkills"),
     faq: encabezados.indexOf("FAQ"),
     lore: encabezados.indexOf("LORE"),
-    servidor: encabezados.indexOf("Servidor"),
-    expansion: encabezados.indexOf("Expansión"),
+    servidor: encabezados.indexOf(CABECERAS.servidor),
+    expansion: encabezados.indexOf(CABECERAS.expansion),
     version: encabezados.indexOf("Version"),
-    dinastia: encabezados.indexOf("Dinastia (*)"),
-    nombreDorso: encabezados.indexOf("NombreDorso"),
+    dinastia: encabezados.indexOf(CABECERAS.dinastia),
+    nombreDorso: encabezados.indexOf(CABECERAS.nombreDorso),
     // Parte de la clave de la carta en la base de datos: sin ella no se puede
     // guardar el personaje de una puntuación.
-    codigo: encabezados.indexOf("subID"),
+    codigo: encabezados.indexOf(CABECERAS.codigo),
   } as const;
   const faltanColumnasFicha = Object.entries(columnasFicha)
     .filter(([, indice]) => indice < 0)
     .map(([campo]) => campo);
   if (faltanColumnasFicha.length > 0) {
     throw new Error(
-      `Faltan columnas de ficha en characters.xlsx: ${faltanColumnasFicha.join(", ")}.`
+      `Faltan columnas de ficha en characters.xlsm: ${faltanColumnasFicha.join(", ")}.`
     );
   }
   // Opcionales a propósito: fuera de `columnasFicha` para que su ausencia no
   // tumbe la carga del catálogo entero.
-  const columnaShortLore = encabezados.indexOf("shortLore");
+  const columnaShortLore = encabezados.indexOf("ShortLore");
   const columnaAltVersions = encabezados.indexOf("alternative versions");
+  // Sólo para la Mesa (nombre mostrado e ilustración). Ninguna de las dos
+  // entra en la clave de la carta: la BD sigue identificándola por `Name_EN`.
+  const columnaNombrePinyin = encabezados.indexOf("Name_Pinyin");
+  const columnaImagen = encabezados.indexOf("image");
+  // Sólo para la Mesa (qué se oculta hasta que su dueño lo revela). Fuera de la
+  // clave de la carta: generar_24.py no la lee y no hace falta.
+  const columnaStealth = encabezados.indexOf("isStealth");
   const formatoPorFila = extraerFormatoTextoExcel(archivo, encabezados);
 
   const personajes: Personaje[] = [];
+  const filaPorExcelId = new Map<number, number>();
   const filas = hoja.data.slice(1);
   for (let indice = 0; indice < filas.length; indice += 1) {
     const fila = filas[indice];
     const nombre = fila[columnaNombre];
     if (nombre == null || nombre === "") continue;
     if (typeof nombre !== "string" || !nombre.trim()) {
-      throw new Error(`Nombre inválido en la fila ${indice + 2} de characters.xlsx.`);
+      throw new Error(`Nombre inválido en la fila ${indice + 2} de characters.xlsm.`);
     }
 
     const nivelCrudo = fila[columnaNivel];
@@ -86,13 +129,13 @@ export async function parsearCatalogoPersonajes(
           ? Number(nivelCrudo.trim())
           : Number.NaN;
     if (!Number.isFinite(nivelNumerico)) {
-      throw new Error(`Nivel inválido en la fila ${indice + 2} de characters.xlsx.`);
+      throw new Error(`Nivel inválido en la fila ${indice + 2} de characters.xlsm.`);
     }
 
     const nivel = NIVELES_REMAPEADOS.get(nivelNumerico) ?? nivelNumerico;
     if (!NIVELES_VALIDOS.has(nivel)) {
       throw new Error(
-        `Nivel ${nivelNumerico} no admitido en la fila ${indice + 2} de characters.xlsx.`
+        `Nivel ${nivelNumerico} no admitido en la fila ${indice + 2} de characters.xlsm.`
       );
     }
     const textoCelda = (columna: number): string | null => {
@@ -100,6 +143,22 @@ export async function parsearCatalogoPersonajes(
       if (valor == null || valor === "") return null;
       return String(valor).trim() || null;
     };
+
+    // Un excelID vacío o repetido haría que dos cartas se confundieran sin
+    // avisar (en la mesa, en el borrador y al guardar): se falla a la vista.
+    const excelIdCrudo = fila[columnaExcelId];
+    if (typeof excelIdCrudo !== "number" || !Number.isInteger(excelIdCrudo)) {
+      throw new Error(
+        `excelID vacío o no numérico en la fila ${indice + 2} de characters.xlsm (${nombre.trim()}).`
+      );
+    }
+    const filaPrevia = filaPorExcelId.get(excelIdCrudo);
+    if (filaPrevia !== undefined) {
+      throw new Error(
+        `excelID ${excelIdCrudo} repetido en las filas ${filaPrevia} y ${indice + 2} de characters.xlsm.`
+      );
+    }
+    filaPorExcelId.set(excelIdCrudo, indice + 2);
 
     const formato = formatoPorFila.get(indice + 2);
     const formatoValido = (
@@ -146,7 +205,7 @@ export async function parsearCatalogoPersonajes(
       nombreDorso: textoCelda(columnasFicha.nombreDorso),
       nivel,
       dinastia: textoCelda(columnasFicha.dinastia),
-      filaExcel: indice + 2,
+      excelId: excelIdCrudo,
       hp: textoCelda(columnasFicha.hp),
       shield: textoCelda(columnasFicha.shield),
       charges: textoCelda(columnasFicha.charges),
@@ -157,6 +216,10 @@ export async function parsearCatalogoPersonajes(
       shortLore: columnaShortLore >= 0 ? textoCelda(columnaShortLore) : null,
       alternativeVersions:
         columnaAltVersions >= 0 ? textoCelda(columnaAltVersions) : null,
+      nombrePinyin:
+        columnaNombrePinyin >= 0 ? textoCelda(columnaNombrePinyin) : null,
+      imagen: columnaImagen >= 0 ? textoCelda(columnaImagen) : null,
+      esStealth: columnaStealth >= 0 ? leerEsStealth(fila[columnaStealth]) : false,
       servidor: textoCelda(columnasFicha.servidor),
       expansion: textoCelda(columnasFicha.expansion),
       version: textoCelda(columnasFicha.version),
@@ -171,9 +234,9 @@ export async function parsearCatalogoPersonajes(
 }
 
 export async function cargarPersonajes(): Promise<Personaje[]> {
-  const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsx`);
+  const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsm`);
   if (!respuesta.ok) {
-    throw new Error(`No se pudo cargar characters.xlsx (HTTP ${respuesta.status}).`);
+    throw new Error(`No se pudo cargar characters.xlsm (HTTP ${respuesta.status}).`);
   }
   return parsearCatalogoPersonajes(await respuesta.arrayBuffer());
 }

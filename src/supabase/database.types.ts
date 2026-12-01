@@ -488,9 +488,24 @@ export type Database = {
       }
     }
     Functions: {
+      crear_mesa: { Args: { p_payload: Json }; Returns: Json }
       crear_torneo: {
         Args: { p_crear_jugadores?: boolean; p_payload: Json }
         Returns: Json
+      }
+      elegir_dinastia: {
+        Args: { p_dinastia: string; p_id: string; p_posicion: number }
+        Returns: number
+      }
+      elegir_personaje: {
+        Args: {
+          p_es_le: boolean
+          p_es_stealth: boolean
+          p_excel_id: number
+          p_id: string
+          p_posicion: number
+        }
+        Returns: number
       }
       fn_espia: {
         Args: { p_meses?: number }
@@ -616,6 +631,23 @@ export type Database = {
           ponderado: number
           pos: number
         }[]
+      }
+      leer_mesa: { Args: { p_id: string }; Returns: Json }
+      leer_mesa_host: {
+        Args: { p_clave_host: string; p_id: string }
+        Returns: Json
+      }
+      liberar_asiento: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: number
+      }
+      reclamar_asiento: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: number
+      }
+      revelar_personaje: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: number
       }
       soy_organizador: { Args: never; Returns: boolean }
     }
