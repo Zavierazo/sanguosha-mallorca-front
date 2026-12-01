@@ -11,6 +11,11 @@ import RawData from "./RawData";
 import ImportarRawData from "./ImportarRawData";
 import { useAuth } from "../supabase/useAuth";
 import { formatRawData, type RawDataPartida } from "./formatoRawData";
+import {
+  filasRawData,
+  gameScoreVacio,
+  puntuacionesDesdeRawData,
+} from "./rawDataPantalla";
 import { NIVELES_PARTIDA } from "./niveles";
 import {
   calcularAvisoNivel,
@@ -102,17 +107,6 @@ export interface GameScore {
   /** `partidas.is_ranked` de esta ronda. Null mientras no se ha enviado. */
   isRanked: boolean | null;
 }
-
-/** Una ronda sin rellenar. */
-const gameScoreVacio = (): GameScore => ({
-  winner: null,
-  loyalDeathOnLastRebelDeath: 0,
-  spyRebelKilled: 0,
-  spyFinalDuel: false,
-  spyFinalTrio: false,
-  nivel: null,
-  isRanked: null,
-});
 
 export interface TournamentData {
   torneoId: string;
@@ -239,27 +233,6 @@ const SCORING_SYSTEM = "2024-01-01";
  */
 function fechaDeHoy(): string {
   return new Date().toISOString().split("T")[0];
-}
-
-/**
- * Qué bando ganó una ronda, deducido de los roles marcados como ganadores.
- *
- * `GameScore.winner` guarda el bando ("King", "Rebel", "Spy") con los nombres
- * que usa el formulario de la ronda, mientras que las puntuaciones guardan el
- * rol abreviado (R, L, V, A). Al ganar el rey ganan también sus leales, así que
- * una L ganadora es una victoria del bando del rey.
- *
- * Se usa al importar un Raw Data: el texto trae quién ganó, no qué bando, y sin
- * esto reabrir una ronda importada partiría del bando por defecto.
- */
-function bandoGanador(ronda: PlayerScore[]): string | null {
-  for (const puntuacion of ronda) {
-    if (!puntuacion?.winner) continue;
-    if (puntuacion.role === "R" || puntuacion.role === "L") return "King";
-    if (puntuacion.role === "V") return "Rebel";
-    if (puntuacion.role === "A") return "Spy";
-  }
-  return null;
 }
 
 Modal.setAppElement("#root");
@@ -699,14 +672,7 @@ const Ranking = () => {
         nivel: p.nivel,
         isRanked: p.is_ranked,
       })),
-      filas: emparejarFilas(playerScores, playerChoice).map((fila) => ({
-        numPartida: fila.num_partida,
-        jugador: fila.jugador,
-        rol: fila.rol,
-        puntos: fila.puntos,
-        gana: fila.ganada,
-        vive: fila.vive,
-      })),
+      filas: filasRawData(emparejarFilas(playerScores, playerChoice)),
     }),
     [
       datosPartidas,
@@ -737,57 +703,14 @@ const Ranking = () => {
    * las rondas completas, y mezclarlo con lo que hubiera en pantalla daría una
    * partida que no es ninguna de las dos.
    *
-   * Las filas se colocan en el índice de su `num_partida`, no una detrás de
-   * otra: si el texto sólo trae la ronda 2 (una continuación), la ronda 1 tiene
-   * que quedar vacía para que `buildFilas` vuelva a emitir `num_partida` 2.
+   * La matriz de puntuaciones (con el personaje de cada fila) la monta
+   * `puntuacionesDesdeRawData`; ver ./rawDataPantalla.ts.
    */
   const importarRawData = useCallback(
     (partida: RawDataPartida) => {
       const jugadores = partida.jugadores;
-      const vacia = (): PlayerScore => ({
-        role: null,
-        score: 0,
-        alive: true,
-        winner: false,
-        imported: false,
-      });
-
-      // La tabla pinta tantas rondas como jugadores; si el texto trae más (no
-      // debería), no se pierden.
-      const numRondas = partida.filas.reduce(
-        (max, fila) => Math.max(max, fila.numPartida),
-        jugadores.length
-      );
-      const scores: PlayerScore[][] = Array.from({ length: numRondas }, () =>
-        jugadores.map(vacia)
-      );
-
-      const indice = new Map(jugadores.map((nombre, i) => [nombre, i]));
-      for (const fila of partida.filas) {
-        const columna = indice.get(fila.jugador);
-        if (columna === undefined) continue;
-        scores[fila.numPartida - 1][columna] = {
-          role: fila.rol,
-          score: fila.puntos,
-          alive: fila.vive,
-          winner: fila.gana,
-          // Se envían a la base de datos: es justo lo que se viene a hacer.
-          imported: false,
-        };
-      }
-
-      // El resto de GameScore (muertes de leales, duelo final...) no viaja en el
-      // texto: son datos de entrada del cálculo, y los puntos ya están
-      // calculados. Se reconstruye el bando ganador, que se deduce de los roles,
-      // para que reabrir una ronda parta del bando correcto; y el nivel y el
-      // ranked de cada ronda, que sí viajan y van tal cual a la base de datos.
-      const datosRonda = new Map(partida.rondas.map((r) => [r.numPartida, r]));
-      const games: GameScore[] = scores.map((ronda, i) => ({
-        ...gameScoreVacio(),
-        winner: bandoGanador(ronda),
-        nivel: datosRonda.get(i + 1)?.nivel ?? null,
-        isRanked: datosRonda.get(i + 1)?.isRanked ?? null,
-      }));
+      const { playerScores: scores, gameScores: games } =
+        puntuacionesDesdeRawData(partida, personajes);
 
       setPlayerChoice(jugadores);
       setPlayerScores(scores);
@@ -805,6 +728,7 @@ const Ranking = () => {
       setPaso(scores.some((r) => r.some((p) => p.role)) ? 4 : 2);
     },
     [
+      personajes,
       setGameDescription,
       setGameScores,
       setLastTorneoId,
@@ -1019,6 +943,7 @@ const Ranking = () => {
         rondasIncompletas={datosPartidas.incompletas}
         personajesSinResolver={sinResolver}
         catalogoCargado={personajes !== null}
+        catalogo={personajes}
         onGuardado={handleGuardado}
       />
       <RawData texto={rawText} vacio={filasParaBD.length === 0} />
@@ -1107,6 +1032,7 @@ const Ranking = () => {
             <ImportarRawData
               sistemaEsperado={SCORING_SYSTEM}
               nivelesValidos={NIVELES_PARTIDA}
+              personajes={personajes}
               hayDatos={filasParaBD.length > 0}
               onImportar={importarRawData}
             />

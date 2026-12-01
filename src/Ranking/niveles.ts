@@ -3,9 +3,10 @@
  *
  * Tiene que coincidir con estos sitios (BD/test/test_niveles_alineados.py los
  * compara):
- *   - el CHECK de `public.personajes.nivel` (BD/migration/pg/18_personajes.sql)
  *   - el CHECK de `public.partidas.nivel` (BD/migration/pg/23_datos_por_partida.sql)
+ *   - el CHECK de `private.mesas.nivel` (BD/migration/pg/27_mesas.sql)
  *   - NIVELES_VALIDOS de BD/migration/personajes/generar_24.py
+ * (`public.personajes.nivel` y su CHECK se borraron en BD/migration/pg/28.)
  *   - NIVELES_VALIDOS de src/data/personajes.ts (el parser del Excel)
  *
  * El 6.5 existe en `partidas.nivel` desde antes de esta lista. Mientras el

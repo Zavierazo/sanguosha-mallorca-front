@@ -246,10 +246,11 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
 
 /*
  * El personaje se elige por fila del Excel (`excelIdPersonaje`) y se manda como la
- * carta completa: los seis campos de `personajes_clave_key`
- * (BD/migration/pg/24_personajes_por_id.sql). Si buildFilas mandara otra cosa
+ * carta: los cinco campos de `personajes_clave_key` más `excel_id`
+ * (BD/migration/pg/28_personajes_sin_nivel.sql). Si buildFilas mandara otra cosa
  * (otro campo, '' en vez de null), crear_torneo() no casaría con la fila
- * existente y crearía una duplicada sin dar error.
+ * existente y crearía una duplicada sin dar error; y si mandara `nivel` sin
+ * `excel_id`, crear_torneo() lo rechazaría como web desactualizada.
  */
 const catalogo: Personaje[] = [
   { excelId: 10, codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7 },
@@ -278,17 +279,33 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
     expect(
       buildFilas(rondas, jugadores, catalogo).map((f) => [f.jugador, f.personaje])
     ).toEqual([
-      ["Arcan", { codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7 }],
+      ["Arcan", { codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", excel_id: 10 }],
       ["Miquel", null],
-      ["AliG", { codigo: "WU 007", servidor: "HL", expansion: "标", version: null, nombre: "Sūn Quán", nivel: 12 }],
+      ["AliG", { codigo: "WU 007", servidor: "HL", expansion: "标", version: null, nombre: "Sūn Quán", excel_id: 12 }],
     ]);
   });
 
   it("la fila decide la carta, no el nombre: mismo nombre en otra fila es otra carta", () => {
     const rondas = [[puntuacion({ personaje: "Sūn Quán", excelIdPersonaje: 11 })]];
     expect(buildFilas(rondas, ["A"], catalogo)[0].personaje).toEqual({
-      codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", nivel: 1,
+      codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", excel_id: 11,
     });
+  });
+
+  it("el nivel de la carta no viaja: misma carta en otro nivel sólo cambia el excel_id", () => {
+    // La clave de la BD ya no lleva nivel: si el Excel tuviera la misma carta
+    // en dos niveles, las dos tienen que llegar con los mismos cinco campos
+    // (crear_torneo las guardará como una sola) y nada de nivel en el payload.
+    const subida: Personaje = { ...catalogo[0], excelId: 20, nivel: 8 };
+    const rondas = [[
+      puntuacion({ personaje: "Cáo Cāo", excelIdPersonaje: 10 }),
+      puntuacion({ personaje: "Cáo Cāo", excelIdPersonaje: 20 }),
+    ]];
+    const [a, b] = buildFilas(rondas, ["A", "B"], [...catalogo, subida]).map((f) => f.personaje);
+
+    expect(a).not.toHaveProperty("nivel");
+    expect({ ...a, excel_id: 0 }).toEqual({ ...b, excel_id: 0 });
+    expect([a?.excel_id, b?.excel_id]).toEqual([10, 20]);
   });
 
   it("vacío o sólo espacios es sin personaje aunque quede una fila", () => {

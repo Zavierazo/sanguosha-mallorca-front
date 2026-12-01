@@ -88,7 +88,7 @@ describe("estadoAsiento y asientosParaPintar", () => {
     expect(estadoAsiento(base)).toBe("pendiente");
   });
 
-  it("pone al rey el primero, como los enlaces viejos con ?rey=", () => {
+  it("pone al rey el primero", () => {
     const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p))))!;
     const pintar = asientosParaPintar(m);
     expect(pintar.map((a) => a.jugadorId)).toEqual(["J1", "J2", "J3", "J4", "J0"]);
@@ -152,6 +152,7 @@ describe("leerIdMesa", () => {
   it("sólo acepta un uuid", () => {
     expect(leerIdMesa(`?m=${ID.toUpperCase()}`)).toBe(ID);
     expect(leerIdMesa("?m=123")).toBeNull();
+    // Sin `m` (p. ej. un enlace del formato antiguo, ya retirado).
     expect(leerIdMesa("?jugadores=[]")).toBeNull();
   });
 });

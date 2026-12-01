@@ -10,6 +10,7 @@ import {
   type PartidaPayload,
   type PersonajeSinResolver,
 } from "../supabase/crearTorneo";
+import type { Personaje } from "../data/types";
 import { etiquetaRonda } from "./formatoRawData";
 
 interface GuardarPartidaProps {
@@ -42,6 +43,11 @@ interface GuardarPartidaProps {
   personajesSinResolver: PersonajeSinResolver[];
   /** false mientras characters.xlsm no ha cargado (o si ha fallado). */
   catalogoCargado: boolean;
+  /**
+   * El catálogo, sólo para enseñar el nivel de cada carta en el resumen: la
+   * carta que se envía ya no lo lleva (BD/migration/pg/28).
+   */
+  catalogo: readonly Personaje[] | null;
   /** Los jugadores de la mesa, para avisar de nombres no registrados. */
   jugadores: string[];
   /** null crea un torneo nuevo; un número continúa uno existente. */
@@ -73,6 +79,7 @@ const GuardarPartida = ({
   rondasIncompletas,
   personajesSinResolver,
   catalogoCargado,
+  catalogo,
   jugadores,
   torneoId,
   descripcion,
@@ -93,6 +100,15 @@ const GuardarPartida = ({
   );
   const conPersonaje = filas.filter((f) => f.personaje).length;
   const datosRonda = new Map(partidas.map((p) => [p.num_partida, p]));
+  const nivelPorExcelId = useMemo(
+    () =>
+      new Map(
+        (catalogo ?? [])
+          .filter((p) => typeof p.excelId === "number")
+          .map((p) => [p.excelId as number, p.nivel])
+      ),
+    [catalogo]
+  );
 
   /**
    * Firma de lo que se va a guardar, como cadena.
@@ -320,7 +336,9 @@ const GuardarPartida = ({
                         (f) =>
                           `${f.jugador} → ${
                             f.personaje
-                              ? `${f.personaje.nombre} (${f.personaje.nivel})`
+                              ? nivelPorExcelId.has(f.personaje.excel_id)
+                                ? `${f.personaje.nombre} (${nivelPorExcelId.get(f.personaje.excel_id)})`
+                                : f.personaje.nombre
                               : "—"
                           }`
                       )

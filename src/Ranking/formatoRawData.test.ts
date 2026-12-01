@@ -26,6 +26,8 @@ import { NIVELES_PARTIDA } from "./niveles";
 const OPCIONES: OpcionesParseo = {
   sistemaEsperado: "2024-01-01",
   nivelesValidos: NIVELES_PARTIDA,
+  // Los excelID que existen en el "catálogo" de estos tests.
+  excelIdsValidos: new Set([101, 202, 303]),
 };
 
 const JUGADORES = ["Arcan", "Miquel", "AliG", "Zatara", "Han Jin"];
@@ -37,6 +39,7 @@ const fila = (parcial: Partial<RawDataFila> = {}): RawDataFila => ({
   puntos: 0,
   gana: false,
   vive: true,
+  excelIdPersonaje: null,
   ...parcial,
 });
 
@@ -213,7 +216,182 @@ describe("ciclo completo: formatear y volver a leer", () => {
   });
 });
 
-describe("formato v2: nivel y ranked en la línea de la ronda", () => {
+describe("formato v3: el personaje, opcional, como #excelID", () => {
+  /** La partida base con carta en Arcan (con marca) y en Han Jin (sin marcas). */
+  const conCartas = () =>
+    partidaBase({
+      filas: partidaBase().filas.map((f) =>
+        f.jugador === "Arcan"
+          ? { ...f, excelIdPersonaje: 101 }
+          : f.jugador === "Han Jin"
+          ? { ...f, excelIdPersonaje: 202 }
+          : f
+      ),
+    });
+
+  it("vuelve con los mismos personajes, mezclados con filas sin carta", () => {
+    const partida = conCartas();
+    const resultado = ciclo(partida);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida).toEqual(partida);
+    expect(resultado.avisos).toEqual([]);
+  });
+
+  it("escribe #id detrás de las marcas, o solo si no hay marcas", () => {
+    const lineas = formatRawData(conCartas()).split("\n");
+
+    // El relleno de las columnas depende del nombre más largo: se busca por patrón.
+    expect(lineas.find((l) => /^\s*Arcan\s*\|/.test(l))).toMatch(/\| gana \| #101$/);
+    expect(lineas.find((l) => /^\s*Han Jin\s*\|/.test(l))).toMatch(/\| 1 \| #202$/);
+  });
+
+  it("sin ningún personaje, las filas son las mismas que sin la columna", () => {
+    // No apuntar el personaje es lo normal: ni columna vacía ni `| |` de más.
+    const cuerpo = formatRawData(partidaBase()).split("\n").filter((l) => l.includes("|"));
+
+    expect(cuerpo.some((l) => l.includes("#"))).toBe(false);
+    expect(cuerpo.every((l) => !/\|\s*$/.test(l) && !/\|\s*\|/.test(l))).toBe(true);
+  });
+
+  it("un v3 sin personajes se importa sin avisos de personaje", () => {
+    const resultado = parseRawData(
+      conCuerpo([PARTIDA_1, ...PARTIDA_1_COMPLETA]),
+      OPCIONES
+    );
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.avisos).toEqual([]);
+    expect(resultado.partida.filas.every((f) => f.excelIdPersonaje === null)).toBe(true);
+  });
+
+  it("lee el #id en cualquier columna a partir de la cuarta", () => {
+    const resultado = parseRawData(
+      conCuerpo([
+        PARTIDA_1,
+        "  Arcan | Rey | 5 | #101 | gana",
+        "  Miquel | Leal | 3 | gana | # 303",
+        "  AliG | Rebelde | 0 | muere",
+        "  Zatara | Rebelde | 0 | muere",
+        "  Han Jin | Espía | 1 | #202",
+      ]),
+      OPCIONES
+    );
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.filas.map((f) => f.excelIdPersonaje)).toEqual([
+      101, 303, null, null, 202,
+    ]);
+    // Y el personaje no se come las marcas.
+    expect(resultado.partida.filas.map((f) => f.gana)).toEqual([
+      true, true, false, false, false,
+    ]);
+    expect(resultado.partida.filas.map((f) => f.vive)).toEqual([
+      true, true, false, false, true,
+    ]);
+  });
+
+  it("un id que no está en la lista entra sin personaje y avisa", () => {
+    const partida = conCartas();
+    partida.filas[0].excelIdPersonaje = 999;
+
+    const resultado = ciclo(partida);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.filas[0].excelIdPersonaje).toBeNull();
+    expect(resultado.partida.filas[4].excelIdPersonaje).toBe(202);
+    expect(resultado.avisos).toHaveLength(1);
+    expect(resultado.avisos[0]).toContain("#999");
+    expect(resultado.avisos[0]).toContain("Arcan");
+  });
+
+  it("con la lista sin cargar, importa sin personajes y avisa una vez", () => {
+    const resultado = parseRawData(formatRawData(conCartas()), {
+      ...OPCIONES,
+      excelIdsValidos: null,
+    });
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.filas.every((f) => f.excelIdPersonaje === null)).toBe(true);
+    expect(resultado.avisos).toHaveLength(1);
+    expect(resultado.avisos[0]).toContain("no ha cargado");
+  });
+
+  it("con la lista sin cargar y sin personajes en el texto, no avisa", () => {
+    const resultado = ciclo(partidaBase());
+    const sinLista = parseRawData(formatRawData(partidaBase()), {
+      ...OPCIONES,
+      excelIdsValidos: null,
+    });
+
+    expect(resultado.avisos).toEqual([]);
+    expect(sinLista.avisos).toEqual([]);
+  });
+
+  it("un #algo mal escrito no es personaje ni marca, y avisa", () => {
+    const resultado = parseRawData(
+      conCuerpo([
+        PARTIDA_1,
+        "  Arcan | Rey | 5 | gana | #abc",
+        ...PARTIDA_1_COMPLETA.slice(1),
+      ]),
+      OPCIONES
+    );
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.filas[0].excelIdPersonaje).toBeNull();
+    expect(resultado.partida.filas[0].gana).toBe(true);
+    expect(resultado.avisos.some((a) => a.includes('"#abc"'))).toBe(true);
+  });
+
+  it("no repite avisos de personaje cuando el mensaje llega citado", () => {
+    const partida = conCartas();
+    partida.filas[0].excelIdPersonaje = 999;
+    const original = formatRawData(partida);
+    const citado = original.split("\n").map((l) => `> ${l}`).join("\n");
+
+    const resultado = parseRawData(`${original}\n${citado}`, OPCIONES);
+
+    expect(resultado.avisos).toHaveLength(1);
+  });
+
+  it("denuncia un personaje apuntado que no tiene carta", () => {
+    const partida = partidaBase();
+    partida.filas[1] = { ...partida.filas[1], nombrePersonaje: "Zhou Yu" };
+
+    const texto = formatRawData(partida);
+
+    expect(texto).toContain("!! Estos personajes no se encuentran");
+    expect(texto).toContain("Miquel (partida 1, Zhou Yu)");
+    // Y la línea de aviso no se lee como nada al importar.
+    const resultado = parseRawData(texto, OPCIONES);
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.filas).toHaveLength(5);
+  });
+
+  it("rechaza un texto del formato v2", () => {
+    const texto = formatRawData(partidaBase()).replace(
+      `formato v${RAW_DATA_VERSION}`,
+      "formato v2"
+    );
+
+    const resultado = parseRawData(texto, OPCIONES);
+
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.errores.join(" ")).toContain("formato v2");
+    expect(resultado.errores.join(" ")).toContain("ya no se importa");
+  });
+});
+
+describe("nivel y ranked en la línea de la ronda", () => {
   it("escribe 'no ranked' sólo cuando toca, y nada en la cabecera", () => {
     const ronda2 = partidaBase().filas.map((f) => ({ ...f, numPartida: 2 }));
     const texto = formatRawData(

@@ -136,20 +136,50 @@
 
 /* --- Mesa compartida (?m=): barra, hoja de "Tu personaje" y gestión ------- */
 
+/* Capa a pantalla completa que no intercepta toques: sólo los controles de las
+   cuatro esquinas los reciben, así las cartas del círculo quedan libres. */
 .mesa-barra {
   position: fixed;
   z-index: 5;
-  top: max(0.4rem, env(safe-area-inset-top));
-  left: 50%;
-  display: flex;
-  max-width: calc(100vw - 1rem);
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  transform: translateX(-50%);
+  inset: 0;
+  pointer-events: none;
 }
 
+.mesa-esquina {
+  position: absolute;
+  display: inline-flex;
+  max-width: calc(50vw - 0.75rem);
+  align-items: center;
+  gap: 0.35rem;
+  pointer-events: auto;
+}
+
+.mesa-esquina--sup-izq,
+.mesa-esquina--sup-der {
+  top: max(0.4rem, env(safe-area-inset-top));
+}
+
+.mesa-esquina--inf-izq,
+.mesa-esquina--inf-der {
+  bottom: max(0.4rem, env(safe-area-inset-bottom));
+}
+
+.mesa-esquina--sup-izq,
+.mesa-esquina--inf-izq {
+  left: max(0.4rem, env(safe-area-inset-left));
+}
+
+.mesa-esquina--sup-der,
+.mesa-esquina--inf-der {
+  right: max(0.4rem, env(safe-area-inset-right));
+}
+
+/* El contenedor de abajo a la derecha no es una pastilla: lo son sus hijos. */
+.mesa-esquina--inf-der {
+  justify-content: flex-end;
+}
+
+.mesa-barra a,
 .mesa-barra button,
 .mesa-barra-estado {
   min-height: 2.25rem;
@@ -163,8 +193,21 @@
   font-size: 0.85rem;
 }
 
+.mesa-barra a,
 .mesa-barra button {
   cursor: pointer;
+}
+
+.mesa-barra a {
+  align-items: center;
+  text-decoration: none;
+}
+
+/* Un nombre largo se recorta en vez de pisar al botón de al lado. */
+.mesa-esquina--sup-izq {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mesa-barra-estado {
@@ -178,10 +221,103 @@
   color: #24612a;
 }
 
+.mesa-barra a:focus-visible,
 .mesa-barra button:focus-visible,
 .mesa-hoja button:focus-visible {
   outline: 3px solid #2563eb;
   outline-offset: 2px;
+}
+
+/* --- Deck: recuento de cartas del mazo por palo ------------------------- */
+
+.mesa-hoja.mesa-mazo {
+  width: min(100%, 36rem);
+}
+
+.mesa-mazo-tabla {
+  width: 100%;
+  margin: 0 0 1rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.mesa-mazo-tabla caption {
+  padding: 0.35rem 0.4rem;
+  border-radius: 0.5rem 0.5rem 0 0;
+  background: #efe6d3;
+  font-weight: 700;
+  text-align: left;
+}
+
+.mesa-mazo-tabla caption span {
+  color: #6b6257;
+  font-weight: 400;
+}
+
+.mesa-mazo-tabla th,
+.mesa-mazo-tabla td {
+  padding: 0.2rem 0.4rem;
+  border-bottom: 1px solid #ece5d6;
+  text-align: left;
+  font-weight: 400;
+}
+
+.mesa-mazo-tabla thead th {
+  font-weight: 700;
+}
+
+.mesa-mazo-tabla thead .mesa-mazo-num {
+  font-size: 1.25rem;
+  line-height: 1.2;
+}
+
+.mesa-mazo-tabla .mesa-mazo-num {
+  width: 2.6rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.mesa-mazo-total {
+  font-weight: 700;
+  background: #faf6ec;
+}
+
+.mesa-mazo-cero {
+  color: #b9b1a3;
+}
+
+.mesa-mazo-subgrupo th {
+  padding-top: 0.45rem;
+  background: #faf6ec;
+  color: #6b6257;
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.mesa-mazo-tabla tfoot th,
+.mesa-mazo-tabla tfoot td {
+  border-top: 2px solid #cfc3ae;
+  font-weight: 700;
+}
+
+.mesa-mazo-general {
+  margin-bottom: 0;
+}
+
+.mesa-mazo-general tfoot th,
+.mesa-mazo-general tfoot td {
+  background: #efe6d3;
+}
+
+.mesa-mazo-solo-lectores {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .mesa-hoja-fondo {
@@ -402,11 +538,16 @@
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 3 / 4;
   max-height: var(--mesa-alto-ilustracion);
   overflow: hidden;
   border-radius: 12px 12px 0 0;
   background: #f1ebe0;
+}
+
+/* Con 9 o 10 jugadores no hay hueco para la imagen vertical: se queda cuadrada. */
+.mesa-asiento--compacto .mesa-ilustracion {
+  aspect-ratio: 1;
 }
 
 .mesa-ilustracion img {
@@ -437,7 +578,7 @@
   position: absolute;
   top: -0.5rem;
   left: -0.35rem;
-  display: grid;
+  display: none; /* números ocultos de momento; volver a `grid` para mostrarlos */
   width: 1.75rem;
   height: 1.75rem;
   place-items: center;

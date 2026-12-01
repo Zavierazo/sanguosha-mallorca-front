@@ -86,9 +86,10 @@ export type TournamentRounds = Map<number, Map<string, RoundEntry>>;
  *
  * El mismo nombre puede aparecer en varios niveles (Sūn Quán está en cinco), así
  * que el nombre NO identifica una fila. Lo que identifica la carta, también en
- * la base de datos (`personajes_clave_key`, BD/migration/pg/24), es la
- * combinación (codigo, servidor, expansion, version, nombre, nivel); al guardar
- * se manda esa combinación y `puntuaciones.personaje` guarda el id de la fila.
+ * la base de datos (`personajes_clave_key`, BD/migration/pg/28), es la
+ * combinación (codigo, servidor, expansion, version, nombre), sin el nivel; al
+ * guardar se manda esa combinación con el `excelId` y `puntuaciones.personaje`
+ * guarda el id de la fila.
  */
 export interface Personaje {
   /** Columna `code` del Excel. No es única por sí sola. */

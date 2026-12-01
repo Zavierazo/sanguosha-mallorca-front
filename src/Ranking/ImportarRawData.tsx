@@ -1,8 +1,10 @@
 import React, { useCallback, useMemo, useState } from "react";
+import type { Personaje } from "../data/types";
 import {
   etiquetaRonda,
   parseRawData,
   RAW_DATA_VERSION,
+  type OpcionesParseo,
   type RawDataPartida,
   type ResultadoParseo,
 } from "./formatoRawData";
@@ -25,6 +27,11 @@ export interface ImportarRawDataProps {
   sistemaEsperado: string;
   /** Las opciones del desplegable de nivel. Otro nivel se rechaza. */
   nivelesValidos: readonly number[];
+  /**
+   * El catálogo de characters.xlsm, o null si no ha cargado. Los `#excelID`
+   * del texto se validan contra él; los que no están se importan sin personaje.
+   */
+  personajes: readonly Personaje[] | null;
   /** Si hay algo en pantalla que se perdería al cargar. */
   hayDatos: boolean;
   onImportar: (partida: RawDataPartida) => void;
@@ -33,6 +40,7 @@ export interface ImportarRawDataProps {
 const ImportarRawData = ({
   sistemaEsperado,
   nivelesValidos,
+  personajes,
   hayDatos,
   onImportar,
 }: ImportarRawDataProps) => {
@@ -40,12 +48,33 @@ const ImportarRawData = ({
   const [texto, setTexto] = useState<string>("");
   const [cargado, setCargado] = useState<RawDataPartida | null>(null);
 
+  const opciones = useMemo<OpcionesParseo>(
+    () => ({
+      sistemaEsperado,
+      nivelesValidos,
+      excelIdsValidos:
+        personajes === null
+          ? null
+          : new Set(
+              personajes
+                .map((p) => p.excelId)
+                .filter((id): id is number => typeof id === "number")
+            ),
+    }),
+    [nivelesValidos, personajes, sistemaEsperado]
+  );
+
   const resultado = useMemo<ResultadoParseo | null>(
+    () => (texto.trim().length === 0 ? null : parseRawData(texto, opciones)),
+    [opciones, texto]
+  );
+
+  const personajesCargados = useMemo(
     () =>
-      texto.trim().length === 0
-        ? null
-        : parseRawData(texto, { sistemaEsperado, nivelesValidos }),
-    [nivelesValidos, sistemaEsperado, texto]
+      resultado !== null && resultado.ok
+        ? resultado.partida.filas.filter((f) => f.excelIdPersonaje !== null).length
+        : 0,
+    [resultado]
   );
 
   const aplicar = useCallback(
@@ -75,10 +104,10 @@ const ImportarRawData = ({
       setTexto(pegado);
       setCargado(null);
 
-      const leido = parseRawData(pegado, { sistemaEsperado, nivelesValidos });
+      const leido = parseRawData(pegado, opciones);
       if (leido.ok) aplicar(leido.partida);
     },
-    [aplicar, nivelesValidos, sistemaEsperado]
+    [aplicar, opciones]
   );
 
   const rondas = useMemo(() => {
@@ -120,8 +149,8 @@ const ImportarRawData = ({
 
       <p className="mt-1 text-sm text-gray-600">
         Pega aquí el texto que te hayan mandado y la partida se carga sola:
-        jugadores, partidas (con su nivel y si son ranked), fecha y
-        descripción. Después guárdala con
+        jugadores, partidas (con su nivel y si son ranked), personajes, fecha
+        y descripción. Después guárdala con
         <strong> Insertar partidas en la BD</strong>, al final de la página.
       </p>
 
@@ -189,6 +218,11 @@ const ImportarRawData = ({
                     <li key={r.numPartida}>{etiquetaRonda(r.numPartida, r)}</li>
                   ))}
                 </ul>
+              </dd>
+
+              <dt className="font-medium">Personajes</dt>
+              <dd>
+                {personajesCargados} de {resultado.partida.filas.length} filas
               </dd>
 
               <dt className="font-medium">Fecha</dt>

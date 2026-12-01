@@ -151,27 +151,27 @@ export type Database = {
       personajes: {
         Row: {
           codigo: string | null
+          excel_id: number | null
           expansion: string | null
           id: number
-          nivel: number
           nombre: string
           servidor: string | null
           version: string | null
         }
         Insert: {
           codigo?: string | null
+          excel_id?: number | null
           expansion?: string | null
           id?: number
-          nivel: number
           nombre: string
           servidor?: string | null
           version?: string | null
         }
         Update: {
           codigo?: string | null
+          excel_id?: number | null
           expansion?: string | null
           id?: number
-          nivel?: number
           nombre?: string
           servidor?: string | null
           version?: string | null

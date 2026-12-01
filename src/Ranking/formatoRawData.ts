@@ -30,9 +30,21 @@
  *     Partida 3 · Nivel 8 · no ranked
  *
  * "no ranked" sólo se escribe cuando toca: lo raro es lo que tiene que saltar a
- * la vista. Cada partida DEBE traer su nivel en la línea; el parseador ya no
- * lee el `Nivel:`/`Ranked:` de cabecera que tenía el formato v1 (se retiró
- * cuando dejó de haber partidas históricas pendientes de importar).
+ * la vista. Cada partida DEBE traer su nivel en la línea.
+ *
+ * Formato v3: el personaje, OPCIONAL, como una columna más con el `excelID` de
+ * characters.xlsm (`Personaje.excelId`):
+ *
+ *     Arcan  | Rey     | 5 | gana | #123
+ *     Miquel | Leal    | 3 | #45
+ *     AliG   | Rebelde | 0 | muere
+ *
+ * Sólo el número, sin nombre (decisión del cliente): es lo que identifica la
+ * carta y no hay dos fuentes que puedan discrepar. A partir de la cuarta
+ * columna, un trozo `#número` es el personaje y cualquier otro son marcas
+ * (`gana`, `muere`), así que el orden y la ausencia de cualquiera de los dos dan
+ * igual. Una fila sin carta se escribe como en v2: no apuntar el personaje es
+ * lo normal.
  *
  * Nota: los nombres de jugador no pueden contener `,` ni `|`. La lista de
  * jugadores va separada por comas y las filas por barras. Ningún nombre de la
@@ -48,11 +60,15 @@
  * las reglas de hoy: el parseador se niega en vez de adivinar. Subirla sólo
  * cuando cambie la gramática de forma incompatible.
  *
- * v1: nivel y ranked en la cabecera, uno para toda la sesión. YA NO se importa:
- *     sus partidas no traen el nivel en la línea y el parseador las rechaza.
+ * v1: nivel y ranked en la cabecera, uno para toda la sesión.
  * v2: nivel y ranked en la línea de cada partida.
+ * v3: el personaje (`#excelID`, opcional) en cada fila.
+ *
+ * Sólo se importa la versión actual: un texto más viejo se rechaza con un
+ * mensaje claro en vez de cargarse sin personajes (no había partidas v2
+ * pendientes de importar al subir a v3).
  */
-export const RAW_DATA_VERSION = 2;
+export const RAW_DATA_VERSION = 3;
 
 /** Una fila del texto: un jugador en una ronda. */
 export interface RawDataFila {
@@ -71,6 +87,18 @@ export interface RawDataFila {
    * no hubiera muerto nadie.
    */
   vive: boolean;
+  /**
+   * `excelID` de characters.xlsm del personaje que llevaba, o null si no se
+   * apuntó (lo normal en muchas partidas). Al leer, un id que no está en el
+   * catálogo se convierte en null con un aviso.
+   */
+  excelIdPersonaje: number | null;
+  /**
+   * Sólo al formatear, y opcional: el nombre del personaje apuntado. Sirve para
+   * denunciar una fila con personaje pero sin `excelIdPersonaje`, que en el
+   * texto saldría sin carta. `parseRawData` no lo rellena.
+   */
+  nombrePersonaje?: string | null;
 }
 
 /** Lo que es de cada ronda y no de cada jugador: `partidas.nivel` e `is_ranked`. */
@@ -110,6 +138,12 @@ export interface OpcionesParseo {
   sistemaEsperado: string;
   /** Las opciones del desplegable de nivel (NIVELES_PARTIDA de ./niveles.ts). */
   nivelesValidos: readonly number[];
+  /**
+   * Los `excelId` del catálogo cargado, o null si characters.xlsm no ha
+   * cargado. Un personaje que no esté aquí se importa como "sin personaje" y se
+   * avisa: no es un error, porque el personaje no afecta a los puntos.
+   */
+  excelIdsValidos: ReadonlySet<number> | null;
 }
 
 export type ResultadoParseo =
@@ -214,6 +248,21 @@ export function formatRawData(partida: RawDataPartida): string {
     );
   }
 
+  // Un personaje apuntado sin carta identificable saldría en el texto como "sin
+  // personaje". Pasa si la ronda se apuntó con un catálogo que ya no tiene esa
+  // fila; GuardarPartida tampoco deja guardarlo. Se dice, como los nombres.
+  const sinId = partida.filas.filter(
+    (f) => f.excelIdPersonaje === null && Boolean(f.nombrePersonaje?.trim())
+  );
+  if (sinId.length > 0) {
+    lineas.push(
+      "",
+      `!! Estos personajes no se encuentran en la lista y no van en el texto: ${sinId
+        .map((f) => `${f.jugador} (partida ${f.numPartida}, ${f.nombrePersonaje})`)
+        .join(" / ")}. Vuelve a elegirlos en la ronda antes de compartir.`
+    );
+  }
+
   if (partida.filas.length === 0) {
     lineas.push("", "(sin rondas nuevas que apuntar)");
     return lineas.join("\n");
@@ -244,6 +293,7 @@ export function formatRawData(partida: RawDataPartida): string {
         String(fila.puntos).padStart(anchoPuntos),
       ];
       if (marcas) columnas.push(marcas);
+      if (fila.excelIdPersonaje !== null) columnas.push(`#${fila.excelIdPersonaje}`);
       lineas.push(`  ${columnas.join(" | ")}`);
     }
   }
@@ -264,6 +314,8 @@ const NIVEL_EN_RONDA = /nivel\s*:?\s*(\d+(?:[.,]\d+)?|[^\s·|,]+)/i;
 /** La marca "no ranked" en la línea de la partida. Sin ella, la partida es ranked. */
 const NO_RANKED = /\bno[\s-]*ranked\b/i;
 const VERSION = /formato\s*v(\d+)/i;
+/** El personaje de una fila: `#` y el `excelID` de characters.xlsm. */
+const PERSONAJE = /^#\s*(\d+)$/;
 
 /**
  * Los campos de la cabecera, ya normalizados.
@@ -360,8 +412,26 @@ export function parseRawData(
         .map((parte) => parte.trim());
       if (partes.length < 3) continue;
 
-      const [jugador, etiqueta, puntosTexto, marcas = ""] = partes;
+      const [jugador, etiqueta, puntosTexto, ...resto] = partes;
       const rol = ROL_POR_ETIQUETA[normalizar(etiqueta)];
+
+      // A partir de la cuarta columna: `#número` es el personaje, lo demás son
+      // marcas. Así da igual el orden y que falte cualquiera de los dos.
+      let excelIdPersonaje: number | null = null;
+      const trozosMarcas: string[] = [];
+      for (const trozo of resto) {
+        const id = PERSONAJE.exec(trozo);
+        if (id) {
+          excelIdPersonaje = Number(id[1]);
+        } else if (trozo.startsWith("#")) {
+          avisos.push(
+            `No se entiende el personaje "${trozo}" de ${jugador || "una fila"}: se esperaba "#" y el número de la lista. Se importa sin personaje.`
+          );
+        } else {
+          trozosMarcas.push(trozo);
+        }
+      }
+      const marcas = trozosMarcas.join(", ");
       const puntos = Number(puntosTexto);
 
       if (!jugador || rol === undefined || !/^-?\d+$/.test(puntosTexto)) {
@@ -387,6 +457,7 @@ export function parseRawData(
         puntos,
         gana: /gan|win/.test(normalizadas),
         vive: !/muer|dead/.test(normalizadas),
+        excelIdPersonaje,
       });
     }
   }
@@ -404,12 +475,40 @@ export function parseRawData(
   filas.length = 0;
   filas.push(...filasUnicas);
 
+  // El personaje es opcional y no afecta a los puntos: uno que no se puede
+  // identificar no impide importar, la fila entra sin carta y se avisa. Se
+  // mira después de quitar los duplicados para no avisar dos veces.
+  const conPersonaje = filas.filter((f) => f.excelIdPersonaje !== null);
+  if (conPersonaje.length > 0 && opciones.excelIdsValidos === null) {
+    avisos.push(
+      `La lista de personajes no ha cargado: se importa sin los ${conPersonaje.length} personaje(s) que trae el texto. Recarga la página y vuelve a pegarlo para tenerlos.`
+    );
+    for (const f of conPersonaje) f.excelIdPersonaje = null;
+  } else if (opciones.excelIdsValidos !== null) {
+    for (const f of conPersonaje) {
+      if (opciones.excelIdsValidos.has(f.excelIdPersonaje as number)) continue;
+      avisos.push(
+        `El personaje #${f.excelIdPersonaje} de ${f.jugador} (partida ${f.numPartida}) no está en la lista de personajes: se importa sin personaje.`
+      );
+      f.excelIdPersonaje = null;
+    }
+  }
+
   if (version !== null && version > RAW_DATA_VERSION) {
     return {
       ok: false,
       avisos,
       errores: [
         `Este texto es del formato v${version} y esta página entiende hasta la v${RAW_DATA_VERSION}. Actualiza la web antes de importarlo.`,
+      ],
+    };
+  }
+  if (version !== null && version < RAW_DATA_VERSION) {
+    return {
+      ok: false,
+      avisos: [],
+      errores: [
+        `Este texto es del formato v${version}, que ya no se importa (la página va por la v${RAW_DATA_VERSION}, que lleva los personajes). Pide que lo vuelvan a copiar desde la web actualizada.`,
       ],
     };
   }
@@ -602,13 +701,15 @@ export function parseRawData(
 
   // Un nivel de cabecera mal puesto saldría una vez por ronda.
   const erroresUnicos = Array.from(new Set(errores));
+  // Y un aviso de fila, dos veces si el mensaje llega citado.
+  const avisosUnicos = Array.from(new Set(avisos));
   if (erroresUnicos.length > 0) {
-    return { ok: false, errores: erroresUnicos, avisos };
+    return { ok: false, errores: erroresUnicos, avisos: avisosUnicos };
   }
 
   return {
     ok: true,
-    avisos,
+    avisos: avisosUnicos,
     partida: {
       fecha,
       scoringSystem: opciones.sistemaEsperado,

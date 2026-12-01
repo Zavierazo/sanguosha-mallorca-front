@@ -3,12 +3,17 @@ import type { PlayerScore } from "../Ranking/Ranking";
 import type { Personaje } from "../data/types";
 
 /**
- * La carta de personaje tal como la identifica la base de datos: la clave
- * única `personajes_clave_key` (BD/migration/pg/24_personajes_por_id.sql).
+ * La carta de personaje tal como la identifica la base de datos: los cinco
+ * campos de la clave única `personajes_clave_key`
+ * (BD/migration/pg/28_personajes_sin_nivel.sql), más el `excel_id`.
  * crear_torneo() reutiliza la fila si la combinación existe y si no la inserta;
  * `puntuaciones.personaje` guarda el id. Los campos van tal cual salen del
  * Excel (recortados, vacío es null): cualquier otra limpieza crearía una fila
  * duplicada por la diferencia.
+ *
+ * El nivel NO va: cambia en el Excel sin que cambie el personaje, y el de la
+ * partida ya viaja en `PartidaPayload`. `excel_id` tampoco es clave: sólo se
+ * guarda al crear la carta, y si la carta ya existe no se actualiza.
  */
 export interface CartaPersonaje {
   codigo: string | null;
@@ -16,7 +21,7 @@ export interface CartaPersonaje {
   expansion: string | null;
   version: string | null;
   nombre: string;
-  nivel: number;
+  excel_id: number;
 }
 
 /** Lo común a la fila que se envía y a la que se muestra. */
@@ -183,22 +188,24 @@ export function emparejarFilas(
   );
 }
 
-/** La carta de una fila del catálogo, con los seis campos de la clave. */
-function cartaDe(personaje: Personaje): CartaPersonaje {
+type PersonajeConExcelId = Personaje & { excelId: number };
+
+/** La carta de una fila del catálogo: los cinco campos de la clave y su excelID. */
+function cartaDe(personaje: PersonajeConExcelId): CartaPersonaje {
   return {
     codigo: personaje.codigo ?? null,
     servidor: personaje.servidor ?? null,
     expansion: personaje.expansion ?? null,
     version: personaje.version ?? null,
     nombre: personaje.nombre,
-    nivel: personaje.nivel,
+    excel_id: personaje.excelId,
   };
 }
 
-function porExcelId(catalogo: readonly Personaje[] | null): Map<number, Personaje> {
+function porExcelId(catalogo: readonly Personaje[] | null): Map<number, PersonajeConExcelId> {
   return new Map(
     (catalogo ?? [])
-      .filter((p): p is Personaje & { excelId: number } => typeof p.excelId === "number")
+      .filter((p): p is PersonajeConExcelId => typeof p.excelId === "number")
       .map((p) => [p.excelId, p])
   );
 }

@@ -630,7 +630,7 @@ const RankingModal = ({
           alive,
           personaje: conPersonaje ? personaje.trim() : null,
           // El excelID es lo que identifica la carta al guardar
-          // (buildFilas la traduce a los seis campos de la clave).
+          // (buildFilas la traduce a la carta: la clave y su excel_id).
           excelIdPersonaje: conPersonaje ? excelIdsPersonaje[player] ?? null : null,
           winner:
             playersData.winner === role ||

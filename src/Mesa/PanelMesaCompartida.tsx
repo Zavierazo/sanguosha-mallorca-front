@@ -20,6 +20,7 @@ import {
   type MiAsiento,
 } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
+import MazoModal from "./MazoModal";
 
 type Vista = "identificar" | "mio" | "gestionar" | null;
 
@@ -95,6 +96,7 @@ export default function PanelMesaCompartida({
   const [vista, setVista] = useState<Vista>(() =>
     leerMiAsiento(mesa.id) ? null : "identificar"
   );
+  const [mazoAbierto, setMazoAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -195,25 +197,54 @@ export default function PanelMesaCompartida({
   return (
     <>
       <div className="mesa-barra" role="toolbar" aria-label="Mesa compartida">
-        <button type="button" onClick={() => setVista(mio ? "mio" : "identificar")}>
+        <button
+          type="button"
+          className="mesa-esquina mesa-esquina--sup-izq"
+          onClick={() => setVista(mio ? "mio" : "identificar")}
+        >
           {miAsiento ? `👤 ${miAsiento.jugador}` : "👤 ¿Quién eres?"}
         </button>
-        <button type="button" onClick={() => setVista("gestionar")}>
+        <button
+          type="button"
+          className="mesa-esquina mesa-esquina--sup-der"
+          onClick={() => setVista("gestionar")}
+        >
           ⚙️ Gestionar
         </button>
-        <span
-          className={`mesa-barra-estado${enVivo ? " mesa-barra-estado--vivo" : ""}`}
-          title={enVivo ? "Los cambios llegan solos" : "Sin conexión en vivo: se recarga cada 20 s"}
-        >
-          {mesa.fase === "revelada" ? "Revelada" : `${listos}/${mesa.asientos.length} listos`}
-          {enVivo ? " · en vivo" : ""}
-        </span>
-        {!enVivo && (
-          <button type="button" onClick={() => void recargar()} aria-label="Recargar la mesa">
-            🔄
+        <div className="mesa-esquina mesa-esquina--inf-izq">
+          <a
+            href="/faq.pdf"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Abrir el FAQ (PDF, en una pestaña nueva)"
+          >
+            📖 FAQ
+          </a>
+          <button
+            type="button"
+            aria-label="Abrir el recuento de cartas del mazo"
+            onClick={() => setMazoAbierto(true)}
+          >
+            🃏 Deck
           </button>
-        )}
+        </div>
+        <div className="mesa-esquina mesa-esquina--inf-der">
+          {!enVivo && (
+            <button type="button" onClick={() => void recargar()} aria-label="Recargar la mesa">
+              🔄
+            </button>
+          )}
+          <span
+            className={`mesa-barra-estado${enVivo ? " mesa-barra-estado--vivo" : ""}`}
+            title={enVivo ? "Los cambios llegan solos" : "Sin conexión en vivo: se recarga cada 20 s"}
+          >
+            {mesa.fase === "revelada" ? "Revelada" : `${listos}/${mesa.asientos.length} listos`}
+            {enVivo ? " · en vivo" : ""}
+          </span>
+        </div>
       </div>
+
+      {mazoAbierto && <MazoModal onCerrar={() => setMazoAbierto(false)} />}
 
       {vista !== null && (
         <div className="mesa-hoja-fondo" onClick={() => setVista(null)}>

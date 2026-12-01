@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { Personaje, PersonajeFragmentoTexto } from "../data";
 import {
   crearSearchFicha,
-  leerAsientosMesa,
   leerExcelIdFicha,
   posicionAsiento,
   quitarExcelIdFicha,
@@ -17,6 +16,8 @@ import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
 import { COLOR_DINASTIA } from "./dinastias";
+import { contieneManoEmoji, trocearMano } from "./emojiTexto";
+import IconoMano from "./IconoMano";
 import "./Mesa.css";
 
 type PanelFicha = "faq" | "lore" | "metadata" | "chino";
@@ -91,6 +92,14 @@ function estilosFragmento(
   return estilo;
 }
 
+/** Sustituye cada 🖐 del texto por el icono SVG monocromo (ver emojiTexto.ts). */
+function conManoSvg(texto: string): React.ReactNode {
+  if (!contieneManoEmoji(texto)) return texto;
+  return trocearMano(texto).map((trozo, i) =>
+    trozo.mano ? <IconoMano key={i} /> : <React.Fragment key={i}>{trozo.texto}</React.Fragment>
+  );
+}
+
 function renderTextoExcel(
   texto: string | null | undefined,
   fragmentos: PersonajeFragmentoTexto[] | null | undefined,
@@ -102,11 +111,11 @@ function renderTextoExcel(
         key={`${indice}-${fragmento.texto}`}
         style={estilosFragmento(fragmento, omitirTamano)}
       >
-        {fragmento.texto}
+        {conManoSvg(fragmento.texto)}
       </span>
     ));
   }
-  return texto;
+  return texto ? conManoSvg(texto) : texto;
 }
 
 /** Lupa con un signo dentro (− para reducir, + para aumentar). */
@@ -151,24 +160,18 @@ export default function MesaPage() {
   const location = useLocation();
   const navigate = useNavigate();
   /*
-   * Dos clases de enlace:
-   *   - `?m=<uuid>`: Mesa compartida, guardada en la BD y al día en vivo
-   *     (estadoMesa.ts, BD/migration/pg/27). La que crea Ranking desde 2026-12.
-   *   - `?jugadores=…&personajes=…`: el estado entero en la URL (mesa.ts). Los
-   *     enlaces ya compartidos siguen funcionando.
+   * `/mesa` sólo funciona con `?m=<uuid>`: la Mesa compartida, guardada en la
+   * BD y al día en vivo (estadoMesa.ts, BD/migration/pg/27), que se crea en el
+   * paso 3 de Ranking. Además puede llevar `?ficha=<excelId>`, la ficha
+   * abierta, para que atrás/adelante del navegador funcionen.
    */
   const idMesa = leerIdMesa(location.search);
   const compartida = useMesaCompartida(idMesa);
-  const asientosDesdeUrl = useMemo(
-    () =>
-      idMesa
-        ? compartida.mesa
-          ? asientosParaPintar(compartida.mesa)
-          : null
-        : leerAsientosMesa(location.search),
-    [idMesa, compartida.mesa, location.search]
+  const asientos = useMemo(
+    () => (compartida.mesa ? asientosParaPintar(compartida.mesa) : null),
+    [compartida.mesa]
   );
-  const totalJugadores = asientosDesdeUrl?.length ?? 0;
+  const totalJugadores = asientos?.length ?? 0;
   const excelIdSeleccionado = leerExcelIdFicha(location.search);
   const desdeMesa =
     typeof location.state === "object" &&
@@ -213,15 +216,15 @@ export default function MesaPage() {
     : personajesPorExcelId.get(excelIdSeleccionado);
   const indicePerspectiva = jugadorPerspectiva === null
     ? null
-    : asientosDesdeUrl?.findIndex(
+    : asientos?.findIndex(
         ({ jugadorId }) => jugadorId === jugadorPerspectiva
       ) ?? -1;
   const excelIdSiguiente = useMemo(
     () =>
-      asientosDesdeUrl && excelIdSeleccionado !== null
-        ? siguienteExcelIdFicha(asientosDesdeUrl, excelIdSeleccionado)
+      asientos && excelIdSeleccionado !== null
+        ? siguienteExcelIdFicha(asientos, excelIdSeleccionado)
         : null,
-    [asientosDesdeUrl, excelIdSeleccionado]
+    [asientos, excelIdSeleccionado]
   );
 
   // Grupos flotantes sobre la ficha; se ocultan con un panel abierto para no
@@ -247,7 +250,7 @@ export default function MesaPage() {
       navigate(-1);
       return;
     }
-    if (!asientosDesdeUrl) {
+    if (!asientos) {
       navigate("/ranking", { replace: true });
       return;
     }
@@ -259,7 +262,7 @@ export default function MesaPage() {
       { replace: true, state: null }
     );
   }, [
-    asientosDesdeUrl,
+    asientos,
     desdeMesa,
     location.pathname,
     location.search,
@@ -298,6 +301,20 @@ export default function MesaPage() {
     return () => window.removeEventListener("keydown", cerrarConEscape);
   }, [selectorPerspectivaAbierto]);
 
+  if (!idMesa && excelIdSeleccionado === null) {
+    return (
+      <main className="mesa-page">
+        <section className="mesa-message" role="alert">
+          <h1>Este enlace no es de una mesa</h1>
+          <p>
+            El enlace de cada mesa se genera en Ranking (paso 3, «Mesa de la
+            ronda»). Pide al host el de la ronda actual.
+          </p>
+        </section>
+      </main>
+    );
+  }
+
   if (idMesa && !compartida.mesa && excelIdSeleccionado === null) {
     return (
       <main className="mesa-page">
@@ -321,17 +338,6 @@ export default function MesaPage() {
               <p>Las mesas duran 14 días. Pide al host el enlace de la ronda actual.</p>
             </>
           )}
-        </section>
-      </main>
-    );
-  }
-
-  if (!asientosDesdeUrl && excelIdSeleccionado === null) {
-    return (
-      <main className={excelIdSeleccionado === null ? "mesa-page" : "ficha-pagina"}>
-        <section className="mesa-message" role="alert">
-          <h1>Enlace de mesa no válido</h1>
-          <p>El enlace debe incluir entre 5 y 10 jugadores y sus personajes.</p>
         </section>
       </main>
     );
@@ -396,7 +402,7 @@ export default function MesaPage() {
                 role="group"
                 aria-label="Elegir jugador para orientar la mesa"
               >
-                {asientosDesdeUrl?.map((asiento) => (
+                {asientos?.map((asiento) => (
                   <button
                     type="button"
                     className="mesa-selector-jugador"
@@ -413,7 +419,7 @@ export default function MesaPage() {
               </div>
             )}
           </div>
-          {asientosDesdeUrl?.map((asiento, indice) => {
+          {asientos?.map((asiento, indice) => {
             const anchoAsiento = Math.min(
               30,
               16 + (10 - totalJugadores) * 2.5
@@ -429,8 +435,8 @@ export default function MesaPage() {
             const personaje = asiento.excelIdPersonaje
               ? personajesPorExcelId.get(asiento.excelIdPersonaje)
               : undefined;
-            // Sólo la Mesa compartida distingue "listo" (ya ha elegido, aún no
-            // se enseña) y "stealth" (hidden_image.jpg hasta que lo revela).
+            // "listo": ya ha elegido, aún no se enseña. "stealth":
+            // hidden_image.jpg hasta que su dueño lo revela.
             const stealth = asiento.estado === "stealth";
             const listo = asiento.estado === "listo";
             const tituloPersonaje = stealth
@@ -459,7 +465,9 @@ export default function MesaPage() {
             return (
               <button
                 type="button"
-                className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}`}
+                className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}${
+                  totalJugadores >= 9 ? " mesa-asiento--compacto" : ""
+                }`}
                 key={`${asiento.jugadorId}-${indice}`}
                 style={{
                   left: `${x}%`,
@@ -664,6 +672,8 @@ export default function MesaPage() {
                         <>
                           <h2>Metadata</h2>
                           <dl className="ficha-metadata">
+                            <dt>Nombre</dt>
+                            <dd>{ficha.nombreDorso?.trim() || "—"}</dd>
                             <dt>Servidor</dt>
                             <dd>{ficha.servidor || "—"}</dd>
                             <dt>Expansión</dt>

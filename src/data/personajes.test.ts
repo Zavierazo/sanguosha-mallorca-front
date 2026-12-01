@@ -80,15 +80,16 @@ describe("parsearCatalogoPersonajes", () => {
     expect(personajes.find((p) => p.excelId === 610)?.esStealth).toBe(false);
   });
 
-  // personajes_clave_key (BD/migration/pg/24) es única sobre estos seis campos,
-  // con el nombre sin distinguir mayúsculas (citext). Si el Excel repite una
-  // combinación, dos filas distintas del selector se guardarían como la misma
-  // carta. generar_24.py aborta en ese caso; esto avisa desde la web.
-  it("no repite la clave de la carta (codigo, servidor, expansion, version, nombre, nivel)", async () => {
+  // personajes_clave_key (BD/migration/pg/28) es única sobre estos cinco campos,
+  // SIN el nivel, con el nombre sin distinguir mayúsculas (citext). Si el Excel
+  // repite una combinación (p. ej. la misma carta en dos niveles), dos filas
+  // distintas del selector se guardarían como la misma carta. generar_28.py
+  // aborta en ese caso; esto avisa desde la web.
+  it("no repite la clave de la carta (codigo, servidor, expansion, version, nombre)", async () => {
     const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
     const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
     const claves = personajes.map((p) =>
-      JSON.stringify([p.codigo, p.servidor, p.expansion, p.version, p.nombre.toLowerCase(), p.nivel])
+      JSON.stringify([p.codigo, p.servidor, p.expansion, p.version, p.nombre.toLowerCase()])
     );
     const repetidas = claves.filter((clave, i) => claves.indexOf(clave) !== i);
     expect(repetidas).toEqual([]);
