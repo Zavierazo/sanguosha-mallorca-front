@@ -16,11 +16,49 @@ export interface AsientoMesa {
   posicion: number;
 }
 
+/**
+ * Forma sobre la que se reparten los asientos. Cada eje eleva |cos| / |sin| a un
+ * exponente: 1 = elipse, menos de 1 = más "cuadrada" en ese eje (los asientos
+ * de las diagonales se acercan al borde), más de 1 = más "rombo".
+ */
+export interface FormaMesa {
+  exponenteX: number;
+  exponenteY: number;
+}
+
+/**
+ * Móvil en vertical: pantalla alta y estrecha, las esquinas quedaban vacías con
+ * una elipse. Sólo se empujan hacia fuera los asientos en horizontal.
+ */
+export const FORMA_MESA_VERTICAL: FormaMesa = { exponenteX: 0.75, exponenteY: 1 };
+
+/**
+ * Móvil en horizontal: sobra ancho y falta alto, y los asientos son altos (ilustración
+ * 3:4). Con 10 jugadores los dos asientos de cada lateral comparten columna, así
+ * que hay que separarlos en vertical (exponenteY bajo los lleva hacia los
+ * extremos); y los de las diagonales se meten un poco (exponenteX > 1) para no
+ * pisar al lateral de su lado.
+ */
+export const FORMA_MESA_HORIZONTAL: FormaMesa = { exponenteX: 1.7, exponenteY: 0.38 };
+
+function conExponente(valor: number, exponente: number): number {
+  return Math.sign(valor) * Math.abs(valor) ** exponente;
+}
+
+/**
+ * Posición de un asiento en % del tablero, para usarla así en MesaPage:
+ * `left: x%; top: y%; transform: translate(-x%, -y%)`.
+ *
+ * El `translate` en % se mide sobre el propio asiento, así que con x = 0 el borde
+ * izquierdo del asiento toca el borde del tablero, con x = 100 lo hace el derecho,
+ * y con x = 50 está centrado (igual en y). Por eso el reparto llena todo el
+ * tablero sea cual sea el tamaño real del asiento, sin tener que conocerlo.
+ */
 export function posicionAsiento(
   indice: number,
   total: number,
-  anchoAsiento = 16,
-  indicePerspectiva: number | null = null
+  indicePerspectiva: number | null = null,
+  forma: FormaMesa = FORMA_MESA_VERTICAL
 ): { x: number; y: number } {
   const indiceRelativo =
     indicePerspectiva === null
@@ -29,10 +67,9 @@ export function posicionAsiento(
   const angulo =
     (indicePerspectiva === null ? -Math.PI / 2 : Math.PI / 2) -
     (2 * Math.PI * indiceRelativo) / total;
-  const radioHorizontal = Math.min(42, 48 - anchoAsiento / 2);
   return {
-    x: 50 + radioHorizontal * Math.cos(angulo),
-    y: 50 + 40 * Math.sin(angulo),
+    x: 50 + 50 * conExponente(Math.cos(angulo), forma.exponenteX),
+    y: 50 + 50 * conExponente(Math.sin(angulo), forma.exponenteY),
   };
 }
 

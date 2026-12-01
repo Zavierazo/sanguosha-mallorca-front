@@ -1,9 +1,17 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Personaje, PersonajeFragmentoTexto } from "../data";
 import {
   crearSearchFicha,
+  FORMA_MESA_HORIZONTAL,
+  FORMA_MESA_VERTICAL,
   leerExcelIdFicha,
   posicionAsiento,
   quitarExcelIdFicha,
@@ -156,9 +164,28 @@ function IconoLupa({ signo }: { signo: "mas" | "menos" }) {
   );
 }
 
+/** Misma consulta que usan las reglas `@media (orientation: landscape)` de Mesa.css. */
+const CONSULTA_HORIZONTAL = "(orientation: landscape)";
+
+function suscribirOrientacion(avisar: () => void): () => void {
+  const consulta = window.matchMedia(CONSULTA_HORIZONTAL);
+  consulta.addEventListener("change", avisar);
+  return () => consulta.removeEventListener("change", avisar);
+}
+
+/** ¿Está el móvil en horizontal? Se actualiza al girarlo. */
+function useHorizontal(): boolean {
+  return useSyncExternalStore(
+    suscribirOrientacion,
+    () => window.matchMedia(CONSULTA_HORIZONTAL).matches,
+    () => false
+  );
+}
+
 export default function MesaPage() {
   const location = useLocation();
   const navigate = useNavigate();
+  const horizontal = useHorizontal();
   /*
    * `/mesa` sólo funciona con `?m=<uuid>`: la Mesa compartida, guardada en la
    * BD y al día en vivo (estadoMesa.ts, BD/migration/pg/27), que se crea en el
@@ -421,16 +448,16 @@ export default function MesaPage() {
           </div>
           {asientos?.map((asiento, indice) => {
             const anchoAsiento = Math.min(
-              30,
-              16 + (10 - totalJugadores) * 2.5
+              34,
+              20 + (10 - totalJugadores) * 2.5
             );
             const { x, y } = posicionAsiento(
               indice,
               totalJugadores,
-              anchoAsiento,
               indicePerspectiva === null || indicePerspectiva < 0
                 ? null
-                : indicePerspectiva
+                : indicePerspectiva,
+              horizontal ? FORMA_MESA_HORIZONTAL : FORMA_MESA_VERTICAL
             );
             const personaje = asiento.excelIdPersonaje
               ? personajesPorExcelId.get(asiento.excelIdPersonaje)
@@ -472,6 +499,8 @@ export default function MesaPage() {
                 style={{
                   left: `${x}%`,
                   top: `${y}%`,
+                  // El % del translate se mide sobre el propio asiento: ver posicionAsiento.
+                  transform: `translate(-${x}%, -${y}%)`,
                   width: `${anchoAsiento}%`,
                   ...(colorDinastia ? { borderColor: colorDinastia } : {}),
                 }}
@@ -629,9 +658,21 @@ export default function MesaPage() {
                     aria-label="Información adicional"
                     hidden={!menuInformacionVisible}
                   >
-                    {ficha.faq?.trim() && (
-                      <button type="button" onClick={() => setPanelFicha("faq")}>FAQ</button>
-                    )}
+                    <button
+                      type="button"
+                      className="ficha-boton-con-aviso"
+                      aria-label={
+                        ficha.faq?.trim()
+                          ? "FAQ (este personaje tiene FAQ propio)"
+                          : "FAQ"
+                      }
+                      onClick={() => setPanelFicha("faq")}
+                    >
+                      FAQ
+                      {ficha.faq?.trim() && (
+                        <span className="ficha-aviso-punto" aria-hidden="true" />
+                      )}
+                    </button>
                     {ficha.lore?.trim() && (
                       <button type="button" onClick={() => setPanelFicha("lore")}>LORE</button>
                     )}
@@ -654,15 +695,26 @@ export default function MesaPage() {
                         <>
                           <h2>FAQ</h2>
                           <p className="ficha-faq-texto">
-                            {renderTextoExcel(ficha.faq, ficha.faqRichText) ||
-                              "Sin información disponible."}
+                            {ficha.faq?.trim()
+                              ? renderTextoExcel(ficha.faq, ficha.faqRichText)
+                              : "Este personaje no tiene FAQ propio."}
+                          </p>
+                          <p>
+                            <a
+                              className="ficha-faq-general"
+                              href="/faq.pdf"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              FAQ general
+                            </a> 📖
                           </p>
                         </>
                       )}
                       {panelFicha === "lore" && (
                         <>
                           <h2>LORE</h2>
-                          <p>
+                          <p className="ficha-lore-texto">
                             {renderTextoExcel(ficha.lore, ficha.loreRichText) ||
                               "Sin información disponible."}
                           </p>

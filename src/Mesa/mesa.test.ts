@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { AsientoMesa } from "./mesa";
 import {
   crearSearchFicha,
+  FORMA_MESA_HORIZONTAL,
+  FORMA_MESA_VERTICAL,
   leerExcelIdFicha,
   posicionAsiento,
   quitarExcelIdFicha,
@@ -26,30 +28,72 @@ describe("posiciones y ficha de la mesa", () => {
     const opuesto = posicionAsiento(5, 10);
 
     expect(primero.x).toBeCloseTo(50);
-    expect(primero.y).toBeCloseTo(10);
+    expect(primero.y).toBeCloseTo(0);
     expect(segundo.x).toBeLessThan(50);
     expect(segundo.y).toBeLessThan(50);
     expect(tercero.x).toBeLessThan(segundo.x);
     expect(tercero.y).toBeGreaterThan(segundo.y);
-    expect(opuesto.y).toBeCloseTo(90);
+    expect(opuesto.y).toBeCloseTo(100);
   });
 
   it("coloca al jugador elegido abajo, al siguiente a su derecha y al anterior a su izquierda", () => {
     const total = 5;
-    const abajo = posicionAsiento(2, total, 16, 2);
-    const derecha = posicionAsiento(3, total, 16, 2);
-    const izquierda = posicionAsiento(1, total, 16, 2);
+    const abajo = posicionAsiento(2, total, 2);
+    const derecha = posicionAsiento(3, total, 2);
+    const izquierda = posicionAsiento(1, total, 2);
 
     expect(abajo.x).toBeCloseTo(50);
-    expect(abajo.y).toBeCloseTo(90);
+    expect(abajo.y).toBeCloseTo(100);
     expect(derecha.x).toBeGreaterThan(50);
     expect(izquierda.x).toBeLessThan(50);
   });
 
-  it("deja margen para los asientos más anchos de una mesa de cinco", () => {
-    const asientoIzquierdo = posicionAsiento(1, 5, 28.5);
+  // Invariante que liga mesa.ts con MesaPage: x e y son % del tablero Y del propio
+  // asiento (left/top + translate(-x%, -y%)), así que 0 y 100 son "pegado al
+  // borde". Si algo se saliera de [0, 100], el asiento quedaría fuera del tablero.
+  it.each([
+    ["vertical", FORMA_MESA_VERTICAL],
+    ["horizontal", FORMA_MESA_HORIZONTAL],
+  ])("deja todos los asientos dentro del tablero (%s)", (_nombre, forma) => {
+    for (let total = 4; total <= 10; total++) {
+      for (let i = 0; i < total; i++) {
+        const { x, y } = posicionAsiento(i, total, null, forma);
+        expect(x).toBeGreaterThanOrEqual(-1e-9);
+        expect(x).toBeLessThanOrEqual(100 + 1e-9);
+        expect(y).toBeGreaterThanOrEqual(-1e-9);
+        expect(y).toBeLessThanOrEqual(100 + 1e-9);
+      }
+    }
+  });
 
-    expect(asientoIzquierdo.x).toBeGreaterThan(28.5 / 2);
+  it("pega a los bordes del tablero los asientos de los extremos", () => {
+    // Con 4 jugadores hay uno justo en cada punto cardinal.
+    const posiciones = [0, 1, 2, 3].map((i) => posicionAsiento(i, 4));
+    expect(Math.min(...posiciones.map((p) => p.x))).toBeCloseTo(0);
+    expect(Math.max(...posiciones.map((p) => p.x))).toBeCloseTo(100);
+    expect(Math.min(...posiciones.map((p) => p.y))).toBeCloseTo(0);
+    expect(Math.max(...posiciones.map((p) => p.y))).toBeCloseTo(100);
+  });
+
+  it("acerca a las esquinas a los asientos en diagonal en vertical (forma más cuadrada que una elipse)", () => {
+    const elipse = { exponenteX: 1, exponenteY: 1 };
+    const cuadrada = posicionAsiento(1, 10, null, FORMA_MESA_VERTICAL);
+    const redonda = posicionAsiento(1, 10, null, elipse);
+
+    expect(Math.abs(cuadrada.x - 50)).toBeGreaterThan(Math.abs(redonda.x - 50));
+    expect(cuadrada.y).toBeCloseTo(redonda.y);
+  });
+
+  it("en horizontal separa en vertical los dos asientos de cada lateral con 10 jugadores", () => {
+    // Los de ±18° comparten columna: sólo se pisan si no hay distancia vertical.
+    const separacion = (forma: typeof FORMA_MESA_HORIZONTAL) =>
+      Math.abs(
+        posicionAsiento(2, 10, null, forma).y - posicionAsiento(3, 10, null, forma).y
+      );
+
+    expect(separacion(FORMA_MESA_HORIZONTAL)).toBeGreaterThan(
+      separacion({ exponenteX: 1, exponenteY: 1 })
+    );
   });
 });
 

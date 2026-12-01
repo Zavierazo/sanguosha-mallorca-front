@@ -107,14 +107,14 @@
   position: absolute;
   display: flex;
   max-width: min(200px, calc(var(--mesa-alto-ilustracion) * 1.3));
-  min-width: 68px;
+  min-width: 84px;
   box-sizing: border-box;
   flex-direction: column;
   justify-content: flex-start;
   align-items: center;
   gap: 0.15rem;
   padding: 0 0 0.35rem;
-  transform: translate(-50%, -50%);
+  /* left/top/transform los pone MesaPage en línea (ver posicionAsiento). */
   border: 2px solid #d8d0c3;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.96);
@@ -545,9 +545,13 @@
   background: #f1ebe0;
 }
 
-/* Con 9 o 10 jugadores no hay hueco para la imagen vertical: se queda cuadrada. */
-.mesa-asiento--compacto .mesa-ilustracion {
-  aspect-ratio: 1;
+/* Con 9 o 10 jugadores no hay hueco para la imagen vertical: se queda casi
+   cuadrada (algo más ancha que alta, para que al ensanchar el asiento no
+   crezca su alto y los vecinos no se pisen). */
+@media (orientation: portrait) {
+  .mesa-asiento--compacto .mesa-ilustracion {
+    aspect-ratio: 1.1;
+  }
 }
 
 .mesa-ilustracion img {
@@ -655,6 +659,18 @@
   .mesa-jugador {
     font-size: 0.55rem;
     line-height: 1;
+  }
+}
+
+/* Móvil en horizontal: sobra ancho y falta alto. El asiento mantiene su ancho
+   mínimo (no crece con el número de jugadores) y la ilustración recupera la
+   proporción 3:4, con el alto topado por la altura de la pantalla. Va después
+   del bloque de max-height: 360px para ganarle la variable. La disposición de
+   los asientos en este modo está en FORMA_MESA_HORIZONTAL (mesa.ts). */
+@media (orientation: landscape) {
+  .mesa-asiento {
+    --mesa-alto-ilustracion: clamp(60px, 28dvh, 130px);
+    max-width: 84px;
   }
 }
 
@@ -931,7 +947,8 @@
   white-space: pre-wrap;
 }
 
-.ficha-faq-texto {
+.ficha-faq-texto,
+.ficha-lore-texto {
   text-align: left;
 }
 
@@ -972,6 +989,31 @@
   font-size: 0.9rem;
   font-weight: 650;
   overflow-wrap: anywhere;
+}
+
+/* Círculo de aviso (como el de mensajes pendientes) en la esquina del botón. */
+.ficha-navegacion .ficha-boton-con-aviso {
+  position: relative;
+}
+
+.ficha-aviso-punto {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.3rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 2px solid #f4efe7;
+  border-radius: 50%;
+  background: #dc2626;
+}
+
+.ficha-faq-general {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: #1d4ed8;
+  font-weight: 650;
+  text-decoration: underline;
 }
 
 .ficha-panel {

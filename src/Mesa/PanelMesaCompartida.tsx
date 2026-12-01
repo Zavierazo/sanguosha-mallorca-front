@@ -212,14 +212,6 @@ export default function PanelMesaCompartida({
           ⚙️ Gestionar
         </button>
         <div className="mesa-esquina mesa-esquina--inf-izq">
-          <a
-            href="/faq.pdf"
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Abrir el FAQ (PDF, en una pestaña nueva)"
-          >
-            📖 FAQ
-          </a>
           <button
             type="button"
             aria-label="Abrir el recuento de cartas del mazo"
