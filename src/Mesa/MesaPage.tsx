@@ -20,7 +20,13 @@ import {
 import { crearEnlacesChinos } from "./enlacesChinos";
 import { ILUSTRACION_STEALTH, nombreEnMesa } from "./ilustraciones";
 import IlustracionPersonaje from "./IlustracionPersonaje";
-import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
+import {
+  asientosParaPintar,
+  conYo,
+  leerIdMesa,
+  leerYoDeUrl,
+  type MiAsiento,
+} from "./estadoMesa";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
 import { IconoRol, type MiRolMesa } from "./RepartoAutomatico";
@@ -231,6 +237,26 @@ export default function MesaPage() {
     setFondoId(id);
     escribirFondo(id);
   }, []);
+  /*
+   * La identidad del jugador viaja también en la URL (`yo`, ver estadoMesa.ts)
+   * para que "Abrir en el navegador" desde Telegram la conserve. Se reescribe
+   * con `replace` y conservando el estado de navegación: no es una página
+   * nueva en el historial.
+   */
+  const yoUrl = leerYoDeUrl(location.search);
+  const modoMesa = compartida.mesa?.modo ?? null;
+  const cambiarYo = useCallback(
+    (mio: MiAsiento | null) => {
+      if (modoMesa === null) return;
+      const search = conYo(location.search, mio, modoMesa);
+      if (search === location.search) return;
+      navigate(
+        { pathname: location.pathname, search },
+        { replace: true, state: location.state }
+      );
+    },
+    [location.pathname, location.search, location.state, modoMesa, navigate]
+  );
 
   useEffect(() => {
     let activa = true;
@@ -415,6 +441,9 @@ export default function MesaPage() {
           fondo={fondoId}
           onCambiarFondo={cambiarFondo}
           onMiRol={setMiRol}
+          errorLectura={compartida.error}
+          yoUrl={yoUrl}
+          onCambiarYo={cambiarYo}
           abrirFicha={(excelId) =>
             navigate(
               {

@@ -5,13 +5,16 @@ import { describe, expect, it } from "vitest";
 import {
   IMAGEN_DORSO_ROL,
   IMAGEN_ROL,
+  asientoAdoptable,
   asientosLibres,
   asientosParaPintar,
   controlesJugador,
+  conYo,
   debeReleer,
   estadoAsiento,
   imagenRol,
   leerIdMesa,
+  leerYoDeUrl,
   parsearMesa,
   parsearMiReparto,
   puedeElegirDeMano,
@@ -221,5 +224,49 @@ describe("mesa con reparto automático", () => {
     )!;
     expect(puedeElegirDeMano(reyStealth, 0)).toEqual({ puede: true, motivo: null });
     expect(puedeElegirDeMano(reyStealth, 1)).toEqual({ puede: false, motivo: "reyYaEligio" });
+  });
+});describe("identidad en la URL (yo)", () => {
+  const CLAVE = "11111111-2222-4333-8444-555555555555";
+  // Es lo que permite pasar del navegador de Telegram a otro sin perder el
+  // asiento: si leer y escribir no hacen ida y vuelta, el segundo navegador no
+  // recupera nada y el jugador acaba liberando el asiento (y tapando su rol).
+  it("conYo y leerYoDeUrl hacen ida y vuelta conservando m y ficha", () => {
+    const search = conYo(`?m=${ID}&ficha=42`, { posicion: 3, excelId: 7, dinastia: null, clave: CLAVE }, "automatico");
+    const p = new URLSearchParams(search);
+    expect(p.get("m")).toBe(ID);
+    expect(p.get("ficha")).toBe("42");
+    expect(leerYoDeUrl(search)).toEqual({ posicion: 3, clave: CLAVE });
+  });
+  // La carta nunca viaja (delataría un stealth); en la compartida, tampoco una clave.
+  it("sólo escribe la posición, y la clave sólo en la automática", () => {
+    const mio = { posicion: 2, excelId: 99, dinastia: "WEI" as const, clave: CLAVE };
+    expect(conYo(`?m=${ID}`, mio, "compartida")).toBe(`?m=${ID}&yo=2`);
+    expect(conYo(`?m=${ID}`, mio, "automatico")).toBe(`?m=${ID}&yo=2.${CLAVE}`);
+  });
+  it("quita el yo sin identidad, o con una automática sin clave", () => {
+    expect(conYo(`?m=${ID}&yo=1`, null, "compartida")).toBe(`?m=${ID}`);
+    expect(conYo(`?m=${ID}&yo=1`, { posicion: 1, excelId: null, dinastia: null }, "automatico")).toBe(`?m=${ID}`);
+    expect(conYo("?yo=1", null, "compartida")).toBe("");
+  });
+  it("leerYoDeUrl rechaza lo que no tiene la forma N o N.<uuid>", () => {
+    expect(leerYoDeUrl("?yo=0")).toEqual({ posicion: 0 });
+    expect(leerYoDeUrl(`?yo=4.${CLAVE.toUpperCase()}`)).toEqual({ posicion: 4, clave: CLAVE });
+    expect(leerYoDeUrl("")).toBeNull();
+    expect(leerYoDeUrl("?yo=")).toBeNull();
+    expect(leerYoDeUrl("?yo=-1")).toBeNull();
+    expect(leerYoDeUrl("?yo=1.5")).toBeNull();
+    expect(leerYoDeUrl("?yo=abc")).toBeNull();
+    expect(leerYoDeUrl("?yo=123")).toBeNull();
+    expect(leerYoDeUrl("?yo=2.no-es-uuid")).toBeNull();
+  });
+  // Un asiento liberado ya no es de nadie: el enlace viejo no debe dárselo a
+  // quien lo abra.
+  it("asientoAdoptable: sólo un asiento que existe y sigue reclamado", () => {
+    const mesa = parsearMesa(
+      respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, { reclamado: p === 2 })))
+    )!;
+    expect(asientoAdoptable(mesa, { posicion: 2 })?.jugador).toBe("J2");
+    expect(asientoAdoptable(mesa, { posicion: 3 })).toBeNull();
+    expect(asientoAdoptable(mesa, { posicion: 9 })).toBeNull();
   });
 });

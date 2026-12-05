@@ -14,6 +14,7 @@ import { formatRawData, type RawDataPartida } from "./formatoRawData";
 import {
   filasRawData,
   gameScoreVacio,
+  limpiarImportadas,
   puntuacionesDesdeRawData,
 } from "./rawDataPantalla";
 import { NIVELES_PARTIDA } from "./niveles";
@@ -832,6 +833,19 @@ const Ranking = () => {
     return indices;
   }
 
+  /**
+   * Las puntuaciones sin las rondas de Continue Tournament (ver
+   * `limpiarImportadas`). Si había alguna, también vacía su nivel y ranked y
+   * "Continuación de torneo".
+   */
+  function quitarImportadas(): PlayerScore[][] {
+    const limpio = limpiarImportadas(playerScores, gameScores);
+    if (limpio.habiaImportadas) {
+      setGameScores(limpio.gameScores);
+      setLastTorneoId("");
+    }
+    return limpio.playerScores;
+  }
   function handleRandomize() {
     if (playerChoice.length === 0) return;
     
@@ -841,16 +855,9 @@ const Ranking = () => {
       setHasBeenRandomized(true);
     }
     
-    // Limpiar las filas ya guardadas del torneo
-    const cleanedScores = playerScores.map(round => 
-      round.map(score => ({
-        ...score,
-        role: score.imported ? null : score.role,
-        score: score.imported ? 0 : score.score,
-        winner: score.imported ? false : score.winner,
-        imported: false
-      }))
-    );
+    // Otro orden de asiento ya no es la continuación del torneo: sus rondas
+    // importadas se vacían y la partida pasa a ser un torneo nuevo.
+    const cleanedScores = quitarImportadas();
     
     const shuffledIndices = getShuffledIndices(playerChoice.length);
     const newPlayerChoice = shuffledIndices.map(i => playerChoice[i]);
@@ -867,16 +874,9 @@ const Ranking = () => {
     const orderToRestore = filteredIntroductionOrder.length > 0 ? filteredIntroductionOrder : originalPlayerOrder;
     if (orderToRestore.length === 0) return;
     
-    // Limpiar las filas ya guardadas del torneo
-    const cleanedScores = playerScores.map(round => 
-      round.map(score => ({
-        ...score,
-        role: score.imported ? null : score.role,
-        score: score.imported ? 0 : score.score,
-        winner: score.imported ? false : score.winner,
-        imported: false
-      }))
-    );
+    // Otro orden de asiento ya no es la continuación del torneo: sus rondas
+    // importadas se vacían y la partida pasa a ser un torneo nuevo.
+    const cleanedScores = quitarImportadas();
     
     // Crear un mapa para restaurar los scores al orden original
     const currentIndexMap = new Map(playerChoice.map((player, index) => [player, index]));
@@ -975,7 +975,7 @@ const Ranking = () => {
             reintentando={updateStatus === 'updating'}
           >
             <p>
-              Puedes seguir apuntando la partida y copiar el bloque de SQL del
+              Puedes seguir apuntando la partida y copiar el Raw Data del
               final, pero <strong>no</strong> se podrá guardar en la base de datos
               hasta que vuelva.
             </p>
@@ -1289,7 +1289,12 @@ const Ranking = () => {
         </Step>
         <Step key="guardar" disabled={!hayJugadores}>
           <StepButton onClick={() => setPaso(4)}>Guardar la sesión o copiar el Raw Data</StepButton>
-          <StepContent>
+          {/*
+            Montado aunque esté plegado (StepContent desmonta por defecto): si se
+            cambia de paso con un guardado en vuelo, GuardarPartida perdería su
+            estado y al volver el botón saldría habilitado y sin resultado.
+          */}
+          <StepContent slotProps={{ transition: { unmountOnExit: false } }}>
             {bloqueGuardar}
           </StepContent>
         </Step>

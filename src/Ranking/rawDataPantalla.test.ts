@@ -4,7 +4,12 @@ import { buildFilas, emparejarFilas, personajesSinResolver } from "../supabase/c
 import { formatRawData, parseRawData, type RawDataPartida } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
 import type { PlayerScore } from "./Ranking";
-import { filasRawData, puntuacionesDesdeRawData } from "./rawDataPantalla";
+import {
+  filasRawData,
+  gameScoreVacio,
+  limpiarImportadas,
+  puntuacionesDesdeRawData,
+} from "./rawDataPantalla";
 
 /**
  * El ciclo entero de un Raw Data con personajes, de la pantalla de quien
@@ -109,5 +114,47 @@ describe("Raw Data con personajes: de una pantalla a otra", () => {
     const { gameScores } = ciclo([RONDA], CATALOGO);
 
     expect(gameScores[0]).toMatchObject({ winner: "King", nivel: 5, isRanked: true });
+  });
+});
+
+/**
+ * Lo que se protege: Randomize tras Continue Tournament. Si las rondas
+ * importadas se quedan a medias (sin celdas pero con su nivel) o el torneo
+ * sigue apuntado, el asistente propone la ronda 1 de un torneo que ya la tiene
+ * y la base de datos la rechaza.
+ */
+describe("limpiarImportadas", () => {
+  const importada = (role: string) => ps({ role, score: 9, winner: true, imported: true });
+  const scores: PlayerScore[][] = [
+    // Ronda 1, del torneo ya guardado; Han Jin no estaba en él.
+    [importada("R"), importada("L"), importada("V"), importada("V"), ps({})],
+    // Ronda 2, apuntada en esta sesión.
+    RONDA,
+  ];
+  const games = [
+    { ...gameScoreVacio(), winner: "King", nivel: 7, isRanked: false },
+    { ...gameScoreVacio(), winner: "King", nivel: 8, isRanked: true },
+  ];
+
+  it("vacía la ronda importada entera, con su nivel y su ranked", () => {
+    const r = limpiarImportadas(scores, games);
+    expect(r.habiaImportadas).toBe(true);
+    expect(r.playerScores[0].every((p) => p.role === null && !p.imported && p.score === 0)).toBe(true);
+    expect(r.gameScores[0]).toEqual(gameScoreVacio());
+  });
+
+  it("no toca las rondas de esta sesión, que se siguen enviando", () => {
+    const r = limpiarImportadas(scores, games);
+    expect(r.playerScores[1]).toBe(RONDA);
+    expect(r.gameScores[1]).toBe(games[1]);
+    expect(new Set(buildFilas(r.playerScores, JUGADORES, CATALOGO).map((f) => f.num_partida))).toEqual(
+      new Set([2])
+    );
+  });
+
+  it("sin rondas importadas no cambia nada", () => {
+    const r = limpiarImportadas([RONDA], [games[1]]);
+    expect(r.habiaImportadas).toBe(false);
+    expect(r.playerScores[0]).toBe(RONDA);
   });
 });

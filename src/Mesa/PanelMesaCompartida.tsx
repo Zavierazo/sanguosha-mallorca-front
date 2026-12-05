@@ -14,6 +14,7 @@ import {
 } from "../supabase/mesaCompartida";
 import { COLOR_DINASTIA, dinastiasLE, esDinastiaLE, type DinastiaLE } from "./dinastias";
 import {
+  asientoAdoptable,
   asientosLibres,
   controlesJugador,
   guardarMiAsiento,
@@ -25,6 +26,7 @@ import {
   type MesaCompartida,
   type MiAsiento,
   type MiReparto,
+  type YoUrl,
 } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
 import { FONDOS, urlFondo } from "./fondos";
@@ -48,6 +50,12 @@ interface Props {
    * mi asiento del círculo. null si no soy nadie o la mesa no es automática.
    */
   onMiRol: (miRol: MiRolMesa | null) => void;
+  /** El fallo de la última relectura, con la mesa ya cargada (null si fue bien). */
+  errorLectura: string | null;
+  /** La identidad que trae la URL (`yo`), para recuperarla en otro navegador. */
+  yoUrl: YoUrl | null;
+  /** Pone en la URL la identidad de este dispositivo (o la quita, con null). */
+  onCambiarYo: (mio: MiAsiento | null) => void;
 }
 
 const mensajeError = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -172,19 +180,32 @@ export default function PanelMesaCompartida({
   onCambiarFondo,
   abrirFicha,
   onMiRol,
+  errorLectura,
+  yoUrl,
+  onCambiarYo,
 }: Props) {
   const automatica = mesa.modo === "automatico";
   const [mio, setMio] = useState<MiAsiento | null>(() => leerMiAsiento(mesa.id));
+  /*
+   * Otro navegador (p. ej. tras "Abrir en el navegador" desde Telegram): este
+   * dispositivo no sabe quién soy, pero la URL sí. Mientras se comprueba, ni se
+   * abre "¿Quién eres?" ni se toca el `yo` de la URL. Si el dispositivo ya
+   * tiene identidad, manda la suya y la URL se reescribe con ella.
+   */
+  const [recuperando, setRecuperando] = useState(() => mio === null && yoUrl !== null);
   const [vista, setVistaEstado] = useState<Vista>(() => {
     const guardado = leerEstadoPanel(mesa.id);
     if (guardado) return guardado.vista;
-    return leerMiAsiento(mesa.id) ? null : "identificar";
+    return mio !== null || recuperando ? null : "identificar";
   });
   const [cartaCarrusel, setCartaCarrusel] = useState<number | null>(
     () => leerEstadoPanel(mesa.id)?.carta ?? null
   );
+  const [error, setError] = useState<string | null>(null);
   const setVista = (v: Vista) => {
     setVistaEstado(v);
+    // El error era de lo que se hizo en la hoja anterior.
+    setError(null);
     guardarEstadoPanel({ mesaId: mesa.id, vista: v, carta: cartaCarrusel });
   };
   /** Abre una ficha recordando que, al volver, la hoja debe seguir abierta. */
@@ -197,7 +218,6 @@ export default function PanelMesaCompartida({
   const [miReparto, setMiReparto] = useState<MiReparto | null>(null);
   const [mazoAbierto, setMazoAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   const catalogo = useMemo<PersonajeCatalogo[] | null>(
     () =>
@@ -216,7 +236,59 @@ export default function PanelMesaCompartida({
   const guardarMio = (nuevo: MiAsiento | null) => {
     guardarMiAsiento(mesa.id, nuevo);
     setMio(nuevo);
+    // Cualquier identidad escrita (también la de identificarse a mano mientras
+    // se comprobaba la URL) termina la recuperación: lo que llegue después de
+    // esa comprobación ya no manda.
+    setRecuperando(false);
   };
+
+  // Recuperar la identidad del `yo` de la URL (ver estadoMesa.ts, YoUrl).
+  // Automática: vale si leer_mi_asiento acepta la clave. Compartida: si el
+  // asiento sigue reclamado. Si no vale, se ignora (y el `yo` se quita).
+  const yoPosicion = yoUrl?.posicion ?? null;
+  const yoClave = yoUrl?.clave ?? null;
+  useEffect(() => {
+    if (!recuperando) return;
+    const descartar = () => {
+      setRecuperando(false);
+      setVistaEstado("identificar");
+    };
+    if (yoPosicion === null) {
+      descartar();
+      return;
+    }
+    if (!automatica) {
+      const a = asientoAdoptable(mesa, { posicion: yoPosicion });
+      if (a) guardarMio({ posicion: a.posicion, excelId: null, dinastia: null });
+      else descartar();
+      return;
+    }
+    if (yoClave === null) {
+      descartar();
+      return;
+    }
+    let vigente = true;
+    leerMiReparto(mesa.id, yoPosicion, yoClave)
+      .then((r) => {
+        if (!vigente) return;
+        if (r === null) descartar();
+        else guardarMio({ posicion: yoPosicion, excelId: null, dinastia: null, clave: yoClave });
+      })
+      .catch(() => {
+        // Fallo de red: no se descarta el enlace; se reintenta con la
+        // siguiente versión de la mesa (o al pulsar 🔄).
+      });
+    return () => {
+      vigente = false;
+    };
+    // `mesa` entera no: basta con su versión para reintentar.
+  }, [recuperando, automatica, mesa.id, mesa.version, yoPosicion, yoClave]);
+
+  // La URL sigue a la identidad: al identificarme, al cambiar de jugador o si
+  // me liberan. No mientras se comprueba la de la URL, o se borraría antes.
+  useEffect(() => {
+    if (!recuperando) onCambiarYo(mio);
+  }, [recuperando, mio, onCambiarYo]);
 
   // Si alguien liberó mi asiento (Gestionar mesa), ya no soy ese jugador. Y si
   // otro cambió mi carta y ya es visible, se adopta la de la mesa.
@@ -445,18 +517,29 @@ export default function PanelMesaCompartida({
           </button>
         </div>
         <div className="mesa-esquina mesa-esquina--inf-der">
-          {!enVivo && (
+          {/* Con la última relectura fallida, también en vivo: lo que se ve puede ser viejo. */}
+          {(!enVivo || errorLectura) && (
             <button type="button" onClick={() => void recargar()} aria-label="Recargar la mesa">
               🔄
             </button>
           )}
-          <span
-            className={`mesa-barra-estado${enVivo ? " mesa-barra-estado--vivo" : ""}`}
-            title={enVivo ? "Los cambios llegan solos" : "Sin conexión en vivo: se recarga cada 20 s"}
-          >
-            {mesa.fase === "revelada" ? "Revelada" : `${listos}/${mesa.asientos.length} listos`}
-            {enVivo ? " · en vivo" : ""}
-          </span>
+          {errorLectura ? (
+            <span
+              className="mesa-barra-estado mesa-barra-estado--error"
+              role="status"
+              title={`No se ha podido releer la mesa: ${errorLectura}`}
+            >
+              ⚠️ Sin actualizar
+            </span>
+          ) : (
+            <span
+              className={`mesa-barra-estado${enVivo ? " mesa-barra-estado--vivo" : ""}`}
+              title={enVivo ? "Los cambios llegan solos" : "Sin conexión en vivo: se recarga cada 20 s"}
+            >
+              {mesa.fase === "revelada" ? "Revelada" : `${listos}/${mesa.asientos.length} listos`}
+              {enVivo ? " · en vivo" : ""}
+            </span>
+          )}
         </div>
       </div>
 
@@ -712,7 +795,10 @@ function GestionarMesa({
     <ul className="mesa-gestion">
       {mesa.asientos.map((a) => {
         const visible = a.excelId !== null ? porExcelId.get(a.excelId) : undefined;
-        const asignado = asignados[a.posicion] ?? a.excelId;
+        // Lo que enseña la mesa manda: el jugador puede haber cambiado de carta
+        // desde su móvil después. Lo asignado desde aquí sólo cubre lo que la
+        // mesa aún no enseña (antes de la revelación).
+        const asignado = a.excelId ?? asignados[a.posicion] ?? null;
         const cartaAsignada = cartaDe(personajes, asignado ?? null);
         const estado = a.oculto
           ? "Stealth"

@@ -198,6 +198,71 @@ export interface MiAsiento {
   clave?: string;
 }
 
+/*
+ * La identidad en la URL: `?m=<mesa>&yo=<posición>[.<clave>]`.
+ *
+ * Para cambiar de navegador sin perder el asiento (típico: se entra desde el
+ * navegador de Telegram y luego "Abrir en el navegador"). La identidad de cada
+ * dispositivo vive en localStorage, que no viaja entre navegadores; la URL sí.
+ *
+ * - Mesa automática: posición y clave del asiento. La clave es lo único que
+ *   deja leer el rol y la mano (leer_mi_asiento), así que esta URL es
+ *   PERSONAL: quien la abra ve ese rol.
+ * - Mesa compartida: sólo la posición (no hay clave ni nada secreto).
+ *
+ * Nunca lleva la carta: delataría un stealth o la elección antes de revelar.
+ */
+export interface YoUrl {
+  posicion: number;
+  /** Sólo en la mesa automática. */
+  clave?: string;
+}
+
+const PARAMETRO_YO = "yo";
+
+/** El `yo` de la URL, o null si falta o no tiene la forma `N` / `N.<uuid>`. */
+export function leerYoDeUrl(search: string): YoUrl | null {
+  const valor = new URLSearchParams(search).get(PARAMETRO_YO);
+  const partes = valor === null ? null : /^(\d{1,2})(?:\.(.+))?$/.exec(valor);
+  if (!partes) return null;
+  const posicion = Number(partes[1]);
+  if (partes[2] === undefined) return { posicion };
+  return esUuid(partes[2]) ? { posicion, clave: partes[2].toLowerCase() } : null;
+}
+
+/**
+ * El search con el `yo` de `mio` (o sin él, con null), conservando el resto
+ * (`m`, `ficha`...). La clave sólo se escribe en la mesa automática; una
+ * identidad automática sin clave no sirve para nada en otro navegador, así que
+ * se quita.
+ */
+export function conYo(search: string, mio: MiAsiento | null, modo: ModoMesa): string {
+  const parametros = new URLSearchParams(search);
+  if (mio === null || (modo === "automatico" && !mio.clave)) {
+    parametros.delete(PARAMETRO_YO);
+  } else {
+    parametros.set(
+      PARAMETRO_YO,
+      modo === "automatico" ? `${mio.posicion}.${mio.clave}` : String(mio.posicion)
+    );
+  }
+  const resultado = parametros.toString();
+  return resultado ? `?${resultado}` : "";
+}
+
+/**
+ * Mesa compartida: el asiento que dice la URL, si existe y sigue reclamado (si
+ * lo liberaron, ya no es de nadie y el enlace no debe dárselo a quien lo abra).
+ * En la automática no se decide aquí: manda leer_mi_asiento con la clave.
+ */
+export function asientoAdoptable(
+  mesa: Pick<MesaCompartida, "asientos">,
+  yo: YoUrl
+): AsientoCompartido | null {
+  const a = mesa.asientos.find((x) => x.posicion === yo.posicion);
+  return a?.reclamado ? a : null;
+}
+
 /** Los roles, con los códigos de la BD (puntuaciones.rol). */
 export type RolMesa = "R" | "L" | "V" | "A";
 

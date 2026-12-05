@@ -1,0 +1,212 @@
+import { pointByNumberPlayers, type PointsData, type RoleConfig } from "./config";
+
+/**
+ * El cálculo de puntos y la validación del modal de ronda, fuera del
+ * componente para poder probarlos. Las fórmulas están en ./config.ts y salen
+ * de public/docs/Puntuaciones_2024_v2.pdf.
+ *
+ * Los roles van con los nombres del formulario (King, Loyalist, Rebel, Spy) y
+ * el ganador es un bando (King, Rebel, Spy). Lo que se guarda es el rol
+ * abreviado de la base de datos: R, L, V y A.
+ */
+
+/** Lo que el formulario sabe de cada jugador. */
+export interface JugadorRonda {
+  rol: string | null | undefined;
+  vivo: boolean;
+}
+
+/** Los "datos adicionales" del formulario. */
+export interface DatosAdicionales {
+  loyalDeathOnLastRebelDeath: number;
+  spyRebelKilled: number;
+  spyFinalDuel: boolean;
+  spyFinalTrio: boolean;
+}
+
+/** Lo que se apunta de cada jugador al enviar la ronda. */
+export interface PuntuacionJugador {
+  /** R, L, V o A; "?" si el rol no se reconoce (la validación lo impide). */
+  rol: string;
+  puntos: number;
+  ganador: boolean;
+}
+
+const ABREVIATURA: Record<string, string> = {
+  King: "R",
+  Loyalist: "L",
+  Rebel: "V",
+  Spy: "A",
+};
+
+/** El rol del formulario a partir del que guarda la base de datos. */
+export const ROL_DE_ABREVIATURA: Record<string, string> = {
+  R: "King",
+  L: "Loyalist",
+  V: "Rebel",
+  A: "Spy",
+};
+
+/**
+ * Lo que cobra el espía que no gana en una victoria del espía.
+ *
+ * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
+ * siempre llevan dos (es el único reparto de `role_distributions`) y las de 8 y
+ * 9 pueden llevarlos. Cuando gana uno, el otro se lleva esta cantidad fija,
+ * sea cual sea el número de jugadores (decisión del cliente).
+ */
+export const PUNTOS_ESPIA_NO_GANADOR = 48;
+
+/**
+ * Las fórmulas del bando ganador. Sin ganador marcado se usa la del espía,
+ * como hacía el formulario. undefined fuera de 5 a 10 jugadores.
+ */
+export function configDeRonda(
+  numJugadores: number,
+  ganador: string | null | undefined
+): RoleConfig | undefined {
+  const tabla = pointByNumberPlayers[numJugadores];
+  if (!tabla) return undefined;
+  if (ganador === "King") return tabla.king;
+  if (ganador === "Rebel") return tabla.rebel;
+  return tabla.spy;
+}
+
+function contar(jugadores: readonly JugadorRonda[], roles: string[], vivo?: boolean): number {
+  return jugadores.filter(
+    (j) => j.rol != null && roles.includes(j.rol) && (vivo === undefined || j.vivo === vivo)
+  ).length;
+}
+
+/**
+ * Los recuentos de la mesa más los datos adicionales. Ojo: `loyalist`,
+ * `loyalistAlive` y `loyalistDeath` cuentan también al Rey (es como lo usan
+ * las fórmulas de ./config.ts).
+ */
+export function datosPuntos(
+  jugadores: readonly JugadorRonda[],
+  adicionales: DatosAdicionales
+): PointsData {
+  return {
+    king: contar(jugadores, ["King"]),
+    kingAlive: contar(jugadores, ["King"], true),
+    loyalist: contar(jugadores, ["King", "Loyalist"]),
+    loyalistAlive: contar(jugadores, ["King", "Loyalist"], true),
+    loyalistDeath: contar(jugadores, ["King", "Loyalist"], false),
+    rebel: contar(jugadores, ["Rebel"]),
+    rebelAlive: contar(jugadores, ["Rebel"], true),
+    rebelDeath: contar(jugadores, ["Rebel"], false),
+    spy: contar(jugadores, ["Spy"]),
+    spyAlive: contar(jugadores, ["Spy"], true),
+    spyDeath: contar(jugadores, ["Spy"], false),
+    ...adicionales,
+  };
+}
+
+/** Los errores que impiden enviar la ronda. Vacío: se puede enviar. */
+export function validarRonda(
+  jugadores: readonly JugadorRonda[],
+  ganador: string | null | undefined,
+  adicionales: DatosAdicionales
+): string[] {
+  const tabla = pointByNumberPlayers[jugadores.length];
+  if (!tabla) return [];
+  const d = datosPuntos(jugadores, adicionales);
+  const errors: string[] = [];
+  if (d.king === 0) errors.push("King must be selected");
+  if (d.spy === 0) errors.push("Spy must be selected");
+  if (d.rebel === 0) errors.push("Rebel must be selected");
+  if (d.loyalist === 0) errors.push("Loyalist must be selected");
+  if (d.king > 1) errors.push("Only one king allowed");
+
+  // Los datos adicionales sólo se comprueban si el bando ganador los pide: si
+  // no, ni se ven ni entran en los puntos, y un valor que quedó en el
+  // formulario de antes no debe impedir enviar.
+  const pide = configDeRonda(jugadores.length, ganador)?.required ?? [];
+  if (pide.includes("spyRebelKilled")) {
+    if (d.spyRebelKilled < 0) {
+      errors.push("Rebels killed by the spy can't be negative");
+    } else if (d.spyRebelKilled > d.rebelDeath) {
+      errors.push("Spy killed more rebels than rebels dead");
+    }
+  }
+  if (pide.includes("loyalDeathOnLastRebelDeath")) {
+    // Sin el Rey: cuando murió el último rebelde el Rey seguía vivo (si no,
+    // habrían ganado los rebeldes). Contarlo dejaría apuntar un leal de más,
+    // y cada uno vale entre 5 y 9 puntos para cada rebelde.
+    const lealesMuertos = contar(jugadores, ["Loyalist"], false);
+    if (d.loyalDeathOnLastRebelDeath < 0) {
+      errors.push("Loyalists dead when the last rebel died can't be negative");
+    } else if (d.loyalDeathOnLastRebelDeath > lealesMuertos) {
+      errors.push(
+        `Loyalists dead when the last rebel died can't be more than the dead loyalists (${lealesMuertos}, the King doesn't count)`
+      );
+    }
+  }
+  if (d.rebel < tabla.minRebel || d.rebel > tabla.maxRebel) {
+    errors.push(`Rebel must be between ${tabla.minRebel} and ${tabla.maxRebel}`);
+  }
+  // `loyalist` incluye al Rey.
+  if (d.loyalist < tabla.minLoyal + 1 || d.loyalist > tabla.maxLoyal + 1) {
+    errors.push(`Loyalist must be between ${tabla.minLoyal} and ${tabla.maxLoyal}`);
+  }
+  if (d.spy < tabla.minSpy || d.spy > tabla.maxSpy) {
+    errors.push(`Spy must be between ${tabla.minSpy} and ${tabla.maxSpy}`);
+  }
+  if (d.loyalistAlive === 0 && d.rebelAlive === 0 && d.spyAlive === 0) {
+    errors.push("Atleast one player must be alive");
+  }
+  if (ganador === "King") {
+    if (d.kingAlive === 0) errors.push("If King is the winner, he must be alive");
+    if (d.rebelAlive > 0 || d.spyAlive > 0) {
+      errors.push("If King is the winner, no rebel or spy must be alive");
+    }
+  }
+  if (ganador === "Rebel" && d.kingAlive > 0) {
+    errors.push("If Rebel is the winner, no king must be alive");
+  }
+  if (ganador === "Spy") {
+    // Con dos espías gana sólo el que queda vivo (ver puntuarRonda).
+    if (d.spyAlive !== 1) {
+      errors.push("If Spy is the winner, exactly one spy must be alive");
+    }
+    if (d.kingAlive > 0 || d.rebelAlive > 0 || d.loyalistAlive > 0) {
+      errors.push("If Spy is the winner, no king, rebel or loyalist must be alive");
+    }
+  }
+  return errors;
+}
+
+/**
+ * Los puntos de cada jugador, en el mismo orden que `jugadores`. Se llama
+ * después de `validarRonda`: con una ronda inválida el resultado no significa
+ * nada. El Leal cobra lo mismo que el Rey (la tabla es "Rey/Leal").
+ *
+ * Victoria del espía con dos espías: gana el vivo (la validación exige que
+ * quede exactamente uno) y el muerto cobra PUNTOS_ESPIA_NO_GANADOR.
+ */
+export function puntuarRonda(
+  jugadores: readonly JugadorRonda[],
+  ganador: string | null | undefined,
+  adicionales: DatosAdicionales
+): PuntuacionJugador[] {
+  const config = configDeRonda(jugadores.length, ganador);
+  const d = datosPuntos(jugadores, adicionales);
+  return jugadores.map(({ rol, vivo }) => {
+    const abreviatura = (rol && ABREVIATURA[rol]) ?? "?";
+    if (ganador === "Spy" && rol === "Spy" && !vivo) {
+      return { rol: abreviatura, puntos: PUNTOS_ESPIA_NO_GANADOR, ganador: false };
+    }
+    let puntos = 0;
+    if (config) {
+      if (rol === "King" || rol === "Loyalist") puntos = config.king.points(d);
+      else if (rol === "Rebel") puntos = config.rebel.points(d);
+      else if (rol === "Spy") puntos = config.spy.points(d);
+    }
+    return {
+      rol: abreviatura,
+      puntos,
+      ganador: ganador === rol || (ganador === "King" && rol === "Loyalist"),
+    };
+  });
+}

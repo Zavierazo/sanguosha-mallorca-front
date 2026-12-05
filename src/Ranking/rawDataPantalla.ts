@@ -28,6 +28,43 @@ export const gameScoreVacio = (): GameScore => ({
   isRanked: null,
 });
 
+/** Una celda sin rellenar. */
+export const playerScoreVacio = (): PlayerScore => ({
+  role: null,
+  score: 0,
+  alive: true,
+  winner: false,
+  imported: false,
+});
+
+/**
+ * Vacía las rondas que vinieron de un torneo ya guardado (Continue Tournament).
+ *
+ * Lo usan Randomize y Restore: al cambiar el orden de asiento la partida deja
+ * de ser la continuación de ese torneo y pasa a ser un torneo nuevo. Por eso la
+ * ronda se vacía entera (también su nivel y su ranked, en `gameScores`), y
+ * quien llama, si `habiaImportadas`, tiene que vaciar también "Continuación de
+ * torneo". Si sólo se quitaran las celdas, el asistente volvería a la ronda 1
+ * con el torneo viejo apuntado y la base de datos la rechazaría ("ya tiene
+ * registrada la partida 1").
+ *
+ * Una ronda importada es la que tiene alguna celda `imported`: las celdas de
+ * jugadores que no estaban en el torneo vienen vacías y sin la marca.
+ */
+export function limpiarImportadas(
+  playerScores: PlayerScore[][],
+  gameScores: GameScore[]
+): { playerScores: PlayerScore[][]; gameScores: GameScore[]; habiaImportadas: boolean } {
+  const importada = playerScores.map((ronda) => (ronda ?? []).some((p) => p?.imported));
+  return {
+    playerScores: playerScores.map((ronda, i) =>
+      importada[i] ? ronda.map(playerScoreVacio) : ronda
+    ),
+    gameScores: gameScores.map((g, i) => (importada[i] ? gameScoreVacio() : g)),
+    habiaImportadas: importada.some(Boolean),
+  };
+}
+
 /**
  * Qué bando ganó una ronda, deducido de los roles marcados como ganadores.
  *
@@ -84,13 +121,7 @@ export function puntuacionesDesdeRawData(
   catalogo: readonly Personaje[] | null
 ): { playerScores: PlayerScore[][]; gameScores: GameScore[] } {
   const jugadores = partida.jugadores;
-  const vacia = (): PlayerScore => ({
-    role: null,
-    score: 0,
-    alive: true,
-    winner: false,
-    imported: false,
-  });
+  const vacia = playerScoreVacio;
 
   const nombres = new Map<number, string>();
   for (const p of catalogo ?? []) {

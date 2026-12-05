@@ -25,11 +25,17 @@ import {
 } from "@jsonforms/material-renderers";
 import { JsonForms } from "@jsonforms/react";
 import { JsonSchema } from "@jsonforms/core";
-import { pointByNumberPlayers, PointsData, RoleConfig } from "./config";
-import { ErrorObject } from "ajv";
-import { GameScore, PlayerScore } from "../Ranking//Ranking";
 import {
-  excelIdPersonajePorNivel,
+  configDeRonda,
+  puntuarRonda,
+  ROL_DE_ABREVIATURA,
+  validarRonda,
+  type JugadorRonda,
+} from "./puntos";
+import type { ErrorObject } from "ajv";
+import type { GameScore, PlayerScore } from "../Ranking/Ranking";
+import {
+  excelIdInicialPersonaje,
   reconciliarExcelIdPersonaje,
   type PersonajeCatalogo,
 } from "../Ranking/personajes";
@@ -104,18 +110,9 @@ const RankingModal = ({
       (acc, player) => {
         const playerIndex = players.indexOf(player);
         const playerScoreRole = previousPoints?.[playerIndex]?.role;
-        let playerRole;
-        if (playerScoreRole === "R") {
-          playerRole = "King";
-        } else if (playerScoreRole === "L") {
-          playerRole = "Loyalist";
-        } else if (playerScoreRole === "V") {
-          playerRole = "Rebel";
-        } else if (playerScoreRole === "A") {
-          playerRole = "Spy";
-        } else {
-          playerRole = playerIndex + 1 === currentRound ? "King" : "Rebel";
-        }
+        const playerRole =
+          (playerScoreRole && ROL_DE_ABREVIATURA[playerScoreRole]) ||
+          (playerIndex + 1 === currentRound ? "King" : "Rebel");
         const playerAlive = previousPoints?.[playerIndex]?.alive;
         const playerPersonaje = previousPoints?.[playerIndex]?.personaje;
         return {
@@ -191,20 +188,12 @@ const RankingModal = ({
           borrador?.excelIdsPersonaje?.[player] ??
           previousPoints?.[indice]?.excelIdPersonaje ??
           undefined;
-        const excelIdGuardadoValido =
-          typeof nombre === "string" &&
-          personajes?.some(
-            (personaje) =>
-              personaje.excelId === excelIdGuardado &&
-              personaje.nombre.toLowerCase() === nombre.trim().toLowerCase()
-          );
-        filas[player] = excelIdGuardadoValido
-          ? excelIdGuardado ?? null
-          : excelIdPersonajePorNivel(
-              personajes ?? [],
-              typeof nombre === "string" ? nombre : null,
-              nivel
-            );
+        filas[player] = excelIdInicialPersonaje(
+          personajes,
+          typeof nombre === "string" ? nombre : null,
+          excelIdGuardado,
+          nivel
+        );
       }
       return filas;
     }
@@ -524,15 +513,15 @@ const RankingModal = ({
     ],
   }), [players]);
 
-  let roleConfig: RoleConfig;
-  const roleTable = pointByNumberPlayers[players.length];
-  if (playersData.winner === "King") {
-    roleConfig = roleTable.king;
-  } else if (playersData.winner === "Rebel") {
-    roleConfig = roleTable.rebel;
-  } else {
-    roleConfig = roleTable.spy;
-  }
+  // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
+  const requeridos = configDeRonda(players.length, playersData.winner)?.required ?? [];
+
+  /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
+  const jugadoresRonda = (): JugadorRonda[] =>
+    players.map((player) => ({
+      rol: playersData[`${player}_role` as keyof typeof playersData] as string | undefined,
+      vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
+    }));
 
   const dynamicDataSchema = {
     type: "object",
@@ -554,7 +543,7 @@ const RankingModal = ({
         title: "Spy reached the final trio (king + spy + rebel)?",
       },
     },
-    required: roleConfig.required,
+    required: requeridos,
   };
 
   const dynamicDataUISchema = {
@@ -564,7 +553,7 @@ const RankingModal = ({
         type: "Label",
         text: "Additional data",
       },
-      ...roleConfig.required.map((requiredField) => ({
+      ...requeridos.map((requiredField) => ({
         type: "Control",
         scope: `#/properties/${requiredField}`,
       })),
@@ -577,13 +566,13 @@ const RankingModal = ({
       return;
     }
 
-    const pointsData: PointsData = getPointsData();
-
-    const errors = validate(pointsData);
+    const jugadores = jugadoresRonda();
+    const errors = validarRonda(jugadores, playersData.winner, dynamicData);
     if (errors.length > 0) {
       fillAdditionalError(errors);
       return;
     }
+    const puntuaciones = puntuarRonda(jugadores, playersData.winner, dynamicData);
 
     // La ronda pasa a playerScores: su borrador sobra. Sólo tras validar, para
     // que un Submit rechazado no pierda lo escrito.
@@ -591,50 +580,20 @@ const RankingModal = ({
     escribirBorradores(sinBorrador(leerBorradores(), currentRound));
 
     submitRoundData(
-      players.map((player) => {
-        const role = playersData[`${player}_role` as keyof typeof playersData];
-        const alive = Boolean(
-          playersData[`${player}_alive` as keyof typeof playersData]
-        );
-        let score = 0;
-        if (role === "King") {
-          score = roleConfig.king.points(pointsData);
-        } else if (role === "Loyalist") {
-          score = roleConfig.king.points(pointsData);
-        } else if (role === "Rebel") {
-          score = roleConfig.rebel.points(pointsData);
-        } else if (role === "Spy") {
-          score = roleConfig.spy.points(pointsData);
-        } else {
-          console.log(`Unknown role for player ${player}:${role}`);
-        }
-        let roleAbbr;
-        if (role === "King") {
-          roleAbbr = "R";
-        } else if (role === "Loyalist") {
-          roleAbbr = "L";
-        } else if (role === "Rebel") {
-          roleAbbr = "V";
-        } else if (role === "Spy") {
-          roleAbbr = "A";
-        } else {
-          roleAbbr = "?";
-        }
+      players.map((player, indice) => {
         const personaje = (playersData as Record<string, unknown>)[
           `${player}_personaje`
         ];
         const conPersonaje = typeof personaje === "string" && personaje.trim() !== "";
         return {
-          role: roleAbbr,
-          score,
-          alive,
+          role: puntuaciones[indice].rol,
+          score: puntuaciones[indice].puntos,
+          alive: jugadores[indice].vivo,
           personaje: conPersonaje ? personaje.trim() : null,
           // El excelID es lo que identifica la carta al guardar
           // (buildFilas la traduce a la carta: la clave y su excel_id).
           excelIdPersonaje: conPersonaje ? excelIdsPersonaje[player] ?? null : null,
-          winner:
-            playersData.winner === role ||
-            (playersData.winner === "King" && role === "Loyalist"),
+          winner: puntuaciones[indice].ganador,
           imported: false,
         };
       }),
@@ -645,131 +604,6 @@ const RankingModal = ({
         isRanked: datosRonda.isRanked,
       }
     );
-  }
-
-  function getPointsData(): PointsData {
-    return {
-      king: countByRole(["King"]),
-      kingAlive: countByRoleAlive(["King"], true),
-      loyalist: countByRole(["King", "Loyalist"]),
-      loyalistAlive: countByRoleAlive(["King", "Loyalist"], true),
-      loyalistDeath: countByRoleAlive(["King", "Loyalist"], false),
-      rebel: countByRole(["Rebel"]),
-      rebelAlive: countByRoleAlive(["Rebel"], true),
-      rebelDeath: countByRoleAlive(["Rebel"], false),
-      spy: countByRole(["Spy"]),
-      spyAlive: countByRoleAlive(["Spy"], true),
-      spyDeath: countByRoleAlive(["Spy"], false),
-      ...dynamicData,
-    };
-  }
-
-  function countByRole(roles: string[]) {
-    return players.filter((player) => {
-      const role = playersData[`${player}_role` as keyof typeof playersData];
-      return role && roles.includes(role);
-    }).length;
-  }
-
-  function countByRoleAlive(roles: string[], alive: boolean) {
-    return players
-      .filter((player) => {
-        const role = playersData[`${player}_role` as keyof typeof playersData];
-        return role && roles.includes(role);
-      })
-      .filter(
-        (player) =>
-          Boolean(
-            playersData[`${player}_alive` as keyof typeof playersData]
-          ) === alive
-      ).length;
-  }
-
-  function validate(pointsData: PointsData): string[] {
-    if (!roleTable) {
-      return [];
-    }
-    const errors: string[] = [];
-    if (pointsData.king === 0) {
-      errors.push("King must be selected");
-    }
-    if (pointsData.spy === 0) {
-      errors.push("Spy must be selected");
-    }
-    if (pointsData.rebel === 0) {
-      errors.push("Rebel must be selected");
-    }
-    if (pointsData.loyalist === 0) {
-      errors.push("Loyalist must be selected");
-    }
-    if (pointsData.king > 1) {
-      errors.push("Only one king allowed");
-    }
-    if (pointsData.spyRebelKilled > pointsData.rebelDeath) {
-      errors.push("Spy killed more rebel than rebel alive");
-    }
-    if (pointsData.loyalDeathOnLastRebelDeath > pointsData.loyalistDeath) {
-      errors.push("Loyal dead more than loyalist alive");
-    }
-    if (
-      pointsData.rebel < roleTable.minRebel ||
-      pointsData.rebel > roleTable.maxRebel
-    ) {
-      errors.push(
-        `Rebel must be between ${roleTable.minRebel} and ${roleTable.maxRebel}`
-      );
-    }
-    if (
-      pointsData.loyalist < roleTable.minLoyal + 1 ||
-      pointsData.loyalist > roleTable.maxLoyal + 1
-    ) {
-      errors.push(
-        `Loyalist must be between ${roleTable.minLoyal} and ${roleTable.maxLoyal}`
-      );
-    }
-    if (
-      pointsData.spy < roleTable.minSpy ||
-      pointsData.spy > roleTable.maxSpy
-    ) {
-      errors.push(
-        `Spy must be between ${roleTable.minSpy} and ${roleTable.maxSpy}`
-      );
-    }
-    if (
-      pointsData.loyalistAlive === 0 &&
-      pointsData.rebelAlive === 0 &&
-      pointsData.spyAlive === 0
-    ) {
-      errors.push("Atleast one player must be alive");
-    }
-    if (playersData.winner === "King") {
-      if (pointsData.kingAlive === 0) {
-        errors.push("If King is the winner, he must be alive");
-      }
-      if (pointsData.rebelAlive > 0 || pointsData.spyAlive > 0) {
-        errors.push("If King is the winner, no rebel or spy must be alive");
-      }
-    }
-    if (playersData.winner === "Rebel") {
-      if (pointsData.kingAlive > 0) {
-        errors.push("If Rebel is the winner, no king must be alive");
-      }
-    }
-    if (playersData.winner === "Spy") {
-      if (pointsData.spyAlive === 0) {
-        errors.push("If Spy is the winner, at least one spy must be alive");
-      }
-      if (
-        pointsData.kingAlive > 0 ||
-        pointsData.rebelAlive > 0 ||
-        pointsData.loyalistAlive > 0
-      ) {
-        errors.push(
-          "If Spy is the winner, no king, rebel or loyalist must be alive"
-        );
-      }
-    }
-    return errors;
   }
 
   const fillAdditionalError = (message: string[]) => {

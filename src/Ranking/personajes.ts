@@ -154,6 +154,31 @@ export function excelIdPersonajePorNivel(
 }
 
 /**
+ * La carta con la que nace el campo Personaje del modal de ronda.
+ *
+ * `guardado` es la del borrador o la de la ronda ya enviada. Se respeta si
+ * casa con el nombre; si no, se resuelve por nivel. **Sin catálogo se conserva
+ * tal cual**: al recargar con el modal abierto, el modal se monta antes de que
+ * llegue el catálogo, y descartarla haría que luego se eligiera otra versión
+ * del mismo nombre. Cuando llega el catálogo, `reconciliarExcelIdPersonaje` la
+ * comprueba.
+ */
+export function excelIdInicialPersonaje(
+  personajes: readonly PersonajeCatalogo[] | null,
+  nombre: string | null | undefined,
+  guardado: number | null | undefined,
+  nivel: number
+): number | null {
+  if (typeof nombre !== "string" || !nombre.trim()) return null;
+  if (personajes === null) return guardado ?? null;
+  const k = clave(nombre);
+  const casa = personajes.some(
+    (personaje) => personaje.excelId === guardado && clave(personaje.nombre) === k
+  );
+  return casa ? guardado ?? null : excelIdPersonajePorNivel(personajes, nombre, nivel);
+}
+
+/**
  * Mantiene una selección reciente mientras JsonForms actualiza el nombre
  * asociado en su propio ciclo de estado; en el resto de casos reconcilia con
  * el catálogo y aplica el fallback heredado.

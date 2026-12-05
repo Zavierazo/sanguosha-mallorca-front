@@ -834,3 +834,41 @@ describe("formatRawData: la salida", () => {
     expect(cuerpo.indexOf("Miquel")).toBeLessThan(cuerpo.indexOf("Arcan"));
   });
 });
+
+/**
+ * Lo que se protege: el número de partida se usa como índice de la tabla
+ * (`playerScores[numPartida - 1]`). Una "Partida 0" pasaba el parseo y rompía
+ * la importación con un TypeError que sólo se veía en la consola.
+ */
+describe("parseRawData: número de partida", () => {
+  const filasDe = (n: number) => [
+    `Partida ${n} · Nivel 5`,
+    "Arcan | R | 5 | gana",
+    "Miquel | L | 3 | gana",
+    "AliG | V | 0 | muere",
+    "Zatara | V | 0 | muere",
+    "Han Jin | A | 1",
+  ];
+
+  it("una partida 0 es un error", () => {
+    const r = parseRawData(conCuerpo(filasDe(0)), OPCIONES);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.join(" ")).toContain("partida 0");
+  });
+
+  it("una partida mayor que el número de jugadores es un error", () => {
+    const r = parseRawData(conCuerpo(filasDe(6)), OPCIONES);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errores.join(" ")).toContain("partida 6");
+  });
+
+  it("la última partida posible se acepta", () => {
+    expect(parseRawData(conCuerpo(filasDe(5)), OPCIONES).ok).toBe(true);
+  });
+
+  it("un torneo nuevo que empieza por la partida 2 avisa de que la base de datos lo rechazará", () => {
+    const r = parseRawData(conCuerpo(filasDe(2)), OPCIONES);
+    expect(r.ok).toBe(true);
+    expect(r.avisos.join(" ")).toContain("no lo aceptará");
+  });
+});

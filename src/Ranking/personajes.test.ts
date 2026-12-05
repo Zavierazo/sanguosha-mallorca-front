@@ -3,6 +3,7 @@ import {
   buscarPersonaje,
   claveOpcionPersonaje,
   etiquetaOpcionPersonaje,
+  excelIdInicialPersonaje,
   excelIdPersonajePorNivel,
   grupoDelNivel,
   reconciliarExcelIdPersonaje,
@@ -206,5 +207,41 @@ describe("reconciliarExcelIdPersonaje", () => {
 
   it("aplica el fallback cuando la fila actual no concuerda con el nombre", () => {
     expect(reconciliarExcelIdPersonaje(personajes, "Páng Tǒng", 999, null, 8)).toBe(801);
+  });
+});
+
+/**
+ * Lo que se protege: al recargar con el modal abierto, el modal se monta antes
+ * de que llegue el catálogo. Si en ese momento se descarta el excelId guardado,
+ * cuando llega el catálogo se elige la carta "por nivel" y se guarda otra
+ * versión del mismo nombre sin que se note.
+ */
+describe("excelIdInicialPersonaje", () => {
+  const personajes = [
+    { nombre: "Páng Tǒng", nivel: 7, excelId: 701 },
+    { nombre: "Páng Tǒng", nivel: 8, excelId: 801 },
+  ];
+
+  it("sin catálogo conserva el excelId guardado", () => {
+    expect(excelIdInicialPersonaje(null, "Páng Tǒng", 701, 8)).toBe(701);
+  });
+
+  it("y la reconciliación, cuando llega el catálogo, lo mantiene", () => {
+    const inicial = excelIdInicialPersonaje(null, "Páng Tǒng", 701, 8);
+    expect(reconciliarExcelIdPersonaje(personajes, "Páng Tǒng", inicial, undefined, 8)).toBe(701);
+  });
+
+  it("sin personaje apuntado no hay carta", () => {
+    expect(excelIdInicialPersonaje(null, undefined, 701, 8)).toBeNull();
+    expect(excelIdInicialPersonaje(personajes, "  ", 701, 8)).toBeNull();
+  });
+
+  it("con catálogo, una carta guardada que casa con el nombre se respeta", () => {
+    expect(excelIdInicialPersonaje(personajes, "páng tǒng", 701, 8)).toBe(701);
+  });
+
+  it("con catálogo, una carta que no casa se resuelve por nivel", () => {
+    expect(excelIdInicialPersonaje(personajes, "Páng Tǒng", 999, 8)).toBe(801);
+    expect(excelIdInicialPersonaje(personajes, "Páng Tǒng", undefined, 7)).toBe(701);
   });
 });

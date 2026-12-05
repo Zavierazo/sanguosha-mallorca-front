@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AuthState } from "../supabase/useAuth";
 import {
   avisarPartida,
   crearTorneo,
+  CrearTorneoSinRespuestaError,
   jugadoresDesconocidos,
   type CrearTorneoResultado,
   type FilaPuntuacion,
@@ -59,7 +60,12 @@ interface GuardarPartidaProps {
   onGuardado: (resultado: CrearTorneoResultado) => void;
 }
 
-type Estado = "idle" | "enviando" | "ok" | "error";
+/**
+ * "okConCambios": se guardó, pero mientras se enviaba alguien cambió los datos
+ * de la pantalla. Lo guardado es lo que había al pulsar, no lo que se ve, así
+ * que no se dice "Guardado" y el botón no se queda deshabilitado.
+ */
+type Estado = "idle" | "enviando" | "ok" | "okConCambios" | "error";
 
 /**
  * El aviso al grupo de Telegram, aparte del estado de guardado.
@@ -94,6 +100,8 @@ const GuardarPartida = ({
   const [confirmarNuevos, setConfirmarNuevos] = useState<boolean>(false);
   const [aviso, setAviso] = useState<EstadoAviso>("idle");
   const [avisoMensaje, setAvisoMensaje] = useState<string | null>(null);
+  /** El error fue el tope de tiempo: no se sabe si se guardó. */
+  const [sinRespuesta, setSinRespuesta] = useState<boolean>(false);
 
   const rondas = Array.from(new Set(filas.map((f) => f.num_partida))).sort(
     (a, b) => a - b
@@ -126,6 +134,14 @@ const GuardarPartida = ({
     [filas, muertos, partidas, descripcion, fecha]
   );
 
+  /*
+   * La firma de ahora, para que el envío en vuelo la compare al terminar, y si
+   * hay un envío en vuelo. Refs y no estado: los lee una promesa que se creó
+   * en un render anterior.
+   */
+  const firmaActual = useRef(firma);
+  const enviando = useRef(false);
+
   const clavejugadores = useMemo(() => jugadores.join("\u0000"), [jugadores]);
 
   // Aviso de nombres no registrados. La lectura es pública, así que se puede
@@ -155,36 +171,63 @@ const GuardarPartida = ({
     };
   }, [auth.configured, clavejugadores]);
 
+  // Confirmar la creación de jugadores vale para los nombres que se veían al
+  // marcar la casilla: si la lista cambia (otra errata), hay que volver a
+  // confirmarla.
+  const claveNuevos = nuevos.join("\u0000");
+  useEffect(() => {
+    setConfirmarNuevos(false);
+  }, [claveNuevos]);
+
   // Un cambio en los datos invalida el resultado anterior: lo que hay en
   // pantalla ya no es lo que se guardó. Y vuelve a habilitar el botón, que es
   // lo que impide insertar dos veces el mismo lote de un doble clic.
+  //
+  // Con un envío en vuelo no se toca nada: si se reiniciara, el botón volvería
+  // a habilitarse a mitad del envío, y al terminar saldría "Guardado" para algo
+  // que no es lo que se ve. Es el propio envío el que, al terminar, compara la
+  // firma.
   useEffect(() => {
+    firmaActual.current = firma;
+    if (enviando.current) return;
     setEstado("idle");
     setMensaje(null);
     setResultado(null);
     setAviso("idle");
     setAvisoMensaje(null);
+    setSinRespuesta(false);
   }, [firma]);
 
   const handleGuardar = useCallback(async () => {
+    if (enviando.current) return;
+    enviando.current = true;
+    const firmaEnviada = firma;
     setEstado("enviando");
     setMensaje(null);
+    setSinRespuesta(false);
+    setAviso("idle");
+    setAvisoMensaje(null);
 
     try {
-      const r = await crearTorneo(
-        {
-          torneo_id: torneoId,
-          descripcion,
-          fecha,
-          scoring_system: scoringSystem,
-          partidas,
-          filas,
-        },
-        confirmarNuevos && nuevos.length > 0
-      );
+      let r: CrearTorneoResultado;
+      try {
+        r = await crearTorneo(
+          {
+            torneo_id: torneoId,
+            descripcion,
+            fecha,
+            scoring_system: scoringSystem,
+            partidas,
+            filas,
+          },
+          confirmarNuevos && nuevos.length > 0
+        );
+      } finally {
+        enviando.current = false;
+      }
 
       setResultado(r);
-      setEstado("ok");
+      setEstado(firmaActual.current === firmaEnviada ? "ok" : "okConCambios");
       setConfirmarNuevos(false);
       onGuardado(r);
 
@@ -201,6 +244,7 @@ const GuardarPartida = ({
       }
     } catch (e: unknown) {
       setMensaje(e instanceof Error ? e.message : String(e));
+      setSinRespuesta(e instanceof CrearTorneoSinRespuestaError);
       setEstado("error");
     }
   }, [
@@ -208,6 +252,7 @@ const GuardarPartida = ({
     descripcion,
     fecha,
     filas,
+    firma,
     muertos,
     partidas,
     nuevos.length,
@@ -221,8 +266,8 @@ const GuardarPartida = ({
       <div className="mt-5 p-3 border border-gray-300 rounded text-sm text-gray-600 text-start">
         Guardar en la base de datos está desactivado: faltan las variables
         <code className="mx-1">VITE_SUPABASE_URL</code>y
-        <code className="mx-1">VITE_SUPABASE_PUBLISHABLE_KEY</code>. Usa el
-        bloque de SQL de arriba.
+        <code className="mx-1">VITE_SUPABASE_PUBLISHABLE_KEY</code>. Copia el
+        Raw Data de abajo y pásaselo a un organizador.
       </div>
     );
   }
@@ -266,7 +311,8 @@ const GuardarPartida = ({
         <p role="alert" className="mt-2 text-sm text-yellow-800">
           La cuenta <strong>{auth.email}</strong> no está en la lista de
           organizadores, así que no puede insertar. Pide que añadan ese correo a{" "}
-          <code>jugadores.email</code>, o usa el bloque de SQL de arriba.
+          <code>jugadores.email</code>, o copia el Raw Data de abajo y pásaselo a
+          un organizador.
         </p>
       )}
 
@@ -422,15 +468,30 @@ const GuardarPartida = ({
       {/* Resultado                                                         */}
       {/* ---------------------------------------------------------------- */}
       <div aria-live="polite">
-        {estado === "ok" && resultado && (
+        {(estado === "ok" || estado === "okConCambios") && resultado && (
           <div className="mt-3 p-2 rounded bg-green-100 text-green-900 border border-green-300 text-sm">
-            <p>
-              Guardado en el torneo <strong>{resultado.torneo_id}</strong>
-              {resultado.torneo_creado ? " (creado ahora)" : ""}:{" "}
-              {resultado.puntuaciones_insertadas} puntuaciones en la
-              {resultado.partidas.length === 1 ? " partida " : "s partidas "}
-              {resultado.partidas.join(", ")}.
-            </p>
+            {resultado.repetido ? (
+              <p>
+                Ya estaba guardado como torneo <strong>{resultado.torneo_id}</strong>
+                {" "}(la respuesta del intento anterior no llegó): no se ha insertado
+                nada nuevo. Partidas {resultado.partidas.join(", ")}.
+              </p>
+            ) : (
+              <p>
+                Guardado en el torneo <strong>{resultado.torneo_id}</strong>
+                {resultado.torneo_creado ? " (creado ahora)" : ""}:{" "}
+                {resultado.puntuaciones_insertadas} puntuaciones en la
+                {resultado.partidas.length === 1 ? " partida " : "s partidas "}
+                {resultado.partidas.join(", ")}.
+              </p>
+            )}
+            {estado === "okConCambios" && (
+              <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
+                ⚠️ Se ha guardado lo que había al pulsar el botón, pero has cambiado
+                algo mientras se guardaba: lo que ves ahora <strong>no</strong> es
+                exactamente lo guardado. Revísalo antes de volver a guardar.
+              </p>
+            )}
             {resultado.jugadores_creados.length > 0 && (
               <p className="mt-1">
                 Jugadores creados: {resultado.jugadores_creados.join(", ")}.
@@ -468,7 +529,9 @@ const GuardarPartida = ({
             role="alert"
             className="mt-3 p-2 rounded bg-red-100 text-red-900 border border-red-300 text-sm"
           >
-            <p className="font-medium">No se ha guardado nada.</p>
+            <p className="font-medium">
+              {sinRespuesta ? "No se sabe si se ha guardado." : "No se ha guardado nada."}
+            </p>
             <p className="mt-1">{mensaje}</p>
           </div>
         )}

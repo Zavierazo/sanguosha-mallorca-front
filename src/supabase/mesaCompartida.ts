@@ -11,6 +11,7 @@
  * versión nueva en el canal `mesa:<canal>`. El mensaje no lleva datos; quien lo
  * recibe vuelve a leer la mesa (ver ../Mesa/useMesaCompartida.ts).
  */
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import { getSupabase } from "./client";
 import {
   parsearMesa,
@@ -241,14 +242,46 @@ export function suscribirMesa(
   onEstado: (conectado: boolean) => void
 ): () => void {
   const supabase = getSupabase();
-  // Canal público (sin `private: true`): la BD emite con private => false y
-  // anon tiene que poder escuchar sin sesión.
-  const ch = supabase
-    .channel(`mesa:${canal}`)
-    .on("broadcast", { event: "cambio" }, (mensaje) => onCambio(mensaje.payload))
-    .subscribe((estado) => onEstado(estado === "SUBSCRIBED"));
+  const nombre = `mesa:${canal}`;
+  let cancelado = false;
+  let ch: RealtimeChannel | null = null;
+
+  const abrir = () => {
+    if (cancelado) return;
+    // Canal público (sin `private: true`): la BD emite con private => false y
+    // anon tiene que poder escuchar sin sesión.
+    ch = supabase
+      .channel(nombre)
+      .on("broadcast", { event: "cambio" }, (mensaje) => onCambio(mensaje.payload))
+      .subscribe((estado) => {
+        if (!cancelado) onEstado(estado === "SUBSCRIBED");
+      });
+  };
+
+  /*
+   * `supabase.channel(nombre)` REUTILIZA el canal si ya hay uno con ese nombre,
+   * y `subscribe()` no hace nada si ese canal no está cerrado. Salir de un
+   * canal ya unido es asíncrono (phoenix espera la confirmación del servidor),
+   * así que justo después de darse de baja el canal sigue en la lista en
+   * estado "leaving". Si en ese hueco se vuelve a suscribir (Fast Refresh de
+   * Vite, o el efecto que se repite con el mismo canal), se obtenía ese canal
+   * moribundo, la suscripción no llegaba a hacerse y la mesa se quedaba sin
+   * tiempo real hasta recargar.
+   *
+   * Por eso: si queda uno viejo, se quita primero (en estado "leaving" se
+   * resuelve en el acto) y se abre el nuevo después. Supone un único
+   * consumidor por canal en la página, que es lo que hay (useMesaCompartida).
+   */
+  const previo = supabase.getChannels().find((c) => c.topic === `realtime:${nombre}`);
+  if (previo) {
+    void supabase.removeChannel(previo).finally(abrir);
+  } else {
+    abrir();
+  }
+
   return () => {
+    cancelado = true;
     onEstado(false);
-    void supabase.removeChannel(ch);
+    if (ch) void supabase.removeChannel(ch);
   };
 }

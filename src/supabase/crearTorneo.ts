@@ -77,6 +77,35 @@ export interface CrearTorneoResultado {
   /** Cartas que no estaban en `personajes` y se han insertado. */
   personajes_creados: number;
   jugadores_creados: string[];
+  /**
+   * true si este mismo envío ya se había guardado antes (la respuesta de aquel
+   * intento no llegó): no se ha insertado nada y `torneo_id` es el de
+   * entonces. Sólo para torneos nuevos (huella del envío, BD/migration/pg/31).
+   * Ausente con una base de datos anterior al 31.
+   */
+  repetido?: boolean;
+}
+
+/** Lo que se espera a crear_torneo antes de dar el envío por perdido. */
+export const TIEMPO_CREAR_TORNEO_MS = 20_000;
+/** Lo que se espera a las Edge Functions de aviso. */
+const TIEMPO_AVISO_MS = 15_000;
+
+/**
+ * crear_torneo no ha contestado a tiempo. No se sabe si se guardó: la
+ * petición pudo llegar y confirmarse con la respuesta perdida por el camino.
+ * Reintentar es seguro (la base de datos reconoce el mismo envío y devuelve el
+ * torneo ya guardado), así que el mensaje lo dice.
+ */
+export class CrearTorneoSinRespuestaError extends Error {
+  constructor(segundos: number) {
+    super(
+      `La base de datos no ha contestado en ${segundos} s, así que no se sabe si se ha guardado. ` +
+        "Vuelve a pulsar el botón sin cambiar nada: si ya estaba guardado no se duplica, y te lo dirá. " +
+        'Si es la continuación de un torneo y responde "ya tiene registrada la partida", es que se guardó.'
+    );
+    this.name = "CrearTorneoSinRespuestaError";
+  }
 }
 
 /** El nivel y el ranked que la pantalla tiene apuntados para una ronda. */
@@ -348,6 +377,7 @@ export async function avisarPartida(
 ): Promise<void> {
   const { error } = await getSupabase().functions.invoke("avisar-partida", {
     body: { torneo_id: torneoId, partidas, muertos },
+    timeout: TIEMPO_AVISO_MS,
   });
 
   if (error) throw new Error(await detalleErrorFuncion(error));
@@ -384,6 +414,7 @@ export function muertosDeFilas(filas: FilaPuntuacionDetalle[]): MuertoAviso[] {
 export async function avisarMesa(texto: string): Promise<void> {
   const { error } = await getSupabase().functions.invoke("avisar-mesa", {
     body: { texto },
+    timeout: TIEMPO_AVISO_MS,
   });
 
   if (error) throw new Error(await detalleErrorFuncion(error));
@@ -420,15 +451,30 @@ async function detalleErrorFuncion(error: {
  *
  * Todo lo que el script de SSMS hacía entre BEGIN y COMMIT pasa dentro de la
  * función de PostgreSQL: si cualquier paso falla, no queda nada a medias.
+ *
+ * Con tope de tiempo: supabase-js no trae ninguno, y una petición colgada
+ * dejaba el botón en "Guardando..." para siempre, con la tentación de recargar
+ * y reintentar. postgrest-js no reintenta los POST por su cuenta (sólo GET y
+ * HEAD), así que el único reintento es el del usuario, y la huella del envío
+ * en la base de datos lo hace seguro.
  */
 export async function crearTorneo(
   payload: CrearTorneoPayload,
   crearJugadores = false
 ): Promise<CrearTorneoResultado> {
-  const { data, error } = await getSupabase().rpc("crear_torneo", {
-    p_payload: payload as unknown as never,
-    p_crear_jugadores: crearJugadores,
-  });
+  const signal = AbortSignal.timeout(TIEMPO_CREAR_TORNEO_MS);
+  const { data, error } = await getSupabase()
+    .rpc("crear_torneo", {
+      p_payload: payload as unknown as never,
+      p_crear_jugadores: crearJugadores,
+    })
+    .abortSignal(signal);
+
+  // El aborto no lanza: llega como error. Se reconoce por la señal, no por el
+  // nombre del error (ver la nota de fetchAllPages en ../data/supabaseSource.ts).
+  if (error && signal.aborted) {
+    throw new CrearTorneoSinRespuestaError(TIEMPO_CREAR_TORNEO_MS / 1000);
+  }
 
   if (error) {
     // Los mensajes de las excepciones de crear_torneo() ya están redactados

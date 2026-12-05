@@ -633,6 +633,16 @@ export function parseRawData(
     new Set(filas.map((fila) => fila.numPartida))
   ).sort((a, b) => a - b);
 
+  // El número de partida es el índice de la ronda en la tabla de la pantalla
+  // (rawDataPantalla.ts): tiene que estar entre 1 y el número de jugadores.
+  for (const ronda of rondas) {
+    if (ronda < 1 || (jugadores.length > 0 && ronda > jugadores.length)) {
+      errores.push(
+        `No existe la partida ${ronda}: con ${jugadores.length} jugadores van de la 1 a la ${jugadores.length}.`
+      );
+    }
+  }
+
   // Nivel y ranked salen de la línea de cada partida ("Partida N · Nivel X [·
   // no ranked]"). Un nivel que no está en el desplegable no se corrige en
   // silencio: multiplica la experiencia de toda la mesa. Sin marca "no ranked",
@@ -691,11 +701,12 @@ export function parseRawData(
     }
   }
 
+  // Aviso y no error: se puede cargar para corregirlo en la pantalla (poner el
+  // torneo de continuación, por ejemplo). crear_torneo rechaza una partida sin
+  // la anterior (BD/migration/pg/31).
   if (rondas.length > 0 && rondas[0] !== 1 && torneoId === null) {
     avisos.push(
-      `Las rondas empiezan en la ${rondas[0]} y el torneo es nuevo: se crearán como partidas ${rondas.join(
-        ", "
-      )} de un torneo sin las anteriores.`
+      `Las rondas empiezan en la ${rondas[0]} y el torneo es nuevo: la base de datos no lo aceptará al guardar, porque falta la partida 1. Si es la continuación de un torneo, pon su número en "Continuación de torneo".`
     );
   }
 

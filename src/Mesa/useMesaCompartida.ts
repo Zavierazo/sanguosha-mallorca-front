@@ -40,7 +40,16 @@ export function useMesaCompartida(
   const turno = useRef(0);
 
   const recargar = useCallback(async () => {
-    if (!id || !isSupabaseConfigured) return;
+    if (!id) {
+      setCargando(false);
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      // Reintentar no lo arregla, pero al menos no se queda "Cargando…".
+      setCargando(false);
+      setError("Faltan VITE_SUPABASE_URL o VITE_SUPABASE_PUBLISHABLE_KEY en este despliegue.");
+      return;
+    }
     const mio = ++turno.current;
     try {
       const leida = claveHost ? await leerMesaHost(id, claveHost) : await leerMesa(id);
@@ -58,9 +67,13 @@ export function useMesaCompartida(
   }, [id, claveHost]);
 
   useEffect(() => {
+    // Una lectura de la mesa anterior que siga en vuelo deja de ser "la
+    // última": sin esto, al pasar a una URL sin mesa volvería a pintarla.
+    turno.current += 1;
     setMesa(null);
     setCargando(true);
     setNoExiste(false);
+    setError(null);
     version.current = null;
     void recargar();
   }, [recargar]);
@@ -76,6 +89,12 @@ export function useMesaCompartida(
       setEnVivo
     );
   }, [canal, recargar]);
+
+  // Cada vez que la suscripción (re)queda viva se relee: los avisos que se
+  // emitieron mientras estaba caída (o antes de unirse) no se reciben nunca.
+  useEffect(() => {
+    if (enVivo) void recargar();
+  }, [enVivo, recargar]);
 
   useEffect(() => {
     const alVolver = () => {

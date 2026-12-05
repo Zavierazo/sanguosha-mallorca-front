@@ -271,6 +271,7 @@ export type Database = {
         Row: {
           descripcion: string | null
           fecha: string | null
+          huella_envio: string | null
           id: number
           num_jugadores: number | null
           scoring_system: string | null
@@ -278,6 +279,7 @@ export type Database = {
         Insert: {
           descripcion?: string | null
           fecha?: string | null
+          huella_envio?: string | null
           id?: number
           num_jugadores?: number | null
           scoring_system?: string | null
@@ -285,6 +287,7 @@ export type Database = {
         Update: {
           descripcion?: string | null
           fecha?: string | null
+          huella_envio?: string | null
           id?: number
           num_jugadores?: number | null
           scoring_system?: string | null
