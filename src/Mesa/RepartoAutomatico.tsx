@@ -7,7 +7,7 @@ import { nombreEnMesa } from "./ilustraciones";
 /** Cuánto se ve el rol al tocar el dorso, ya revelada la mesa. */
 const MIRAR_ROL_MS = 5000;
 
-const urlPublica = (fichero: string) => `${import.meta.env.BASE_URL}${fichero}`;
+export const urlPublica = (fichero: string) => `${import.meta.env.BASE_URL}${fichero}`;
 
 /** Mi rol en una mesa automática, tal como lo conoce este dispositivo. */
 export interface MiRolMesa {

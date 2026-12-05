@@ -17,6 +17,8 @@ import {
   asientosLibres,
   controlesJugador,
   guardarMiAsiento,
+  IMAGEN_ROL,
+  NOMBRE_ROL,
   leerMiAsiento,
   puedeElegirDeMano,
   type AsientoCompartido,
@@ -27,7 +29,7 @@ import {
 import { nombreEnMesa } from "./ilustraciones";
 import { FONDOS, urlFondo } from "./fondos";
 import MazoModal from "./MazoModal";
-import { CarruselMano, type CartaMano, type MiRolMesa } from "./RepartoAutomatico";
+import { CarruselMano, urlPublica, type CartaMano, type MiRolMesa } from "./RepartoAutomatico";
 
 type Vista = "identificar" | "mio" | "gestionar" | null;
 
@@ -381,6 +383,8 @@ export default function PanelMesaCompartida({
 
   // Mesa automática con la mano a la vista (no tras liberar el asiento).
   const conMano = automatica && miReparto !== null && !miReparto.rolOculto;
+  /** El rol que se enseña en el título de la hoja: sólo con el carrusel. */
+  const rolTitulo = conMano ? (miReparto?.rol ?? null) : null;
   const cartasMano = useMemo<CartaMano[]>(() => {
     if (!miReparto || !personajes) return [];
     const porId = new Map(personajes.map((p) => [p.excelId, p]));
@@ -474,6 +478,17 @@ export default function PanelMesaCompartida({
                   : vista === "mio"
                     ? `Tu personaje${miAsiento ? ` · ${miAsiento.jugador}` : ""}`
                     : "Gestionar mesa"}
+                {/*
+                  Con el carrusel, el rol propio va en el título (texto e icono).
+                  Siempre el del rol, también con la mesa revelada: esta hoja
+                  sólo la abre su dueño (el icono del círculo sí se tapa).
+                */}
+                {vista === "mio" && miAsiento && rolTitulo !== null && (
+                  <>
+                    {` · ${NOMBRE_ROL[rolTitulo]}`}
+                    <img className="mesa-hoja-rol" src={urlPublica(IMAGEN_ROL[rolTitulo])} alt="" />
+                  </>
+                )}
               </h2>
               <button type="button" onClick={() => setVista(null)} aria-label="Cerrar">
                 ✕
@@ -612,18 +627,11 @@ export default function PanelMesaCompartida({
                   </button>
                 )}
                 {/*
-                  Con el carrusel sólo queda la línea del rey: "esperando" sobra
-                  (la mesa ya lo enseña) y "revelada" ya la dice el aviso del
-                  carrusel.
+                  Con el carrusel no hay línea de estado: "esperando" sobra (la
+                  mesa ya lo enseña), "revelada" ya la dice el aviso del carrusel
+                  y el rol (también el de rey) va en el título.
                 */}
-                {conMano ? (
-                  mesa.rey === mio.posicion &&
-                  mesa.fase !== "revelada" && (
-                    <p className="mesa-hoja-estado">
-                      Eres el rey: eliges primero y tu personaje se ve en cuanto lo eliges.
-                    </p>
-                  )
-                ) : (
+                {!conMano && (
                   <p className="mesa-hoja-estado">
                     {mesa.fase === "revelada"
                       ? "Todos han elegido: la mesa está revelada."

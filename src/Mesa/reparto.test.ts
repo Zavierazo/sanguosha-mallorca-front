@@ -5,6 +5,8 @@ import {
   cartasElegibles,
   mazosParaMesa,
   probabilidadesDinastia,
+  resolverDinastias,
+  separarHibrida,
 } from "./reparto";
 
 /** Generador reproducible (mulberry32) para que los tests no dependan del azar. */
@@ -43,15 +45,15 @@ describe("probabilidadesDinastia", () => {
     for (const d of ["QUN", "SHU", "WEI", "WU"]) expect(p.get(d)).toBeCloseTo(0.24);
   });
 
-  it("las mixtas y las vacías cuentan como resto, y la suma sigue siendo 1", () => {
+  it("JIN y las vacías cuentan como resto, y la suma sigue siendo 1", () => {
     const mazo = [
-      ...cartas(10, { dinastia: "JIN / WEI" }),
+      ...cartas(10, { dinastia: "JIN" }),
       ...cartas(5, { dinastia: null }),
       ...cartas(60, { dinastia: "WEI" }),
       ...cartas(25, { dinastia: " wu " }),
     ];
     const p = probabilidadesDinastia(mazo);
-    expect(p.get("JIN / WEI")).toBeCloseTo(0.1);
+    expect(p.get("JIN")).toBeCloseTo(0.1);
     expect(p.get("")).toBeCloseTo(0.05);
     // Sin QUN ni SHU, la media es sólo de las dos que hay.
     expect(p.get("WEI")).toBeCloseTo(0.425);
@@ -59,6 +61,63 @@ describe("probabilidadesDinastia", () => {
     let suma = 0;
     p.forEach((v) => (suma += v));
     expect(suma).toBeCloseTo(1);
+  });
+});
+
+describe("separarHibrida", () => {
+  it("acepta & y /, con o sin espacios y sin distinguir mayúsculas", () => {
+    for (const celda of ["QUN&SHU", "qun & shu", "QUN / SHU", " Qun/Shu "]) {
+      expect(separarHibrida(celda)).toEqual(["QUN", "SHU"]);
+    }
+  });
+
+  it("lo que no son exactamente dos partes no es híbrida", () => {
+    for (const celda of ["WEI", "WEI&", "&WEI", "WEI&WU&SHU", "", null]) {
+      expect(separarHibrida(celda)).toBeNull();
+    }
+  });
+});
+
+describe("resolverDinastias", () => {
+  const nunca = () => {
+    throw new Error("no debería sortear");
+  };
+
+  // Decisión del cliente: "la que tiene menos" se mide sólo con las cartas
+  // puras. Si las híbridas sumaran al decidir, la 2.ª QUN&SHU ya iría a QUN.
+  it("cada híbrida va a la de menos cartas puras; las híbridas no suman", () => {
+    const mazo = [
+      ...cartas(20, { dinastia: "QUN" }),
+      ...cartas(19, { dinastia: "SHU" }),
+      ...cartas(5, { dinastia: "QUN&SHU" }),
+    ];
+    const efectivas = resolverDinastias(mazo, nunca);
+    expect(efectivas.filter((d) => d === "SHU")).toHaveLength(24);
+    expect(efectivas.filter((d) => d === "QUN")).toHaveLength(20);
+  });
+
+  it("una dinastía sin cartas puras cuenta 0 y se lleva la híbrida", () => {
+    const mazo = [...cartas(10, { dinastia: "QUN" }), carta({ dinastia: "QUN / SHU" })];
+    expect(resolverDinastias(mazo, nunca).at(-1)).toBe("SHU");
+  });
+
+  it("también compiten JIN y LE", () => {
+    const mazo = [
+      ...cartas(3, { dinastia: "LE" }),
+      ...cartas(10, { dinastia: "WEI" }),
+      carta({ dinastia: "LE&WEI" }),
+      ...cartas(2, { dinastia: "JIN" }),
+      carta({ dinastia: "jin / wei" }),
+    ];
+    const efectivas = resolverDinastias(mazo, nunca);
+    expect(efectivas[13]).toBe("LE");
+    expect(efectivas.at(-1)).toBe("JIN");
+  });
+
+  it("en un empate decide el generador, en el orden escrito", () => {
+    const mazo = [...cartas(4, { dinastia: "WU" }), ...cartas(4, { dinastia: "WEI" }), carta({ dinastia: "WU&WEI" })];
+    expect(resolverDinastias(mazo, () => 0).at(-1)).toBe("WU");
+    expect(resolverDinastias(mazo, () => 0.99).at(-1)).toBe("WEI");
   });
 });
 
@@ -88,6 +147,45 @@ describe("barajarPonderado", () => {
     for (const d of ["WEI", "WU", "QUN", "SHU"]) {
       expect(Math.abs((veces.get(d) ?? 0) / tiradas - 0.2375)).toBeLessThan(0.025);
     }
+  });
+
+  // La híbrida tiene que salir como una carta más de la dinastía a la que se
+  // asigna. Con la regla vieja (peso propio de "QUN&SHU" como resto) saldría
+  // un 0,8 % de las veces (1 de 130) en vez del 2,5 % de una carta SHU.
+  it("una híbrida sale con el peso de una carta de la dinastía asignada", () => {
+    const mazo = [
+      ...cartas(40, { dinastia: "QUN" }),
+      ...cartas(9, { dinastia: "SHU" }),
+      ...cartas(40, { dinastia: "WEI" }),
+      ...cartas(40, { dinastia: "WU" }),
+    ];
+    const hibrida = carta({ dinastia: "QUN&SHU" });
+    mazo.push(hibrida);
+    // 10 cartas efectivas de SHU con 1/4 de probabilidad: cada una 2,5 %.
+    const rng = semilla(11);
+    let veces = 0;
+    const tiradas = 6000;
+    for (let i = 0; i < tiradas; i += 1) {
+      if (mazosParaMesa(mazo, 7, rng).mazo[0] === hibrida.excelId) veces += 1;
+    }
+    expect(Math.abs(veces / tiradas - 0.025)).toBeLessThan(0.01);
+  });
+
+  it("una híbrida sola en una dinastía sin puras se lleva toda su probabilidad", () => {
+    const mazo = [
+      ...cartas(30, { dinastia: "QUN" }),
+      ...cartas(30, { dinastia: "WEI" }),
+      ...cartas(30, { dinastia: "WU" }),
+    ];
+    const hibrida = carta({ dinastia: "QUN&SHU" });
+    mazo.push(hibrida);
+    const rng = semilla(5);
+    let veces = 0;
+    const tiradas = 4000;
+    for (let i = 0; i < tiradas; i += 1) {
+      if (mazosParaMesa(mazo, 7, rng).mazo[0] === hibrida.excelId) veces += 1;
+    }
+    expect(Math.abs(veces / tiradas - 0.25)).toBeLessThan(0.03);
   });
 
   it("no pierde ni repite elementos", () => {

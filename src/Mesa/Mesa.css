@@ -428,6 +428,14 @@ button.mesa-asiento-rol:focus-visible {
   font-size: 1.15rem;
 }
 
+/* El icono del rol propio en el título de la hoja (mesa automática). */
+.mesa-hoja-rol {
+  height: 1.4rem;
+  width: auto;
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}
+
 .mesa-hoja-cabecera button {
   width: 2.25rem;
   height: 2.25rem;

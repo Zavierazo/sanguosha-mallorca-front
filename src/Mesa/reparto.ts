@@ -13,6 +13,11 @@ import { rangoSugerido } from "../Ranking/personajes";
  *   * Mazo de reyes: las de ese mismo conjunto con isRuler, barajadas sin
  *     peso (decisión del cliente). También están en el mazo general, como
  *     offline, donde cada carta de rey tiene una copia en cada mazo.
+ *
+ * Las dinastías híbridas ("QUN&SHU", "JIN / WEI", "LE&WEI") no tienen peso
+ * propio: cada una cuenta como una carta más de la de sus dos dinastías que
+ * tenga MENOS cartas puras en el conjunto elegible (`resolverDinastias`), y a
+ * partir de ahí sigue la regla de esa dinastía.
  */
 
 /** Las cuatro dinastías que se igualan entre sí al repartir. */
@@ -39,10 +44,53 @@ export function cartasElegibles(catalogo: readonly Personaje[], nivel: number): 
 }
 
 /**
+ * Las dos dinastías de una híbrida ("QUN&SHU", "qun & shu", "JIN / WEI"), en
+ * el orden escrito y normalizadas; null si la celda no es una híbrida de
+ * exactamente dos partes no vacías (entonces se trata tal cual).
+ */
+export function separarHibrida(dinastia: string | null | undefined): [string, string] | null {
+  const partes = claveDinastia(dinastia).split(/[&/]/).map((p) => p.trim());
+  if (partes.length !== 2 || partes.some((p) => p === "")) return null;
+  return [partes[0], partes[1]];
+}
+
+/**
+ * La dinastía con que cuenta cada carta al repartir, en el mismo orden que
+ * `cartas`. Las puras, la suya. Cada híbrida, la de sus dos dinastías con
+ * menos cartas PURAS en `cartas` (las híbridas no suman al decidir; una sin
+ * ninguna pura cuenta 0 y se la lleva). Empate: al azar con `aleatorio`.
+ * Compiten las dos sean cuales sean, también JIN o LE (decisión del cliente).
+ */
+export function resolverDinastias(
+  cartas: readonly Pick<Personaje, "dinastia">[],
+  aleatorio: Aleatorio
+): string[] {
+  const puras = new Map<string, number>();
+  for (const c of cartas) {
+    const hibrida = separarHibrida(c.dinastia);
+    if (hibrida && hibrida[0] !== hibrida[1]) continue;
+    const d = hibrida ? hibrida[0] : claveDinastia(c.dinastia);
+    puras.set(d, (puras.get(d) ?? 0) + 1);
+  }
+  return cartas.map((c) => {
+    const hibrida = separarHibrida(c.dinastia);
+    if (!hibrida) return claveDinastia(c.dinastia);
+    const [a, b] = hibrida;
+    if (a === b) return a;
+    const na = puras.get(a) ?? 0;
+    const nb = puras.get(b) ?? 0;
+    if (na !== nb) return na < nb ? a : b;
+    return aleatorio() < 0.5 ? a : b;
+  });
+}
+
+/**
  * La probabilidad con que debe salir cada dinastía: WEI, WU, QUN y SHU se
  * igualan a la media de sus proporciones (sólo las que haya), y el resto
- * (LE, JIN, las mixtas como "JIN / WEI"...) conserva la suya. Ejemplo del
- * cliente: LE 4 %, QUN 23, SHU 24, WEI 27, WU 22 -> LE 4 % y 24 % cada una.
+ * (LE, JIN, vacía...) conserva la suya. Ejemplo del cliente: LE 4 %, QUN 23,
+ * SHU 24, WEI 27, WU 22 -> LE 4 % y 24 % cada una. Espera las dinastías ya
+ * resueltas (`resolverDinastias`): una híbrida sin resolver contaría como
+ * una dinastía más del resto.
  */
 export function probabilidadesDinastia(
   cartas: readonly Pick<Personaje, "dinastia">[]
@@ -108,22 +156,19 @@ export function mazosParaMesa(
   aleatorio: Aleatorio = Math.random
 ): MazosMesa {
   const elegibles = cartasElegibles(catalogo, nivel);
-  const probabilidades = probabilidadesDinastia(elegibles);
+  // Las híbridas ya asignadas a una de sus dos dinastías.
+  const efectivas = resolverDinastias(elegibles, aleatorio);
+  const conDinastia = elegibles.map((c, i) => ({ c, d: efectivas[i] }));
+  const probabilidades = probabilidadesDinastia(efectivas.map((d) => ({ dinastia: d })));
   const cuenta = new Map<string, number>();
-  for (const c of elegibles) {
-    const d = claveDinastia(c.dinastia);
-    cuenta.set(d, (cuenta.get(d) ?? 0) + 1);
-  }
+  for (const d of efectivas) cuenta.set(d, (cuenta.get(d) ?? 0) + 1);
   // El peso de cada carta: la probabilidad de su dinastía repartida entre las
   // cartas de esa dinastía.
   const mazo = barajarPonderado(
-    elegibles,
-    (c) => {
-      const d = claveDinastia(c.dinastia);
-      return (probabilidades.get(d) ?? 0) / (cuenta.get(d) ?? 1);
-    },
+    conDinastia,
+    ({ d }) => (probabilidades.get(d) ?? 0) / (cuenta.get(d) ?? 1),
     aleatorio
-  ).map((c) => c.excelId as number);
+  ).map(({ c }) => c.excelId as number);
   const mazoRey = barajar(
     elegibles.filter((c) => c.esRuler),
     aleatorio
