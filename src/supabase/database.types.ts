@@ -493,6 +493,17 @@ export type Database = {
         Args: { p_crear_jugadores?: boolean; p_payload: Json }
         Returns: Json
       }
+      elegir_de_mano: {
+        Args: {
+          p_clave: string
+          p_es_le: boolean
+          p_es_stealth: boolean
+          p_excel_id: number
+          p_id: string
+          p_posicion: number
+        }
+        Returns: number
+      }
       elegir_dinastia: {
         Args: { p_dinastia: string; p_id: string; p_posicion: number }
         Returns: number
@@ -613,6 +624,22 @@ export type Database = {
           total: number
         }[]
       }
+      fn_personajes_por_jugador: {
+        Args: { p_meses?: number }
+        Returns: {
+          activo: boolean
+          excel_id: number
+          expansion: string
+          ganadas: number
+          jugador: string
+          nombre: string
+          partidas: number
+          personaje_id: number
+          rol: string
+          servidor: string
+          version: string
+        }[]
+      }
       fn_torneos: {
         Args: {
           p_desde?: string
@@ -637,6 +664,10 @@ export type Database = {
         Args: { p_clave_host: string; p_id: string }
         Returns: Json
       }
+      leer_mi_asiento: {
+        Args: { p_clave: string; p_id: string; p_posicion: number }
+        Returns: Json
+      }
       liberar_asiento: {
         Args: { p_id: string; p_posicion: number }
         Returns: number
@@ -644,6 +675,10 @@ export type Database = {
       reclamar_asiento: {
         Args: { p_id: string; p_posicion: number }
         Returns: number
+      }
+      reclamar_asiento_reparto: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: Json
       }
       revelar_personaje: {
         Args: { p_id: string; p_posicion: number }

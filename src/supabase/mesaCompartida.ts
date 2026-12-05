@@ -1,5 +1,6 @@
 /**
- * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql).
+ * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql y, para el
+ * reparto automático, 29_mesas_reparto.sql).
  *
  * Todo pasa por RPC: las tablas viven en el esquema `private` y nadie de la
  * API las ve. Las funciones no piden sesión (confianza total: cualquiera con el
@@ -11,7 +12,13 @@
  * recibe vuelve a leer la mesa (ver ../Mesa/useMesaCompartida.ts).
  */
 import { getSupabase } from "./client";
-import { parsearMesa, type MesaCompartida } from "../Mesa/estadoMesa";
+import {
+  parsearMesa,
+  parsearMiReparto,
+  type MesaCompartida,
+  type MiReparto,
+  type ModoMesa,
+} from "../Mesa/estadoMesa";
 import type { DinastiaLE } from "../Mesa/dinastias";
 
 /** Mismo tope que la capa de lectura (../data/supabaseSource.ts). */
@@ -42,6 +49,7 @@ export interface MesaCreada {
   id: string;
   claveHost: string;
   canal: string;
+  modo: ModoMesa;
 }
 
 export interface DatosNuevaMesa {
@@ -53,6 +61,11 @@ export interface DatosNuevaMesa {
   isRanked: boolean;
   numPartida: number | null;
   torneoId: number | null;
+  /** Sin modo: la compartida. Con "automatico" hacen falta los dos mazos. */
+  modo?: ModoMesa;
+  /** excelID ya barajados, de arriba abajo (ver ../Mesa/reparto.ts). */
+  mazo?: number[];
+  mazoRey?: number[];
 }
 
 export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
@@ -66,6 +79,9 @@ export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
           is_ranked: datos.isRanked,
           num_partida: datos.numPartida,
           torneo_id: datos.torneoId,
+          ...(datos.modo === "automatico"
+            ? { modo: datos.modo, mazo: datos.mazo ?? [], mazo_rey: datos.mazoRey ?? [] }
+            : {}),
         },
       })
       .abortSignal(signal)
@@ -74,7 +90,15 @@ export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
   if (typeof o.id !== "string" || typeof o.clave_host !== "string" || typeof o.canal !== "string") {
     throw new Error("La base de datos no ha devuelto la mesa creada.");
   }
-  return { id: o.id, claveHost: o.clave_host, canal: o.canal };
+  const modo: ModoMesa = o.modo === "automatico" ? "automatico" : "compartida";
+  // Un servidor sin el script 29 ignora el modo y crea una compartida: mejor
+  // decirlo que dejar al host creyendo que hay reparto.
+  if ((datos.modo ?? "compartida") !== modo) {
+    throw new Error(
+      "La base de datos todavía no admite el reparto automático (se ha creado una mesa compartida normal)."
+    );
+  }
+  return { id: o.id, claveHost: o.clave_host, canal: o.canal, modo };
 }
 
 /** La mesa enmascarada, o null si no existe o ha caducado. */
@@ -141,6 +165,60 @@ export async function elegirDinastia(
         p_id: id,
         p_posicion: posicion,
         p_dinastia: dinastia as string,
+      })
+      .abortSignal(signal)
+  );
+}
+
+/**
+ * Identificarse en una mesa con reparto automático: la primera vez la BD
+ * sortea el rol y reparte la mano. Devuelve la clave del asiento, que es lo
+ * que deja leer el rol y la mano propios.
+ */
+export async function reclamarAsientoReparto(id: string, posicion: number): Promise<string> {
+  const r = await llamar((signal) =>
+    getSupabase()
+      .rpc("reclamar_asiento_reparto", { p_id: id, p_posicion: posicion })
+      .abortSignal(signal)
+  );
+  const o = (r ?? {}) as Record<string, unknown>;
+  if (typeof o.clave !== "string") {
+    throw new Error("La base de datos no ha devuelto la clave del asiento.");
+  }
+  return o.clave;
+}
+
+/** El rol y la mano propios, o null si la clave ya no vale (asiento liberado). */
+export async function leerMiReparto(
+  id: string,
+  posicion: number,
+  clave: string
+): Promise<MiReparto | null> {
+  return parsearMiReparto(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("leer_mi_asiento", { p_id: id, p_posicion: posicion, p_clave: clave })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/** Elegir una carta de la propia mano (el rey primero; ver elegir_de_mano del 29). */
+export async function elegirDeMano(
+  id: string,
+  posicion: number,
+  clave: string,
+  carta: { excelId: number; esStealth: boolean; esLe: boolean }
+): Promise<void> {
+  await llamar((signal) =>
+    getSupabase()
+      .rpc("elegir_de_mano", {
+        p_id: id,
+        p_posicion: posicion,
+        p_clave: clave,
+        p_excel_id: carta.excelId,
+        p_es_stealth: carta.esStealth,
+        p_es_le: carta.esLe,
       })
       .abortSignal(signal)
   );

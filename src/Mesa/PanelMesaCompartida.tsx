@@ -3,10 +3,13 @@ import type { Personaje } from "../data";
 import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
 import type { PersonajeCatalogo } from "../Ranking/personajes";
 import {
+  elegirDeMano,
   elegirDinastia,
   elegirPersonaje,
+  leerMiReparto,
   liberarAsiento,
   reclamarAsiento,
+  reclamarAsientoReparto,
   revelarPersonaje,
 } from "../supabase/mesaCompartida";
 import { COLOR_DINASTIA, dinastiasLE, esDinastiaLE, type DinastiaLE } from "./dinastias";
@@ -15,12 +18,16 @@ import {
   controlesJugador,
   guardarMiAsiento,
   leerMiAsiento,
+  puedeElegirDeMano,
   type AsientoCompartido,
   type MesaCompartida,
   type MiAsiento,
+  type MiReparto,
 } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
+import { FONDOS, urlFondo } from "./fondos";
 import MazoModal from "./MazoModal";
+import { CarruselMano, type CartaMano, type MiRolMesa } from "./RepartoAutomatico";
 
 type Vista = "identificar" | "mio" | "gestionar" | null;
 
@@ -29,11 +36,48 @@ interface Props {
   personajes: Personaje[] | null;
   enVivo: boolean;
   recargar: () => Promise<void>;
+  /** Id del fondo de este dispositivo (fondos.ts); null = sin fondo. */
+  fondo: string | null;
+  onCambiarFondo: (id: string | null) => void;
   /** Abre la ficha de una carta (la propia, aunque los demás no la vean). */
   abrirFicha: (excelId: number) => void;
+  /**
+   * Mesa automática: mi asiento y mi rol, para que MesaPage pinte el icono en
+   * mi asiento del círculo. null si no soy nadie o la mesa no es automática.
+   */
+  onMiRol: (miRol: MiRolMesa | null) => void;
 }
 
 const mensajeError = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/*
+ * MesaPage desmonta este panel mientras hay una ficha abierta. Para que al
+ * volver atrás siga abierta la misma hoja (y el carrusel en la misma carta),
+ * se apunta en sessionStorage justo antes de abrir la ficha.
+ */
+const CLAVE_PANEL = "mesaPanel-v1";
+interface EstadoPanel {
+  mesaId: string;
+  vista: Vista;
+  carta: number | null;
+}
+
+function leerEstadoPanel(mesaId: string): EstadoPanel | null {
+  try {
+    const e = JSON.parse(window.sessionStorage.getItem(CLAVE_PANEL) ?? "null") as EstadoPanel | null;
+    return e && e.mesaId === mesaId ? e : null;
+  } catch {
+    return null;
+  }
+}
+
+function guardarEstadoPanel(estado: EstadoPanel): void {
+  try {
+    window.sessionStorage.setItem(CLAVE_PANEL, JSON.stringify(estado));
+  } catch {
+    // Sin almacenamiento: al volver de la ficha la hoja sale cerrada.
+  }
+}
 
 /** La carta del catálogo con lo que la mesa necesita saber de ella. */
 function cartaDe(personajes: Personaje[] | null, excelId: number | null) {
@@ -76,6 +120,38 @@ function SelectorDinastia({
   );
 }
 
+/** El fondo de la mesa en este dispositivo. Se aplica al pulsar, con la hoja abierta. */
+function SelectorFondo({
+  valor,
+  onElegir,
+}: {
+  valor: string | null;
+  onElegir: (id: string | null) => void;
+}) {
+  return (
+    <fieldset className="mesa-fondos">
+      <legend>Fondo de la mesa (sólo en este dispositivo)</legend>
+      <div>
+        <button type="button" aria-pressed={valor === null} onClick={() => onElegir(null)}>
+          <span className="mesa-fondos-muestra mesa-fondos-muestra--vacia" aria-hidden="true" />
+          Sin fondo
+        </button>
+        {FONDOS.map((f) => (
+          <button
+            key={f.id}
+            type="button"
+            aria-pressed={valor === f.id}
+            onClick={() => onElegir(f.id)}
+          >
+            <img className="mesa-fondos-muestra" src={urlFondo(f)} alt="" loading="lazy" />
+            {f.id}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * Los controles de la Mesa compartida: quién soy, mi personaje (con dinastía
  * si es LE y "Revelar" si es stealth) y "Gestionar mesa", abierto a cualquiera
@@ -90,12 +166,33 @@ export default function PanelMesaCompartida({
   personajes,
   enVivo,
   recargar,
+  fondo,
+  onCambiarFondo,
   abrirFicha,
+  onMiRol,
 }: Props) {
+  const automatica = mesa.modo === "automatico";
   const [mio, setMio] = useState<MiAsiento | null>(() => leerMiAsiento(mesa.id));
-  const [vista, setVista] = useState<Vista>(() =>
-    leerMiAsiento(mesa.id) ? null : "identificar"
+  const [vista, setVistaEstado] = useState<Vista>(() => {
+    const guardado = leerEstadoPanel(mesa.id);
+    if (guardado) return guardado.vista;
+    return leerMiAsiento(mesa.id) ? null : "identificar";
+  });
+  const [cartaCarrusel, setCartaCarrusel] = useState<number | null>(
+    () => leerEstadoPanel(mesa.id)?.carta ?? null
   );
+  const setVista = (v: Vista) => {
+    setVistaEstado(v);
+    guardarEstadoPanel({ mesaId: mesa.id, vista: v, carta: cartaCarrusel });
+  };
+  /** Abre una ficha recordando que, al volver, la hoja debe seguir abierta. */
+  const abrirFichaDesdeHoja = (excelId: number) => {
+    setCartaCarrusel(excelId);
+    guardarEstadoPanel({ mesaId: mesa.id, vista, carta: excelId });
+    abrirFicha(excelId);
+  };
+  // Mesa automática: el rol y la mano propios (leer_mi_asiento).
+  const [miReparto, setMiReparto] = useState<MiReparto | null>(null);
   const [mazoAbierto, setMazoAbierto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +239,75 @@ export default function PanelMesaCompartida({
     }
   }, [mesa.id, mesa.version, mio, miAsiento]);
 
+  // Mesa automática: se relee el reparto propio con cada cambio de la mesa (si
+  // el rey elige una carta de mi mano, me llega otra). Si la clave ya no vale
+  // (me liberaron desde Gestionar), dejo de ser ese jugador.
+  const miPosicion = mio?.posicion ?? null;
+  const miClave = mio?.clave ?? null;
+  const miExcelId = mio?.excelId ?? null;
+  const mesaRey = mesa.rey;
+  const cartaDelRey = mesa.asientos.find((a) => a.posicion === mesa.rey)?.excelId ?? null;
+  useEffect(() => {
+    if (!automatica || miPosicion === null) {
+      setMiReparto(null);
+      return;
+    }
+    if (miClave === null) {
+      // Una identidad sin clave no sirve en una mesa automática.
+      guardarMiAsiento(mesa.id, null);
+      setMio(null);
+      setVistaEstado("identificar");
+      return;
+    }
+    let vigente = true;
+    leerMiReparto(mesa.id, miPosicion, miClave)
+      .then((r) => {
+        if (!vigente) return;
+        if (r === null) {
+          guardarMiAsiento(mesa.id, null);
+          setMio(null);
+          setMiReparto(null);
+          setVistaEstado("identificar");
+          return;
+        }
+        setMiReparto(r);
+        // El rey se ha quedado la carta que yo había elegido (sólo posible si
+        // la suya se cambió desde Gestionar): la BD me la quitó y me dio otra,
+        // así que vuelvo a no tener personaje. Se mira la carta del rey y no
+        // sólo "no está en mi mano": una carta puesta desde Gestionar tampoco
+        // está en la mano, y se adopta (efecto de arriba).
+        if (
+          !r.rolOculto &&
+          miExcelId !== null &&
+          miPosicion !== mesaRey &&
+          cartaDelRey === miExcelId &&
+          !r.mano.includes(miExcelId)
+        ) {
+          setMio((actual) => {
+            if (!actual) return actual;
+            const nuevo = { ...actual, excelId: null, dinastia: null };
+            guardarMiAsiento(mesa.id, nuevo);
+            return nuevo;
+          });
+        }
+      })
+      .catch(() => {
+        // Un fallo de red no quita la identidad: se reintenta con el siguiente cambio.
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [automatica, mesa.id, mesa.version, miPosicion, miClave, miExcelId, mesaRey, cartaDelRey]);
+
+  // El icono del rol va en mi asiento, que pinta MesaPage. Sólo con un asiento
+  // que la mesa aún me reconoce (reclamado).
+  const conRol = automatica && miPosicion !== null && miAsiento?.reclamado === true;
+  const rolConocido = conRol ? (miReparto?.rol ?? null) : null;
+  const rolOculto = conRol && miReparto?.rolOculto === true;
+  useEffect(() => {
+    onMiRol(conRol && miPosicion !== null ? { posicion: miPosicion, rol: rolConocido, rolOculto } : null);
+  }, [onMiRol, conRol, miPosicion, rolConocido, rolOculto]);
+
   const ejecutar = async (accion: () => Promise<void>) => {
     versionAlEscribir.current = mesa.version;
     setOcupado(true);
@@ -158,9 +324,28 @@ export default function PanelMesaCompartida({
 
   const identificarme = (asiento: AsientoCompartido) =>
     ejecutar(async () => {
-      await reclamarAsiento(mesa.id, asiento.posicion);
-      guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null });
+      if (automatica) {
+        // La BD sortea aquí el rol y reparte la mano, de forma atómica.
+        const clave = await reclamarAsientoReparto(mesa.id, asiento.posicion);
+        guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null, clave });
+      } else {
+        await reclamarAsiento(mesa.id, asiento.posicion);
+        guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null });
+      }
       setVista("mio");
+    });
+
+  const elegirDeMiMano = (excelId: number) =>
+    ejecutar(async () => {
+      if (!mio?.clave) return;
+      const carta = cartaDe(personajes, excelId);
+      if (!carta) return;
+      await elegirDeMano(mesa.id, mio.posicion, mio.clave, {
+        excelId,
+        esStealth: carta.esStealth,
+        esLe: carta.esLe,
+      });
+      guardarMio({ ...mio, excelId, dinastia: null });
     });
 
   const cambiarDeJugador = () =>
@@ -194,16 +379,51 @@ export default function PanelMesaCompartida({
   const listos = mesa.asientos.filter((a) => a.listo).length;
   const libres = asientosLibres(mesa);
 
+  // Mesa automática con la mano a la vista (no tras liberar el asiento).
+  const conMano = automatica && miReparto !== null && !miReparto.rolOculto;
+  const cartasMano = useMemo<CartaMano[]>(() => {
+    if (!miReparto || !personajes) return [];
+    const porId = new Map(personajes.map((p) => [p.excelId, p]));
+    const de = (ids: number[], deRey: boolean) =>
+      ids.flatMap((id) => {
+        const personaje = porId.get(id);
+        return personaje ? [{ personaje, deRey }] : [];
+      });
+    return [...de(miReparto.manoRey, true), ...de(miReparto.mano, false)];
+  }, [miReparto, personajes]);
+  const asientoRey = mesa.asientos.find((a) => a.posicion === mesa.rey);
+  const cartaRey = asientoRey?.excelId != null ? cartaDe(personajes, asientoRey.excelId) : null;
+  const permiso = mio ? puedeElegirDeMano(mesa, mio.posicion) : null;
+  const bloqueoMano =
+    permiso === null
+      ? null
+      : permiso.motivo === "esperaRey"
+        ? "Espera a que elija el rey: después podrás elegir el tuyo."
+        : permiso.motivo === "reyYaEligio"
+          ? "Ya has elegido. Si hay que corregirlo, se hace desde ⚙️ Gestionar."
+          : mesa.fase === "revelada"
+            ? "La mesa ya está revelada."
+            : null;
+
   return (
     <>
       <div className="mesa-barra" role="toolbar" aria-label="Mesa compartida">
-        <button
-          type="button"
-          className="mesa-esquina mesa-esquina--sup-izq"
-          onClick={() => setVista(mio ? "mio" : "identificar")}
-        >
-          {miAsiento ? `👤 ${miAsiento.jugador}` : "👤 ¿Quién eres?"}
-        </button>
+        {automatica && miAsiento && miReparto?.rolOculto ? (
+          <div className="mesa-esquina mesa-esquina--sup-izq mesa-rol">
+            <button type="button" className="mesa-rol-nombre" onClick={() => setVista("mio")}>
+              👤 {miAsiento.jugador}
+            </button>
+            <span className="mesa-rol-aviso">Rol no disponible aquí</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="mesa-esquina mesa-esquina--sup-izq"
+            onClick={() => setVista(mio ? "mio" : "identificar")}
+          >
+            {miAsiento ? `👤 ${miAsiento.jugador}` : "👤 ¿Quién eres?"}
+          </button>
+        )}
         <button
           type="button"
           className="mesa-esquina mesa-esquina--sup-der"
@@ -259,10 +479,13 @@ export default function PanelMesaCompartida({
                 ✕
               </button>
             </header>
-            <p className="mesa-hoja-nivel">
-              Partida de nivel {mesa.nivel}
-              {mesa.isRanked ? "" : " · no ranked"}
-            </p>
+            {/* Con el carrusel, cada línea se le quita a la carta: sin nivel. */}
+            {!(vista === "mio" && conMano) && (
+              <p className="mesa-hoja-nivel">
+                Partida de nivel {mesa.nivel}
+                {mesa.isRanked ? "" : " · no ranked"}
+              </p>
+            )}
 
             {error && (
               <p className="mesa-hoja-error" role="alert">
@@ -272,6 +495,12 @@ export default function PanelMesaCompartida({
 
             {vista === "identificar" && (
               <>
+                {automatica && (
+                  <p className="mesa-hoja-aviso">
+                    Al elegir quién eres te tocan un rol secreto y tus personajes. Elige
+                    sólo tu nombre: no se puede cambiar después.
+                  </p>
+                )}
                 {libres.length === 0 ? (
                   <p>Todos los jugadores ya se han identificado.</p>
                 ) : (
@@ -298,15 +527,61 @@ export default function PanelMesaCompartida({
 
             {vista === "mio" && mio && miAsiento && (
               <>
-                <SelectorPersonaje
-                  personajes={catalogo}
-                  nivel={mesa.nivel}
-                  valor={miCarta?.personaje.nombre ?? null}
-                  excelId={mio.excelId}
-                  onChange={(excelId) => void elegirMiCarta(excelId)}
-                  disabled={ocupado}
-                  ariaLabel={`Personaje de ${miAsiento.jugador}`}
-                />
+                {automatica && miReparto === null ? (
+                  <p className="mesa-hoja-estado">Cargando tu rol y tus personajes…</p>
+                ) : conMano ? (
+                  <>
+                    {mio.posicion !== mesa.rey && asientoRey && (
+                      <p className="mesa-hoja-estado">
+                        👑 {asientoRey.jugador}{" "}
+                        {cartaRey ? (
+                          <>
+                            ha elegido{" "}
+                            {/* Como en el carrusel: tocar el personaje abre su ficha. */}
+                            <button
+                              type="button"
+                              className="mesa-hoja-enlace"
+                              onClick={() => abrirFichaDesdeHoja(cartaRey.personaje.excelId!)}
+                            >
+                              <strong>{nombreEnMesa(cartaRey.personaje)}</strong>
+                            </button>
+                          </>
+                        ) : asientoRey.oculto ? (
+                          "ha elegido un personaje stealth."
+                        ) : (
+                          "todavía no ha elegido."
+                        )}
+                      </p>
+                    )}
+                    <CarruselMano
+                      cartas={cartasMano}
+                      elegida={mio.excelId}
+                      inicial={cartaCarrusel ?? mio.excelId}
+                      bloqueo={bloqueoMano}
+                      ocupado={ocupado}
+                      onElegir={(excelId) => void elegirDeMiMano(excelId)}
+                      onAbrirFicha={abrirFichaDesdeHoja}
+                    />
+                  </>
+                ) : (
+                  <>
+                    {automatica && (
+                      <p className="mesa-hoja-aviso">
+                        Este asiento se liberó y se volvió a ocupar: aquí ya no se ve tu
+                        rol ni tu mano. Elige el personaje que te tocó.
+                      </p>
+                    )}
+                    <SelectorPersonaje
+                      personajes={catalogo}
+                      nivel={mesa.nivel}
+                      valor={miCarta?.personaje.nombre ?? null}
+                      excelId={mio.excelId}
+                      onChange={(excelId) => void elegirMiCarta(excelId)}
+                      disabled={ocupado}
+                      ariaLabel={`Personaje de ${miAsiento.jugador}`}
+                    />
+                  </>
+                )}
                 {controles.pedirDinastia && (
                   <SelectorDinastia
                     nivel={mesa.nivel}
@@ -336,26 +611,53 @@ export default function PanelMesaCompartida({
                     Revelar mi personaje
                   </button>
                 )}
-                <p className="mesa-hoja-estado">
-                  {mesa.fase === "revelada"
-                    ? "Todos han elegido: la mesa está revelada."
-                    : mesa.rey === mio.posicion
-                      ? "Eres el rey: tu personaje se ve en cuanto lo eliges."
-                      : `Esperando a que elijan todos (${listos}/${mesa.asientos.length}).`}
-                </p>
-                <div className="mesa-hoja-acciones">
-                  {miCarta && (
-                    <button type="button" onClick={() => abrirFicha(miCarta.personaje.excelId!)}>
-                      Ver ficha
-                    </button>
-                  )}
-                  <button type="button" disabled={ocupado} onClick={() => void cambiarDeJugador()}>
-                    No soy {miAsiento.jugador}
-                  </button>
-                </div>
+                {/*
+                  Con el carrusel sólo queda la línea del rey: "esperando" sobra
+                  (la mesa ya lo enseña) y "revelada" ya la dice el aviso del
+                  carrusel.
+                */}
+                {conMano ? (
+                  mesa.rey === mio.posicion &&
+                  mesa.fase !== "revelada" && (
+                    <p className="mesa-hoja-estado">
+                      Eres el rey: eliges primero y tu personaje se ve en cuanto lo eliges.
+                    </p>
+                  )
+                ) : (
+                  <p className="mesa-hoja-estado">
+                    {mesa.fase === "revelada"
+                      ? "Todos han elegido: la mesa está revelada."
+                      : mesa.rey === mio.posicion
+                        ? "Eres el rey: tu personaje se ve en cuanto lo eliges."
+                        : `Esperando a que elijan todos (${listos}/${mesa.asientos.length}).`}
+                  </p>
+                )}
+                {/*
+                  Con el carrusel no hay "Ver ficha": tocar la carta ya la abre. Y
+                  en la mesa automática tampoco "No soy X": cambiar de jugador
+                  dejaría ver el rol de otro (para corregir un error está "Liberar
+                  jugador" en Gestionar, que además oculta el rol del asiento).
+                */}
+                {!conMano && (miCarta || !automatica) && (
+                  <div className="mesa-hoja-acciones">
+                    {miCarta && (
+                      <button type="button" onClick={() => abrirFichaDesdeHoja(miCarta.personaje.excelId!)}>
+                        Ver ficha
+                      </button>
+                    )}
+                    {!automatica && (
+                      <button type="button" disabled={ocupado} onClick={() => void cambiarDeJugador()}>
+                        No soy {miAsiento.jugador}
+                      </button>
+                    )}
+                  </div>
+                )}
               </>
             )}
 
+            {vista === "gestionar" && (
+              <SelectorFondo valor={fondo} onElegir={onCambiarFondo} />
+            )}
             {vista === "gestionar" && (
               <GestionarMesa
                 mesa={mesa}
@@ -477,8 +779,13 @@ function GestionarMesa({
                       type="button"
                       disabled={ocupado}
                       onClick={() => void ejecutar(() => liberarAsiento(mesa.id, a.posicion))}
+                      title={
+                        mesa.modo === "automatico"
+                          ? "Quien vuelva a entrar como este jugador ya no verá su rol ni su mano"
+                          : undefined
+                      }
                     >
-                      Liberar jugador
+                      {mesa.modo === "automatico" ? "Liberar jugador (oculta su rol)" : "Liberar jugador"}
                     </button>
                   )}
                 </div>

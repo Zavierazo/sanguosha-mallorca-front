@@ -80,6 +80,20 @@ describe("parsearCatalogoPersonajes", () => {
     expect(personajes.find((p) => p.excelId === 610)?.esStealth).toBe(false);
   });
 
+  // El reparto automático de la Mesa (src/Mesa/reparto.ts) saca de aquí el
+  // mazo de reyes y descarta las cartas con algo en "Práctico offline". Si
+  // alguna de las dos columnas se renombra, el rey se quedaría sin cartas de
+  // rey o entrarían cartas que no se pueden jugar offline, sin avisar.
+  it("lee isRuler y Práctico offline del Excel", async () => {
+    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
+    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
+
+    expect(personajes.filter((p) => p.esRuler).length).toBeGreaterThan(50);
+    expect(personajes.filter((p) => p.practicoOffline).length).toBeGreaterThan(10);
+    expect(personajes.filter((p) => !p.practicoOffline).length).toBeGreaterThan(1000);
+    expect(personajes.every((p) => p.practicoOffline !== "")).toBe(true);
+  });
+
   // personajes_clave_key (BD/migration/pg/28) es única sobre estos cinco campos,
   // SIN el nivel, con el nombre sin distinguir mayúsculas (citext). Si el Excel
   // repite una combinación (p. ej. la misma carta en dos niveles), dos filas

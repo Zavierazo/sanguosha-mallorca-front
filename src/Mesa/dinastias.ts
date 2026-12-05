@@ -19,7 +19,7 @@ export function dinastiasLE(nivel: number): DinastiaLE[] {
 /** Borde con que la Mesa pinta la dinastía elegida (colores del cliente). */
 export const COLOR_DINASTIA: Record<DinastiaLE, string> = {
   QUN: "#111111",
-  JIN: "#e75480",
+  JIN: "#7b2fbe",
   WU: "#1f9d3a",
   SHU: "#d42020",
   WEI: "#1f5fd4",

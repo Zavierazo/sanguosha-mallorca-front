@@ -74,6 +74,9 @@ const Home = () => {
                 <LinkItem href="/estadisticas/partidas" isInternal>
                   Partidas jugadas
                 </LinkItem>
+                <LinkItem href="/estadisticas/personajes" isInternal>
+                  Personajes
+                </LinkItem>
                 <LinkItem href="/estadisticas/bandos" isInternal>
                   Qué bando gana
                 </LinkItem>
@@ -94,10 +97,10 @@ const Home = () => {
                 </h2>
               </div>
               <div className="p-8 space-y-2">
-                <LinkItem href="/explicación_juego.pdf">
+                <LinkItem href="/docs/explicacion_juego.pdf">
                   Explicación del juego y escalado de complejidad
                 </LinkItem>
-                <LinkItem href="/faq.pdf">
+                <LinkItem href="/docs/faq.pdf">
                   FAQ
                 </LinkItem>
               </div>

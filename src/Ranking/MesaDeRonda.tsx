@@ -1,9 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { AuthState } from "../supabase/useAuth";
+import type { Personaje } from "../data/types";
 import { avisarMesa } from "../supabase/crearTorneo";
 import { crearMesa } from "../supabase/mesaCompartida";
 import { isSupabaseConfigured } from "../supabase/client";
-import { crearRutaMesaCompartida } from "../Mesa/estadoMesa";
+import { crearRutaMesaCompartida, type ModoMesa } from "../Mesa/estadoMesa";
+import { mazosParaMesa } from "../Mesa/reparto";
 import { useMesaCompartida } from "../Mesa/useMesaCompartida";
 import { NIVELES_PARTIDA } from "./niveles";
 import { formatearNivel } from "./formatoRawData";
@@ -24,7 +26,10 @@ interface Props {
   onCreada: (mesa: MesaRondaGuardada) => void;
   /** Olvida la mesa de esta ronda (caducada o perdida) para crear otra. */
   onDescartar: () => void;
+  /** Al paso de cerrar la ronda (también "Jugar sin mesa compartida"). */
   onCerrarRonda: () => void;
+  /** El catálogo, o null si no ha cargado: sin él no hay reparto automático. */
+  personajes: Personaje[] | null;
 }
 
 const escapar = (t: string) =>
@@ -37,14 +42,16 @@ export function mensajeMesaTelegram(
   rey: number,
   ronda: number,
   nivel: number,
-  isRanked: boolean
+  isRanked: boolean,
+  modo: ModoMesa = "compartida"
 ): string {
   const lista = jugadores
     .map((j, i) => (i === rey ? `<b>${escapar(j)}</b> 👑` : escapar(j)))
     .join(", ");
   return (
     `🀄️ <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
-    `${isRanked ? "" : " · no ranked"} (${jugadores.length} jugadores)\n` +
+    `${isRanked ? "" : " · no ranked"}${modo === "automatico" ? " · reparto automático" : ""}` +
+    ` (${jugadores.length} jugadores)\n` +
     `${lista}\n` +
     `<a href="${escapar(enlace)}">Abrir la mesa y elegir personaje</a>`
   );
@@ -71,13 +78,14 @@ export default function MesaDeRonda({
   onCreada,
   onDescartar,
   onCerrarRonda,
+  personajes,
 }: Props) {
   const vigente = mesaVigente(mesaGuardada, jugadores) ? mesaGuardada : null;
   const [rey, setRey] = useState(() => reyPorDefecto(ronda, jugadores.length));
   const [nivel, setNivel] = useState(nivelInicial);
   const [nivelTocado, setNivelTocado] = useState(false);
   const [isRanked, setIsRanked] = useState(isRankedInicial);
-  const [estado, setEstado] = useState<"idle" | "creando" | "enviando">("idle");
+  const [estado, setEstado] = useState<"idle" | "creando" | "creandoAuto" | "enviando">("idle");
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const temporizador = useRef<number | null>(null);
 
@@ -122,10 +130,12 @@ export default function MesaDeRonda({
     }
   };
 
-  const crear = async () => {
-    setEstado("creando");
+  const crear = async (modo: ModoMesa) => {
+    if (modo === "automatico" && !personajes) return;
+    setEstado(modo === "automatico" ? "creandoAuto" : "creando");
     setAviso(null);
     try {
+      const mazos = modo === "automatico" && personajes ? mazosParaMesa(personajes, nivel) : null;
       const creada = await crearMesa({
         jugadores,
         rey,
@@ -133,9 +143,13 @@ export default function MesaDeRonda({
         isRanked,
         numPartida: ronda,
         torneoId,
+        ...(mazos ? { modo, mazo: mazos.mazo, mazoRey: mazos.mazoRey } : {}),
       });
       onCreada({
-        ...creada,
+        id: creada.id,
+        claveHost: creada.claveHost,
+        canal: creada.canal,
+        modo: creada.modo,
         jugadores: [...jugadores],
         nivel,
         isRanked,
@@ -163,7 +177,7 @@ export default function MesaDeRonda({
     setEstado("enviando");
     try {
       await avisarMesa(
-        mensajeMesaTelegram(enlace, jugadores, mesa.rey, ronda, mesa.nivel, mesa.isRanked)
+        mensajeMesaTelegram(enlace, jugadores, mesa.rey, ronda, mesa.nivel, mesa.isRanked, mesa.modo)
       );
       avisar(copiado ? "Enlace copiado y enviado al grupo." : "Enviado al grupo de Telegram.");
     } catch (e: unknown) {
@@ -183,10 +197,15 @@ export default function MesaDeRonda({
       <p className="text-sm text-gray-700">
         La mesa compartida necesita la base de datos, y este despliegue no la tiene
         configurada. Puedes cerrar la ronda directamente y apuntar los personajes en
-        el formulario.
+        el formulario.{" "}
+        <button type="button" className="text-blue-700 underline" onClick={onCerrarRonda}>
+          Cerrar la ronda →
+        </button>
       </p>
     );
   }
+
+  const ocupado = estado !== "idle";
 
   const listos = mesa?.asientos.filter((a) => a.listo).length ?? 0;
   const conectados = mesa?.asientos.filter((a) => a.reclamado).length ?? 0;
@@ -254,19 +273,69 @@ export default function MesaDeRonda({
               de {formatearNivel(avisoNivel.siguiente)}.
             </p>
           )}
-          <button
-            type="button"
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-gray-400"
-            disabled={estado !== "idle"}
-            onClick={() => void crear()}
-          >
-            {estado === "creando" ? "Creando…" : `🀄️ Crear la mesa de la ronda ${ronda}`}
-          </button>
+          {/*
+            Tres formas de jugar la ronda, según cuántos usan la web. Las tres
+            explicaciones son del cliente: la diferencia es quién apunta los
+            personajes y quién reparte.
+          */}
+          <ul className="space-y-2">
+            <li className="rounded border border-gray-200 p-2">
+              <button
+                type="button"
+                className="px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+                disabled={ocupado}
+                onClick={onCerrarRonda}
+              >
+                Jugar sin mesa compartida
+              </button>
+              <p className="mt-1 text-sm text-gray-700">
+                Sólo el host usa la web: los roles y los personajes se reparten offline
+                y el host los apunta al cerrar la ronda.
+              </p>
+            </li>
+            <li className="rounded border border-gray-200 p-2">
+              <button
+                type="button"
+                className="px-3 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-gray-400"
+                disabled={ocupado}
+                onClick={() => void crear("compartida")}
+              >
+                {estado === "creando" ? "Creando…" : `🀄️ Crear mesa compartida (ronda ${ronda})`}
+              </button>
+              <p className="mt-1 text-sm text-gray-700">
+                El host y algunos jugadores usan la web: el reparto es offline, y cada
+                uno apunta en la mesa el personaje que ha elegido, así el host no tiene
+                que hacerlo todo.
+              </p>
+            </li>
+            <li className="rounded border border-gray-200 p-2">
+              <button
+                type="button"
+                className="px-3 py-2 text-sm font-medium text-white bg-purple-700 rounded-lg hover:bg-purple-800 disabled:bg-gray-400"
+                disabled={ocupado || !personajes}
+                onClick={() => void crear("automatico")}
+              >
+                {estado === "creandoAuto"
+                  ? "Creando…"
+                  : `🎴 Crear mesa con reparto automático (ronda ${ronda})`}
+              </button>
+              <p className="mt-1 text-sm text-gray-700">
+                Todos los jugadores usan la web: al entrar, la mesa da a cada uno su rol
+                secreto y sus personajes para elegir, como al repartir offline. El rey
+                elige primero.
+              </p>
+              {!personajes && (
+                <p className="mt-1 text-sm text-gray-500">
+                  Esperando a la lista de personajes (hace falta para repartir).
+                </p>
+              )}
+            </li>
+          </ul>
         </>
       ) : (
         <>
           <p className="text-sm">
-            Mesa de la ronda {ronda}
+            Mesa {mesa?.modo === "automatico" ? "con reparto automático " : ""}de la ronda {ronda}
             {mesa ? (
               <>
                 {" "}· nivel {formatearNivel(mesa.nivel)}

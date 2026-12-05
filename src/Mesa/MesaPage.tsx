@@ -23,9 +23,11 @@ import IlustracionPersonaje from "./IlustracionPersonaje";
 import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
+import { IconoRol, type MiRolMesa } from "./RepartoAutomatico";
 import { COLOR_DINASTIA } from "./dinastias";
 import { contieneManoEmoji, trocearMano } from "./emojiTexto";
 import IconoMano from "./IconoMano";
+import { buscarFondo, escribirFondo, leerFondo, urlFondo } from "./fondos";
 import "./Mesa.css";
 
 type PanelFicha = "faq" | "lore" | "metadata" | "chino";
@@ -200,11 +202,18 @@ export default function MesaPage() {
   );
   const totalJugadores = asientos?.length ?? 0;
   const excelIdSeleccionado = leerExcelIdFicha(location.search);
+  /*
+   * Si la ficha se abrió desde la propia mesa o desde /estadisticas/personajes,
+   * volver es ir atrás en el historial (la página de origen conserva su
+   * estado). Sin ese estado (enlace pegado), volver va a la mesa o a Ranking.
+   */
+  const estadoNavegacion =
+    typeof location.state === "object" && location.state !== null
+      ? (location.state as Record<string, unknown>)
+      : null;
   const desdeMesa =
-    typeof location.state === "object" &&
-    location.state !== null &&
-    "desdeMesa" in location.state &&
-    location.state.desdeMesa === true;
+    estadoNavegacion?.desdeMesa === true ||
+    estadoNavegacion?.desdeEstadisticas === true;
   const [personajes, setPersonajes] = useState<Personaje[] | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [panelFicha, setPanelFicha] = useState<PanelFicha | null>(null);
@@ -212,6 +221,16 @@ export default function MesaPage() {
   const [jugadorPerspectiva, setJugadorPerspectiva] = useState<string | null>(null);
   const [selectorPerspectivaAbierto, setSelectorPerspectivaAbierto] = useState(false);
   const [indiceTamano, setIndiceTamano] = useState(leerIndiceTamano);
+  const [ilustracionAmpliada, setIlustracionAmpliada] = useState(false);
+  const [fondoId, setFondoId] = useState(leerFondo);
+  // Mesa automática: mi rol, que conoce PanelMesaCompartida, para pintarlo en
+  // mi asiento. Se conserva mientras la ficha desmonta el panel: al volver, el
+  // panel lo relee y lo vuelve a fijar.
+  const [miRol, setMiRol] = useState<MiRolMesa | null>(null);
+  const cambiarFondo = useCallback((id: string | null) => {
+    setFondoId(id);
+    escribirFondo(id);
+  }, []);
 
   useEffect(() => {
     let activa = true;
@@ -300,7 +319,10 @@ export default function MesaPage() {
     if (excelIdSeleccionado === null) return;
     const cerrarConEscape = (evento: KeyboardEvent) => {
       if (evento.key !== "Escape") return;
-      if (panelFicha !== null) {
+      // Se cierra de dentro afuera: imagen ampliada, panel y, por último, la ficha.
+      if (ilustracionAmpliada) {
+        setIlustracionAmpliada(false);
+      } else if (panelFicha !== null) {
         setPanelFicha(null);
       } else {
         volverAMesa();
@@ -308,11 +330,12 @@ export default function MesaPage() {
     };
     window.addEventListener("keydown", cerrarConEscape);
     return () => window.removeEventListener("keydown", cerrarConEscape);
-  }, [excelIdSeleccionado, panelFicha, volverAMesa]);
+  }, [excelIdSeleccionado, ilustracionAmpliada, panelFicha, volverAMesa]);
 
   useEffect(() => {
     setPanelFicha(null);
     setMenuInformacionVisible(false);
+    setIlustracionAmpliada(false);
   }, [excelIdSeleccionado]);
 
   useEffect(() => {
@@ -370,8 +393,14 @@ export default function MesaPage() {
     );
   }
 
+  // El fondo elegido sólo se pinta en la vista de la mesa, no en la ficha.
+  const fondo = excelIdSeleccionado === null ? buscarFondo(fondoId) : null;
+
   return (
-    <main className="mesa-page">
+    <main
+      className={`mesa-page${fondo ? " mesa-page--con-fondo" : ""}`}
+      style={fondo ? { backgroundImage: `url("${urlFondo(fondo)}")` } : undefined}
+    >
       {errorCarga && (
         <p className="mesa-error" role="alert">
           No se pudo cargar el catálogo de personajes: {errorCarga}
@@ -383,6 +412,9 @@ export default function MesaPage() {
           personajes={personajes}
           enVivo={compartida.enVivo}
           recargar={compartida.recargar}
+          fondo={fondoId}
+          onCambiarFondo={cambiarFondo}
+          onMiRol={setMiRol}
           abrirFicha={(excelId) =>
             navigate(
               {
@@ -396,7 +428,7 @@ export default function MesaPage() {
       )}
       {excelIdSeleccionado === null ? (
         <section className="mesa-board" aria-label="Jugadores sentados alrededor de la mesa">
-          <div className="mesa-superficie" aria-hidden="true" />
+          {!fondo && <div className="mesa-superficie" aria-hidden="true" />}
           <div className="mesa-selector-perspectiva">
             <button
               type="button"
@@ -489,12 +521,14 @@ export default function MesaPage() {
                   ? "Personaje pendiente"
                   : tituloPersonaje;
 
+            const rolAqui = miRol?.posicion === asiento.posicion ? miRol : null;
+
+            // El hueco coloca el asiento; dentro van el botón (la carta) y, en
+            // mi asiento de una mesa automática, el icono del rol, que no puede
+            // ir dentro del botón porque también se toca.
             return (
-              <button
-                type="button"
-                className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}${
-                  totalJugadores >= 9 ? " mesa-asiento--compacto" : ""
-                }`}
+              <div
+                className="mesa-asiento-hueco"
                 key={`${asiento.jugadorId}-${indice}`}
                 style={{
                   left: `${x}%`,
@@ -502,8 +536,14 @@ export default function MesaPage() {
                   // El % del translate se mide sobre el propio asiento: ver posicionAsiento.
                   transform: `translate(-${x}%, -${y}%)`,
                   width: `${anchoAsiento}%`,
-                  ...(colorDinastia ? { borderColor: colorDinastia } : {}),
                 }}
+              >
+              <button
+                type="button"
+                className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}${
+                  totalJugadores >= 9 ? " mesa-asiento--compacto" : ""
+                }`}
+                style={colorDinastia ? { borderColor: colorDinastia } : undefined}
                 aria-label={`${etiquetaEstado}${
                   asiento.dinastia ? `, dinastía ${asiento.dinastia}` : ""
                 }, ${asiento.esRey ? "rey " : ""}${asiento.jugadorId}`}
@@ -548,6 +588,14 @@ export default function MesaPage() {
                   {asiento.jugadorId}
                 </span>
               </button>
+              {rolAqui && compartida.mesa && (
+                <IconoRol
+                  rol={rolAqui.rol}
+                  rolOculto={rolAqui.rolOculto}
+                  fase={compartida.mesa.fase}
+                />
+              )}
+              </div>
             );
           })}
         </section>
@@ -564,13 +612,45 @@ export default function MesaPage() {
             }
           >
             {ficha && (
-              <div className="ficha-ilustracion">
+              <button
+                type="button"
+                className="ficha-ilustracion"
+                aria-label={`Ver la ilustración completa de ${nombreEnMesa(ficha)}`}
+                onClick={() => setIlustracionAmpliada(true)}
+              >
+                <IlustracionPersonaje
+                  key={ficha.excelId}
+                  imagen={ficha.imagen}
+                  alt=""
+                  loading="eager"
+                />
+              </button>
+            )}
+            {ficha && ilustracionAmpliada && (
+              // Un toque en cualquier sitio, la ✕ o Escape la cierran. Si la
+              // imagen propia falla, IlustracionPersonaje cae a la silueta.
+              <div
+                className="ficha-ilustracion-completa"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Ilustración de ${nombreEnMesa(ficha)}`}
+                onClick={() => setIlustracionAmpliada(false)}
+              >
                 <IlustracionPersonaje
                   key={ficha.excelId}
                   imagen={ficha.imagen}
                   alt={`Ilustración de ${nombreEnMesa(ficha)}`}
                   loading="eager"
                 />
+                <button
+                  type="button"
+                  className="ficha-ilustracion-cerrar"
+                  aria-label="Cerrar la ilustración"
+                  autoFocus
+                  onClick={() => setIlustracionAmpliada(false)}
+                >
+                  ✕
+                </button>
               </div>
             )}
             <div className="ficha-principal">
@@ -702,7 +782,7 @@ export default function MesaPage() {
                           <p>
                             <a
                               className="ficha-faq-general"
-                              href="/faq.pdf"
+                              href="/docs/faq.pdf"
                               target="_blank"
                               rel="noopener noreferrer"
                             >
@@ -726,6 +806,8 @@ export default function MesaPage() {
                           <dl className="ficha-metadata">
                             <dt>Nombre</dt>
                             <dd>{ficha.nombreDorso?.trim() || "—"}</dd>
+                            <dt>Code</dt>
+                            <dd>{ficha.codigo?.trim() || "—"}</dd>
                             <dt>Servidor</dt>
                             <dd>{ficha.servidor || "—"}</dd>
                             <dt>Expansión</dt>

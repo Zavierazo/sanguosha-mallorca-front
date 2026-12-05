@@ -1253,14 +1253,8 @@ const Ranking = () => {
                     setMesasRonda(resto);
                   }}
                   onCerrarRonda={() => setPaso(3)}
+                  personajes={personajes}
                 />
-                <button
-                  type="button"
-                  className="mt-3 px-3 py-1 text-sm text-gray-600 underline"
-                  onClick={() => setPaso(3)}
-                >
-                  Jugar sin mesa compartida (apuntar los personajes al cerrar la ronda)
-                </button>
               </>
             )}
           </StepContent>
@@ -1303,7 +1297,7 @@ const Ranking = () => {
       </div>
       <p className="mt-4 text-sm">
         <a
-          href="/Puntuaciones_2024_v2.pdf"
+          href="/docs/Puntuaciones_2024_v2.pdf"
           target="_blank"
           rel="noopener noreferrer"
           className="text-blue-600 underline"

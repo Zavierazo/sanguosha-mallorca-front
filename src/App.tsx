@@ -4,6 +4,7 @@ import './App.css';
 import Estadisticas from './Estadisticas';
 import NivelJugadores from './Estadisticas/NivelJugadores';
 import PartidasJugadas from './Estadisticas/PartidasJugadas/PartidasJugadas';
+import PersonajesStats from './Estadisticas/Personajes/PersonajesStats';
 import Home from './Home';
 import Mesa from './Mesa/MesaPage';
 import Ranking from './Ranking';
@@ -29,6 +30,7 @@ function App() {
         <Route path='/estadisticas' element={<Estadisticas />} />
         <Route path='/estadisticas/nivel-jugadores' element={<NivelJugadores />} />
         <Route path='/estadisticas/partidas' element={<PartidasJugadas />} />
+        <Route path='/estadisticas/personajes' element={<PersonajesStats />} />
         <Route
           path='/estadisticas/espia'
           element={

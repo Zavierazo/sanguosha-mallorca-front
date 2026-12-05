@@ -13,6 +13,16 @@
   color: #29251f;
 }
 
+/* Fondo elegido en Gestionar (fondos.ts): cubre toda la pantalla y sustituye
+   al óvalo, que MesaPage deja de pintar. El crema queda de respaldo mientras
+   carga la imagen. Sin background-attachment: fixed, que falla en iOS. */
+.mesa-page--con-fondo {
+  background-color: #fbfaf7;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
+}
+
 .mesa-board {
   position: relative;
   width: min(100%, 1000px);
@@ -102,19 +112,26 @@
    negrita y jugador debajo. El alto de la ilustración sale de la altura de la
    pantalla, y el ancho del asiento se topa con ese alto para que en horizontal
    no quede una franja fina y ancha. */
-.mesa-asiento {
+/* El hueco coloca el asiento en el círculo (left/top/transform/width en línea,
+   ver posicionAsiento) y el botón lo llena. Va aparte para que el icono del
+   rol (.mesa-asiento-rol) pueda colgar de la esquina sin estar dentro del botón. */
+.mesa-asiento-hueco {
   --mesa-alto-ilustracion: clamp(40px, 17dvh, 130px);
   position: absolute;
-  display: flex;
   max-width: min(200px, calc(var(--mesa-alto-ilustracion) * 1.3));
   min-width: 84px;
+}
+
+.mesa-asiento {
+  position: relative;
+  display: flex;
+  width: 100%;
   box-sizing: border-box;
   flex-direction: column;
   justify-content: flex-start;
   align-items: center;
   gap: 0.15rem;
   padding: 0 0 0.35rem;
-  /* left/top/transform los pone MesaPage en línea (ver posicionAsiento). */
   border: 2px solid #d8d0c3;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.96);
@@ -132,6 +149,44 @@
    de dinastias.ts); aquí sólo se engorda el borde para que se note. */
 .mesa-asiento--dinastia {
   border-width: 4px;
+}
+
+/* Mi rol (mesa automática), pequeño y colgando de la esquina de arriba a la
+   derecha de mi asiento. Los iconos son PNG transparentes de proporciones
+   distintas (el ojo es apaisado): se fija el alto y se topa el ancho. El
+   halo blanco los separa de la ilustración que tienen debajo. */
+.mesa-asiento-rol {
+  position: absolute;
+  z-index: 2;
+  top: -1.20rem;
+  right: -0.65rem;
+  display: grid;
+  width: 1.9rem;
+  height: 1.9rem;
+  margin: 0;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  background: none;
+  line-height: 0;
+}
+
+button.mesa-asiento-rol {
+  cursor: pointer;
+}
+
+.mesa-asiento-rol img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff)
+    drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+}
+
+button.mesa-asiento-rol:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+  border-radius: 50%;
 }
 
 /* --- Mesa compartida (?m=): barra, hoja de "Tu personaje" y gestión ------- */
@@ -262,7 +317,16 @@
   font-weight: 400;
 }
 
+/* La fila de palos de cada tabla se queda pegada arriba de la hoja mientras se
+   recorre esa tabla, para no perder a qué palo corresponde cada número. Con
+   border-collapse el borde no viaja con la celda pegada: la línea va en
+   box-shadow, y el fondo opaco tapa los números que pasan por debajo. */
 .mesa-mazo-tabla thead th {
+  position: sticky;
+  top: 0; /* borde del scrollport de .mesa-hoja (el padding no cuenta) */
+  z-index: 1;
+  background: #fffdf8;
+  box-shadow: inset 0 -1px 0 #cfc3ae;
   font-weight: 700;
 }
 
@@ -492,6 +556,57 @@
   box-shadow: inset 0 0 0 2px #302a22;
 }
 
+.mesa-fondos {
+  margin: 0 0 0.9rem;
+  padding: 0;
+  border: none;
+}
+
+.mesa-fondos legend {
+  margin-bottom: 0.35rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.mesa-fondos div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
+  gap: 0.5rem;
+}
+
+.mesa-fondos button {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.3rem;
+  border: 1px solid #d8d0c3;
+  border-radius: 0.6rem;
+  background: white;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.mesa-fondos button[aria-pressed="true"] {
+  background: #f4efe7;
+  box-shadow: inset 0 0 0 2px #302a22;
+}
+
+.mesa-fondos-muestra {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 0.4rem;
+  object-fit: cover;
+}
+
+.mesa-fondos-muestra--vacia {
+  border: 1px solid #d8d0c3;
+  box-sizing: border-box;
+  background: radial-gradient(circle at 45% 38%, #fffdf8, #f1e9d9 78%, #e8dfce);
+}
+
 .mesa-gestion {
   display: grid;
   gap: 0.5rem;
@@ -645,8 +760,11 @@
 }
 
 @media (max-height: 360px) {
-  .mesa-asiento {
+  .mesa-asiento-hueco {
     --mesa-alto-ilustracion: clamp(32px, 13dvh, 48px);
+  }
+
+  .mesa-asiento {
     gap: 0.05rem;
     padding: 0 0 0.2rem;
   }
@@ -668,7 +786,7 @@
    del bloque de max-height: 360px para ganarle la variable. La disposición de
    los asientos en este modo está en FORMA_MESA_HORIZONTAL (mesa.ts). */
 @media (orientation: landscape) {
-  .mesa-asiento {
+  .mesa-asiento-hueco {
     --mesa-alto-ilustracion: clamp(60px, 28dvh, 130px);
     max-width: 84px;
   }
@@ -712,7 +830,64 @@
   position: relative;
   flex: none;
   overflow: hidden;
+  /* Es un <button> (abre la imagen completa): sin estilos de botón. */
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  cursor: zoom-in;
   background: #f1ebe0;
+}
+
+.ficha-ilustracion:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: -3px;
+}
+
+/* La ilustración entera, sin recortar, sobre fondo oscuro. Por encima de la
+   ficha y de sus botones flotantes (z-index 2). */
+.ficha-ilustracion-completa {
+  position: fixed;
+  z-index: 1300;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: rgba(0, 0, 0, 0.85);
+  cursor: zoom-out;
+}
+
+.ficha-ilustracion-completa img {
+  display: block;
+  /* Anula los atributos 350×464 del <img>: cabe entera en la pantalla. */
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.ficha-ilustracion-cerrar {
+  position: absolute;
+  top: max(0.75rem, env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #29251f;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.ficha-ilustracion-cerrar:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .ficha-ilustracion img {
@@ -1125,4 +1300,126 @@
   .ficha-panel-contenido {
     padding: 2rem;
   }
+}
+
+/* --- Mesa con reparto automático: rol y carrusel de la mano ------------- */
+
+/* Con el rol no disponible en este dispositivo, la esquina de arriba a la
+   izquierda lleva el nombre y el aviso debajo. El icono del rol va en el
+   asiento (.mesa-asiento-rol). Va por encima de la regla de recorte del nombre. */
+.mesa-esquina--sup-izq.mesa-rol {
+  flex-direction: column;
+  align-items: flex-start;
+  overflow: visible;
+  white-space: normal;
+}
+
+.mesa-barra .mesa-rol-nombre {
+  max-width: calc(50vw - 0.75rem);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mesa-rol-aviso {
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(255, 248, 225, 0.96);
+  color: #7a5a00;
+  font-size: 0.75rem;
+}
+
+.mesa-carrusel {
+  margin-top: 0.5rem;
+}
+
+.mesa-carrusel-pista {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0 12% 0.5rem;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mesa-carrusel-carta {
+  display: flex;
+  flex: 0 0 76%;
+  max-width: 18rem;
+  flex-direction: column;
+  scroll-snap-align: center;
+  padding: 0.4rem;
+  border: 2px solid #e4dccf;
+  border-radius: 0.8rem;
+  background: white;
+}
+
+.mesa-carrusel-carta--elegida {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px #2563eb inset;
+}
+
+.mesa-carrusel-imagen {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0.55rem;
+  background: #f1ebe0;
+  cursor: zoom-in;
+}
+
+/* La imagen completa, sin recortar (al contrario que en los asientos). */
+.mesa-carrusel-imagen img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 52dvh;
+  object-fit: contain;
+}
+
+.mesa-carrusel-rey {
+  position: absolute;
+  top: 0.3rem;
+  right: 0.3rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(255, 253, 248, 0.92);
+  font-size: 1rem;
+}
+
+.mesa-carrusel-nombre {
+  display: flex;
+  flex-direction: column;
+  margin: 0.4rem 0 0;
+  text-align: center;
+}
+
+.mesa-carrusel-nombre span {
+  color: #6b6257;
+  font-size: 0.8rem;
+}
+
+.mesa-carrusel-carta .mesa-hoja-principal {
+  margin-top: 0.4rem;
+}
+
+.mesa-hoja-principal:disabled {
+  border-color: #b8b2a8;
+  background: #b8b2a8;
+  cursor: default;
+}
+
+.mesa-hoja-enlace {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d4ed8;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
 }

@@ -6,7 +6,7 @@
  * (paso 4) el modal toma de la mesa el rey, el nivel, el ranked y los
  * personajes. Ver ../Mesa/estadoMesa.ts y BD/migration/pg/27_mesas.sql.
  */
-import type { MesaCompartida } from "../Mesa/estadoMesa";
+import type { MesaCompartida, ModoMesa } from "../Mesa/estadoMesa";
 import type { PlayerScore } from "./Ranking";
 
 /** Lo que Ranking guarda de la mesa de una ronda (`mesasRonda-v1`). */
@@ -21,6 +21,8 @@ export interface MesaRondaGuardada {
   nivel: number;
   isRanked: boolean;
   creada: string;
+  /** Sin modo (guardadas antes del reparto automático): la compartida. */
+  modo?: ModoMesa;
 }
 
 export type MesasPorRonda = Record<string, MesaRondaGuardada>;

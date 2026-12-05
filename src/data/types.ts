@@ -133,6 +133,16 @@ export interface Personaje {
    * carta en la BD.
    */
   esStealth?: boolean;
+  /**
+   * Columna opcional `isRuler`: carta del mazo de reyes. En la mesa con reparto
+   * automático el rey recibe 5 de ellas (además de 3 del mazo general).
+   */
+  esRuler?: boolean;
+  /**
+   * Columna opcional `Práctico offline`: si tiene algo escrito, la carta no es
+   * práctica en la mesa física y no entra en el reparto automático.
+   */
+  practicoOffline?: string | null;
   servidor?: string | null;
   expansion?: string | null;
   version?: string | null;

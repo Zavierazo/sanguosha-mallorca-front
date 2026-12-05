@@ -98,6 +98,9 @@ export async function parsearCatalogoPersonajes(
   // Sólo para la Mesa (qué se oculta hasta que su dueño lo revela). Fuera de la
   // clave de la carta: generar_24.py no la lee y no hace falta.
   const columnaStealth = encabezados.indexOf("isStealth");
+  // Sólo para el reparto automático de la Mesa (src/Mesa/reparto.ts).
+  const columnaRuler = encabezados.indexOf("isRuler");
+  const columnaPracticoOffline = encabezados.indexOf("Práctico offline");
   const formatoPorFila = extraerFormatoTextoExcel(archivo, encabezados);
 
   const personajes: Personaje[] = [];
@@ -220,6 +223,9 @@ export async function parsearCatalogoPersonajes(
         columnaNombrePinyin >= 0 ? textoCelda(columnaNombrePinyin) : null,
       imagen: columnaImagen >= 0 ? textoCelda(columnaImagen) : null,
       esStealth: columnaStealth >= 0 ? leerEsStealth(fila[columnaStealth]) : false,
+      esRuler: columnaRuler >= 0 ? leerEsStealth(fila[columnaRuler]) : false,
+      practicoOffline:
+        columnaPracticoOffline >= 0 ? textoCelda(columnaPracticoOffline) : null,
       servidor: textoCelda(columnasFicha.servidor),
       expansion: textoCelda(columnasFicha.expansion),
       version: textoCelda(columnasFicha.version),

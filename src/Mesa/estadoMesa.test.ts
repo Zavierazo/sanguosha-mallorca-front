@@ -1,12 +1,20 @@
+import { readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  IMAGEN_DORSO_ROL,
+  IMAGEN_ROL,
   asientosLibres,
   asientosParaPintar,
   controlesJugador,
   debeReleer,
   estadoAsiento,
+  imagenRol,
   leerIdMesa,
   parsearMesa,
+  parsearMiReparto,
+  puedeElegirDeMano,
   type AsientoCompartido,
 } from "./estadoMesa";
 import { siguienteExcelIdFicha } from "./mesa";
@@ -154,5 +162,64 @@ describe("leerIdMesa", () => {
     expect(leerIdMesa("?m=123")).toBeNull();
     // Sin `m` (p. ej. un enlace del formato antiguo, ya retirado).
     expect(leerIdMesa("?jugadores=[]")).toBeNull();
+  });
+});
+
+describe("mesa con reparto automático", () => {
+  const cinco = [0, 1, 2, 3, 4].map((p) => asiento(p));
+
+  // Una mesa de un servidor sin el script 29 no trae `modo`: tiene que seguir
+  // siendo la compartida, o la web pediría rol y mano a quien no los tiene.
+  it("parsearMesa lee el modo, con la compartida por defecto", () => {
+    expect(parsearMesa(respuesta(cinco))?.modo).toBe("compartida");
+    expect(parsearMesa(respuesta(cinco, { modo: "automatico" }))?.modo).toBe("automatico");
+    expect(parsearMesa(respuesta(cinco, { modo: "otro" }))?.modo).toBe("compartida");
+  });
+
+  // Tras liberar el asiento, el número de cartas delataría el rol: con
+  // rol_oculto no se devuelve ni rol ni mano aunque llegaran.
+  it("parsearMiReparto oculta todo con rol_oculto y rechaza lo que no entiende", () => {
+    expect(parsearMiReparto({ rol: "A", mano: [3, 4, 5, 6, 7], mano_rey: [], rol_oculto: false }))
+      .toEqual({ rol: "A", mano: [3, 4, 5, 6, 7], manoRey: [], rolOculto: false });
+    expect(parsearMiReparto({ rol: "V", mano: [1, 2, 3], rol_oculto: true }))
+      .toEqual({ rol: null, mano: [], manoRey: [], rolOculto: true });
+    expect(parsearMiReparto(null)).toBeNull();
+    expect(parsearMiReparto({ rol: "X", mano: [1] })).toBeNull();
+  });
+
+  it("imagenRol: rol mientras se elige, dorso al revelar salvo mientras se mira", () => {
+    expect(imagenRol("R", "eligiendo", false)).toBe(IMAGEN_ROL.R);
+    expect(imagenRol("A", "revelada", false)).toBe(IMAGEN_DORSO_ROL);
+    expect(imagenRol("A", "revelada", true)).toBe(IMAGEN_ROL.A);
+    expect(imagenRol(null, "eligiendo", true)).toBe(IMAGEN_DORSO_ROL);
+  });
+
+  // Protege contra mover o renombrar una imagen de public/ sin tocar la
+  // constante: el Worker sirve en modo SPA, así que una ruta mala no da 404 y
+  // la Mesa enseña una imagen rota sin ningún error. Se compara con el listado
+  // de la carpeta y no con existsSync porque Windows no distingue mayúsculas y
+  // Cloudflare sí.
+  it("las imágenes de rol existen en public/ con las mayúsculas exactas", () => {
+    const publica = join(dirname(fileURLToPath(import.meta.url)), "../../public");
+    for (const ruta of [...Object.values(IMAGEN_ROL), IMAGEN_DORSO_ROL]) {
+      let carpeta = publica;
+      for (const tramo of ruta.split("/")) {
+        expect(readdirSync(carpeta), ruta).toContain(tramo);
+        carpeta = join(carpeta, tramo);
+      }
+    }
+  });
+
+  // Un rey stealth ya ha elegido aunque la mesa no enseñe su carta (oculto):
+  // sin mirar `oculto`, el resto se quedaría esperando para siempre.
+  it("puedeElegirDeMano: primero el rey, también si su carta es stealth", () => {
+    const sinRey = parsearMesa(respuesta(cinco))!;
+    expect(puedeElegirDeMano(sinRey, 1)).toEqual({ puede: true, motivo: null });
+    expect(puedeElegirDeMano(sinRey, 0)).toEqual({ puede: false, motivo: "esperaRey" });
+    const reyStealth = parsearMesa(
+      respuesta(cinco.map((a) => (a.posicion === 1 ? { ...a, oculto: true, listo: true } : a)))
+    )!;
+    expect(puedeElegirDeMano(reyStealth, 0)).toEqual({ puede: true, motivo: null });
+    expect(puedeElegirDeMano(reyStealth, 1)).toEqual({ puede: false, motivo: "reyYaEligio" });
   });
 });

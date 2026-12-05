@@ -28,10 +28,17 @@ export interface AsientoCompartido {
   esLe?: boolean;
 }
 
+/**
+ * "compartida": cada jugador apunta el personaje que eligió offline.
+ * "automatico": la BD reparte rol y mano a cada uno (script 29).
+ */
+export type ModoMesa = "compartida" | "automatico";
+
 export interface MesaCompartida {
   id: string;
   canal: string;
   version: number;
+  modo: ModoMesa;
   nivel: number;
   isRanked: boolean;
   numPartida: number | null;
@@ -110,6 +117,8 @@ export function parsearMesa(json: unknown): MesaCompartida | null {
     id: m.id.toLowerCase(),
     canal: m.canal.toLowerCase(),
     version,
+    // Sin `modo` (servidor anterior al 29) la mesa es la compartida.
+    modo: m.modo === "automatico" ? "automatico" : "compartida",
     nivel,
     isRanked: m.is_ranked !== false,
     numPartida: entero(m.num_partida),
@@ -182,6 +191,96 @@ export interface MiAsiento {
   posicion: number;
   excelId: number | null;
   dinastia: DinastiaLE | null;
+  /**
+   * Sólo en la mesa con reparto automático: la clave del asiento que devolvió
+   * reclamar_asiento_reparto. Es lo que deja leer el rol y la mano propios.
+   */
+  clave?: string;
+}
+
+/** Los roles, con los códigos de la BD (puntuaciones.rol). */
+export type RolMesa = "R" | "L" | "V" | "A";
+
+/** Lo que leer_mi_asiento devuelve del asiento propio (mesa automática). */
+export interface MiReparto {
+  /** null si el asiento se liberó tras repartir (rolOculto). */
+  rol: RolMesa | null;
+  /** La mano del mazo general. */
+  mano: number[];
+  /** Sólo el rey: sus cartas del mazo de reyes. */
+  manoRey: number[];
+  /** El asiento se liberó después de repartir: ni rol ni mano a la vista. */
+  rolOculto: boolean;
+}
+
+const listaEnteros = (v: unknown): number[] =>
+  Array.isArray(v)
+    ? v.filter((x): x is number => entero(x) !== null && (x as number) > 0)
+    : [];
+
+/** Null si la clave ya no vale (asiento liberado) o la mesa no existe. */
+export function parsearMiReparto(json: unknown): MiReparto | null {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
+  const r = json as Record<string, unknown>;
+  const rolOculto = r.rol_oculto === true;
+  const rol = r.rol === "R" || r.rol === "L" || r.rol === "V" || r.rol === "A" ? r.rol : null;
+  if (!rolOculto && rol === null) return null;
+  return {
+    rol: rolOculto ? null : rol,
+    mano: rolOculto ? [] : listaEnteros(r.mano),
+    manoRey: rolOculto ? [] : listaEnteros(r.mano_rey),
+    rolOculto,
+  };
+}
+
+/**
+ * Las imágenes de `public/img/roles/`, relativas a `BASE_URL` (sin `/` delante).
+ * Respetar las mayúsculas: Cloudflare las distingue. Un test comprueba que los
+ * ficheros existen, porque con el modo SPA una ruta mala no da 404.
+ */
+export const IMAGEN_ROL: Readonly<Record<RolMesa, string>> = {
+  R: "img/roles/King-icon.png",
+  L: "img/roles/Loyalist-icon.png",
+  V: "img/roles/Rebel-icon.png",
+  A: "img/roles/Spy-icon.png",
+};
+/** La máscara: el rol tapado (mesa revelada, o rol desconocido en este dispositivo). */
+export const IMAGEN_DORSO_ROL = "img/roles/Mask-icon.png";
+export const NOMBRE_ROL: Readonly<Record<RolMesa, string>> = {
+  R: "Rey",
+  L: "Leal",
+  V: "Rebelde",
+  A: "Espía",
+};
+
+/**
+ * Qué icono de rol se enseña en el asiento propio: el rol mientras se elige;
+ * la máscara en cuanto la mesa se revela (salvo los segundos en que el jugador
+ * la toca para mirarlo); y siempre la máscara si este dispositivo no conoce el rol.
+ */
+export function imagenRol(rol: RolMesa | null, fase: FaseMesa, mirando: boolean): string {
+  if (rol === null) return IMAGEN_DORSO_ROL;
+  return fase === "revelada" && !mirando ? IMAGEN_DORSO_ROL : IMAGEN_ROL[rol];
+}
+
+/**
+ * ¿Puede elegir ya de su mano? El rey, mientras no haya elegido (después, su
+ * carta sólo se cambia desde Gestionar); el resto, cuando ya ha elegido el
+ * rey. La BD lo comprueba igual (elegir_de_mano): esto sólo decide los botones.
+ */
+export function puedeElegirDeMano(
+  mesa: Pick<MesaCompartida, "rey" | "asientos">,
+  miPosicion: number
+): { puede: boolean; motivo: "esperaRey" | "reyYaEligio" | null } {
+  const rey = mesa.asientos.find((a) => a.posicion === mesa.rey);
+  if (miPosicion === mesa.rey) {
+    return rey?.excelId != null || rey?.oculto
+      ? { puede: false, motivo: "reyYaEligio" }
+      : { puede: true, motivo: null };
+  }
+  return rey?.excelId != null || rey?.oculto
+    ? { puede: true, motivo: null }
+    : { puede: false, motivo: "esperaRey" };
 }
 
 /** Qué enseña el panel "Tu personaje". */
@@ -232,6 +331,7 @@ export function leerMiAsiento(mesaId: string): MiAsiento | null {
     posicion: a.posicion,
     excelId: entero(a.excelId),
     dinastia: esDinastiaLEValida(a.dinastia) ? a.dinastia : null,
+    ...(esUuid(a.clave) ? { clave: a.clave } : {}),
   };
 }
 
