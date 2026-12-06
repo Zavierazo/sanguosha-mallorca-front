@@ -243,6 +243,24 @@ describe("desgloseJugador", () => {
     expect(d.mejorWinrate).toHaveLength(10);
   });
 
+  // «Ver todas»: los totales dicen cuántas hay detrás del corte (el botón
+  // enseña ese número), y alargar la lista no reordena las 10 primeras.
+  it("totales sin cortar; con n = Infinity, todas y las 10 primeras iguales", () => {
+    // 14 cartas: 12 con 3 partidas (llegan al mínimo) y 2 con 1.
+    const filas = Array.from({ length: 14 }, (_, i) =>
+      fila({ personaje_id: i + 1, partidas: i < 12 ? 3 : 1, ganadas: i % 4 === 0 ? 1 : i % 3 })
+    );
+    const corta = desgloseJugador(filas, "Ana", 3, 10);
+    const entera = desgloseJugador(filas, "Ana", 3, Infinity);
+    expect([corta.totalMasJugadas, corta.totalMejorWinrate]).toEqual([14, 12]);
+    expect([entera.totalMasJugadas, entera.totalMejorWinrate]).toEqual([14, 12]);
+    expect(entera.masJugadas).toHaveLength(14);
+    expect(entera.mejorWinrate).toHaveLength(12);
+    const ids = (cs: { personajeId: number }[]) => cs.map((c) => c.personajeId);
+    expect(ids(entera.masJugadas.slice(0, 10))).toEqual(ids(corta.masJugadas));
+    expect(ids(entera.mejorWinrate.slice(0, 10))).toEqual(ids(corta.mejorWinrate));
+  });
+
   // Acoplamiento: la tabla (porJugador) y el desglose ordenan con los mismos
   // criterios. Si uno cambia sin el otro, el primero del desglose dejaría de
   // ser la carta que la fila del jugador enseña justo encima.

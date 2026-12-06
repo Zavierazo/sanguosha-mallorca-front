@@ -3,16 +3,16 @@ import React from "react";
 /**
  * El aviso de "no se ha podido hablar con la base de datos", con reintento.
  *
- * Está compartido porque las cuatro pantallas que leen de Supabase tienen que
+ * Está compartido porque todas las pantallas que leen de Supabase tienen que
  * contar lo mismo, y antes cada una lo decía a su manera (o no lo decía). Al ser
  * uno solo, el texto y la forma de reintentar se corrigen en un sitio.
  *
  * Reintentar es volver a lanzar la consulta, no recargar la página. La página
  * también valdría en las pantallas de informes, pero no en el generador de
  * puntuaciones: allí hay estado que no se guarda en el navegador (el orden de
- * introducción de los jugadores, y con él "Restore Original Order", y el nivel
- * elegido a mano) y recargar lo tiraría. Además volvería a bajar el bundle justo
- * cuando la red es lo que está fallando.
+ * introducción de los jugadores, y con él "Restore Original Order") y recargar
+ * lo tiraría. Además volvería a bajar la página justo cuando la red es lo que
+ * está fallando.
  */
 export interface ErrorConexionProps {
   /**

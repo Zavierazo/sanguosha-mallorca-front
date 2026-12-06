@@ -1,46 +1,72 @@
-# Getting Started with Create React App
+# Sanguosha Mallorca: web
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+La web del grupo de Sanguosha de Mallorca, publicada en
+<https://mallorca.sanguosha.es>:
 
-## Available Scripts
+- **Ranking** (`/ranking`): apuntar las rondas de una sesión, guardarlas en la
+  base de datos (organizadores) o compartirlas como Raw Data.
+- **Mesa** (`/mesa?m=…`): la mesa compartida de cada ronda, donde cada jugador
+  elige su personaje desde el móvil, y las fichas de personaje.
+- **Estadísticas** (`/estadisticas`, `/torneos` y las páginas de
+  `/estadisticas/…`).
 
-In the project directory, you can run:
+React 19, Vite, MUI 7, Tailwind 4 y TypeScript. Los datos están en Supabase;
+el catálogo de personajes es el Excel `public/characters.xlsm`, que la web
+descarga y lee en el navegador.
 
-### `npm start`
+## Arrancar en local
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in the browser.
+Hace falta Node 24 (el mismo que el CI).
 
-The page will reload if you make edits.\
-You will also see any lint errors in the console.
+```sh
+npm ci
+npm start
+```
 
-### `npm test`
+Se abre en <http://localhost:5174>. El `.env` del repo ya trae la URL de
+Supabase y la clave publicable; las dos son públicas por diseño (van en el
+código que descarga el navegador). Para otro proyecto, copia `.env.example` a
+`.env` y rellénalo. **No pongas ningún secreto en ninguna variable `VITE_`:**
+acaba en el navegador.
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## Scripts
 
-### `npm run build`
+| Script | Qué hace |
+|---|---|
+| `npm start` | servidor de desarrollo de Vite (puerto 5174) |
+| `npm run build` | compila a `build/` |
+| `npm run preview` | sirve `build/` para probarlo |
+| `npm test` | los tests (Vitest), una pasada |
+| `npm run test:watch` | los tests en modo vigilancia |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | comprueba los tipos (`vite build` no lo hace) |
+| `npm run build:cloudflare` | tipos, tests y compilación: lo que corre Cloudflare antes de publicar |
+| `npm run wrangler:dev` | sirve `build/` con Wrangler, con las cabeceras de `_headers` |
+| `npm run wrangler:deploy` | `build:cloudflare` y publica desde este PC |
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+El CI de GitHub (`.github/workflows/build.yml`) pasa lint, tipos, tests y
+compilación en cada push y pull request a `main`. No publica.
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+## Publicar
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+La web es un Worker de Cloudflare con recursos estáticos
+(`wrangler.jsonc`: sirve `build/`, y cualquier ruta desconocida devuelve
+`index.html`). Se publica con **Workers Builds** al hacer push a `main`:
 
-### `npm run eject`
+- Comando de compilación: `npm run build:cloudflare`. Si fallan los tipos o un
+  test, no se publica.
+- Comando de despliegue: `npx wrangler deploy`.
 
-**Note: this is a one-way operation. Once you `eject`, you can’t go back!**
+Workers Builds no lee el `build.command` de `wrangler.jsonc`: los dos comandos
+se configuran en el panel de Cloudflare (Workers & Pages >
+sanguosha-mallorca-front > Settings > Build).
 
-If you aren’t satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+`public/_headers` fija la caché: los ficheros de `/assets/` llevan un hash en
+el nombre y se guardan un año; el resto (`index.html`, `characters.xlsm`, los
+PDF) se revalida en cada visita, para que una publicación se vea al recargar.
+No pongas una caché larga a ficheros sin hash.
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you’re on your own.
+## Base de datos
 
-You don’t have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn’t feel obligated to use this feature. However we understand that this tool wouldn’t be useful if you couldn’t customize it when you are ready for it.
-
-## Learn More
-
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
-
-To learn React, check out the [React documentation](https://reactjs.org/).
+El esquema, las funciones y las migraciones viven en otro repositorio (`BD`).
+Tras un cambio de esquema hay que regenerar `src/supabase/database.types.ts`.

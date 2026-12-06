@@ -96,6 +96,7 @@ export type Database = {
         Row: {
           creation_user: string | null
           fecha: string | null
+          huella_envio: string | null
           is_ranked: boolean | null
           nivel: number | null
           num_partida: number
@@ -104,6 +105,7 @@ export type Database = {
         Insert: {
           creation_user?: string | null
           fecha?: string | null
+          huella_envio?: string | null
           is_ranked?: boolean | null
           nivel?: number | null
           num_partida: number
@@ -112,6 +114,7 @@ export type Database = {
         Update: {
           creation_user?: string | null
           fecha?: string | null
+          huella_envio?: string | null
           is_ranked?: boolean | null
           nivel?: number | null
           num_partida?: number

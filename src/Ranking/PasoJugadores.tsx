@@ -1,5 +1,6 @@
 import React from "react";
 import CreatableSelect from "react-select/creatable";
+import CampoNumero from "../ui/CampoNumero";
 import type { OpcionJugador } from "./cacheJugadores";
 import type { TournamentData } from "./tipos";
 
@@ -27,6 +28,8 @@ interface PasoJugadoresProps {
   /** El torneo que ya jugó esta mesa, o null. */
   torneoActivo: TournamentData | null;
   onContinuarTorneo: () => void;
+  /** Se están leyendo las rondas del torneo: el botón espera. */
+  cargandoTorneo: boolean;
   hayJugadores: boolean;
   onSiguiente: () => void;
 }
@@ -52,19 +55,19 @@ const PasoJugadores = ({
   onRestaurarOrden,
   torneoActivo,
   onContinuarTorneo,
+  cargandoTorneo,
   hayJugadores,
   onSiguiente,
 }: PasoJugadoresProps) => (
   <>
     <div className="flex items-center justify-center gap-2 mb-4">
-      <input
+      <CampoNumero
         id="monthsFilter"
         name="monthsFilter"
-        type="number"
-        min="1"
-        max="120"
-        value={meses}
-        onChange={(e) => onCambiarMeses(Math.max(1, Math.min(120, parseInt(e.target.value) || 3)))}
+        min={1}
+        max={120}
+        valor={meses}
+        onCambiar={onCambiarMeses}
         className="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
         title="Número de meses hacia atrás para filtrar jugadores"
       />
@@ -73,7 +76,7 @@ const PasoJugadores = ({
         type="button"
         className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300"
         onClick={onActualizar}
-        title="Volver a leer jugadores, niveles y torneos de la base de datos"
+        title="Volver a leer jugadores, niveles y torneos de la base de datos (y la lista de personajes, si no llegó)"
         disabled={estadoActualizacion === 'updating'}
       >
         🔄 Actualizar jugadores
@@ -156,10 +159,11 @@ const PasoJugadores = ({
         {(torneoActivo.scoringSystem === '2024-01-01' || torneoActivo.scoringSystem === null) && (
           <button
             type="button"
-            className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300"
+            className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300 disabled:bg-gray-400"
             onClick={onContinuarTorneo}
+            disabled={cargandoTorneo}
           >
-            🏆 Continue Tournament
+            {cargandoTorneo ? "🏆 Cargando…" : "🏆 Continue Tournament"}
           </button>
         )}
         {torneoActivo.scoringSystem === '2021-04-01' && (

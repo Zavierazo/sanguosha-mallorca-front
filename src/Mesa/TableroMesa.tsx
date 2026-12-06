@@ -24,7 +24,7 @@ interface TableroMesaProps {
   /**
    * El menú de perspectiva. Vive en MesaPage y no aquí: el tablero se
    * desmonta al abrir una ficha, y al volver el menú tiene que seguir como
-   * estaba (y su Escape, que está en MesaPage, sigue activo con la ficha).
+   * estaba. Su Escape está en MesaPage y no actúa con la ficha abierta.
    */
   selectorPerspectivaAbierto: boolean;
   setSelectorPerspectivaAbierto: Dispatch<SetStateAction<boolean>>;

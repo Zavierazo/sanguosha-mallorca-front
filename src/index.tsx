@@ -13,11 +13,17 @@ import { BrowserRouter } from 'react-router-dom';
  * entrar en bucle.
  *
  * Recargar pierde lo que no está en localStorage (el orden de introducción de
- * Ranking, la fecha de un Raw Data importado), pero sólo pasa al navegar a
- * una página que esta pestaña aún no había cargado.
+ * Ranking), pero sólo pasa al navegar a una página que esta pestaña aún no
+ * había cargado.
+ *
+ * Sin conexión no se recarga: el fallo no es de versión, y recargar cambiaría
+ * la web por la página de error del navegador. El error sigue su camino y lo
+ * enseña ErrorCargaPagina (App.tsx), con un botón para recargar cuando vuelva
+ * la red. Lo mismo cuando se deja de recargar para no entrar en bucle.
  */
 const CLAVE_RECARGA = 'recargaPorTrozo-v1';
 window.addEventListener('vite:preloadError', (evento) => {
+  if (navigator.onLine === false) return;
   let ultima = 0;
   try {
     ultima = Number(window.sessionStorage.getItem(CLAVE_RECARGA)) || 0;

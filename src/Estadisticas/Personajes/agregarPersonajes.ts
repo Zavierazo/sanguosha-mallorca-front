@@ -16,7 +16,8 @@ import type { Personaje } from "../../data";
  * - "Más jugado": más partidas, luego más ganadas, luego nombre.
  * - La tabla por jugador sólo lleva a los activos; el top, a todos.
  * - El desglose de un jugador (`desgloseJugador`) repite los dos criterios de
- *   la tabla con 10 cartas por lista y el mismo mínimo.
+ *   la tabla con 10 cartas por lista (o todas, con «Ver todas») y el mismo
+ *   mínimo: «todas» en el win-rate son las que llegan al mínimo.
  */
 
 export type Rol = "R" | "L" | "V" | "A";
@@ -150,13 +151,19 @@ export interface DesgloseJugador {
   masJugadas: EstadisticaCarta[];
   /** Sólo cartas con al menos `minimo` partidas, con el criterio de «Mejor win-rate». */
   mejorWinrate: EstadisticaCarta[];
+  /** Cuántas cartas tendría `masJugadas` sin cortar: todas las que ha jugado. */
+  totalMasJugadas: number;
+  /** Cuántas tendría `mejorWinrate` sin cortar: las que llegan al mínimo. */
+  totalMejorWinrate: number;
 }
 
 /**
  * El desglose de un jugador: sus `n` cartas más jugadas y sus `n` de mejor
- * win-rate. Usa los mismos criterios de orden que `porJugador`, así que la
- * primera de cada lista es la que la tabla enseña para ese jugador. El nombre
- * se compara tal cual: sale de las propias filas (ver `buscarJugador`).
+ * win-rate (`n = Infinity` para todas; el botón «Ver todas» de la página).
+ * Usa los mismos criterios de orden que `porJugador`, así que la primera de
+ * cada lista es la que la tabla enseña para ese jugador, y el orden no
+ * depende de `n`. El nombre se compara tal cual: sale de las propias filas
+ * (ver `buscarJugador`).
  */
 export function desgloseJugador(
   filas: readonly FilaPersonajeJugador[],
@@ -165,12 +172,13 @@ export function desgloseJugador(
   n = 10
 ): DesgloseJugador {
   const cartas = sumarPorCarta(filas.filter((f) => f.jugador === jugador));
+  const masJugadas = [...cartas].sort(porMasJugado);
+  const mejorWinrate = cartas.filter((c) => c.partidas >= minimo).sort(porWinrate);
   return {
-    masJugadas: [...cartas].sort(porMasJugado).slice(0, n),
-    mejorWinrate: cartas
-      .filter((c) => c.partidas >= minimo)
-      .sort(porWinrate)
-      .slice(0, n),
+    masJugadas: masJugadas.slice(0, n),
+    mejorWinrate: mejorWinrate.slice(0, n),
+    totalMasJugadas: masJugadas.length,
+    totalMejorWinrate: mejorWinrate.length,
   };
 }
 

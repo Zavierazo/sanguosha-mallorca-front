@@ -74,8 +74,6 @@ export interface Matriz {
  * Los años de las columnas salen de los propios datos, no de un rango fijo.
  */
 export function pivotarPorAnyo(filas: FilaAnyo[]): Matriz {
-  // Array.from y no spread: el tsconfig compila a un target sin iteración de
-  // Set/Map.
   const anyos = Array.from(new Set(filas.map((f) => f.anyo))).sort(
     (a, b) => a - b
   );

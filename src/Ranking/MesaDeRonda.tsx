@@ -94,9 +94,9 @@ export default function MesaDeRonda({
   useEffect(() => {
     if (!nivelTocado) setNivel(nivelInicial);
   }, [nivelInicial, nivelTocado]);
-  useEffect(() => {
-    setRey(reyPorDefecto(ronda, jugadores.length));
-  }, [ronda, jugadores.length]);
+  // El rey no necesita efecto: Ranking monta un MesaDeRonda nuevo (`key`) al
+  // cambiar la ronda, los jugadores o su orden, y el useState de arriba vuelve
+  // a proponer el jugador del puesto de la ronda.
   useEffect(
     () => () => {
       if (temporizador.current !== null) window.clearTimeout(temporizador.current);
@@ -338,7 +338,7 @@ export default function MesaDeRonda({
               <>
                 {" "}· nivel {formatearNivel(mesa.nivel)}
                 {mesa.isRanked ? "" : " · no ranked"} · rey{" "}
-                <strong>{mesa.asientos[mesa.rey]?.jugador}</strong>
+                <strong>{mesa.asientos.find((a) => a.posicion === mesa.rey)?.jugador}</strong>
               </>
             ) : null}
           </p>

@@ -4,6 +4,7 @@ import Navbar from "../../Navbar";
 import { getSupabase, isSupabaseConfigured } from "../../supabase/client";
 import { fetchAllPages } from "../../data/supabaseSource";
 import { describeError, type Personaje } from "../../data";
+import CampoNumero from "../../ui/CampoNumero";
 import ErrorConexion from "../../ui/ErrorConexion";
 import MiniaturaPersonaje from "./MiniaturaPersonaje";
 import CeldaWinrate from "./CeldaWinrate";
@@ -23,11 +24,8 @@ import {
 import {
   MESES_MAX,
   MESES_MIN,
-  MESES_POR_DEFECTO,
   MINIMO_MAX,
   MINIMO_MIN,
-  MINIMO_POR_DEFECTO,
-  acotar,
   conFiltros,
   leerFiltros,
   type FiltrosPersonajes,
@@ -46,9 +44,11 @@ import {
  *
  * Pulsar un jugador de la tabla por jugador despliega bajo su fila sus 10
  * cartas más jugadas y las 10 de mejor win-rate (./DesgloseJugador.tsx), de
- * las mismas filas, sin otra consulta. El jugador abierto, los meses y el
- * mínimo van en la URL (./urlPersonajes.ts) para que volver de una ficha lo
- * deje todo como estaba; la URL es la única fuente de los tres.
+ * las mismas filas, sin otra consulta; «Ver todas» despliega las dos listas
+ * enteras (en el win-rate, las que llegan al mínimo). El jugador abierto, los
+ * meses, el mínimo y «Ver todas» van en la URL (./urlPersonajes.ts) para que
+ * volver de una ficha lo deje todo como estaba; la URL es su única fuente.
+ * Abrir otro jugador o cerrarlo vuelve a 10.
  *
  * No usa ../comun/graficos.tsx a propósito: importa @mui/x-charts, que esta
  * página no necesita.
@@ -94,7 +94,7 @@ const claseColumnaFija = "sticky left-0 z-10 bg-white";
 const PersonajesStats = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { jugador: jugadorPedido, meses, minimo } = leerFiltros(location.search);
+  const { jugador: jugadorPedido, meses, minimo, todas } = leerFiltros(location.search);
   // `replace`: cambiar un filtro o abrir un jugador no deja una entrada en el
   // historial (atrás tiene que salir de la página, no deshacer clics).
   const cambiarFiltros = (cambios: Partial<FiltrosPersonajes>) => {
@@ -183,8 +183,11 @@ const PersonajesStats = () => {
   // escrito) se ignora: no se abre nada.
   const abierto = buscarJugador(jugadores, jugadorPedido);
   const desglose = useMemo(
-    () => (abierto === null ? null : desgloseJugador(filas, abierto, minimo, TAMANO_TOP)),
-    [filas, abierto, minimo]
+    () =>
+      abierto === null
+        ? null
+        : desgloseJugador(filas, abierto, minimo, todas ? Infinity : TAMANO_TOP),
+    [filas, abierto, minimo, todas]
   );
 
   // Al volver de una ficha la página se monta otra vez arriba del todo: en
@@ -203,6 +206,19 @@ const PersonajesStats = () => {
     ultimoDesplazado.current = abierto;
     filaAbierta.current?.scrollIntoView({ block: inicial ? "start" : "nearest" });
   }, [cargando, abierto]);
+
+  // Al plegar «Ver todas» desde el final de una lista larga, la página se
+  // acorta y se quedaría mirando otra sección: se vuelve a la fila del
+  // jugador. Sólo al plegar el mismo jugador; cambiar de jugador ya lo
+  // resuelve el efecto de arriba.
+  const anterior = useRef({ abierto, todas });
+  useEffect(() => {
+    const antes = anterior.current;
+    anterior.current = { abierto, todas };
+    if (antes.todas && !todas && antes.abierto === abierto) {
+      filaAbierta.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [abierto, todas]);
 
   const miniatura = (carta: EstadisticaCarta) => (
     <MiniaturaPersonaje
@@ -237,17 +253,12 @@ const PersonajesStats = () => {
               <label htmlFor="minimoPartidas" className="text-sm font-semibold text-slate-700">
                 Mínimo de partidas para el win-rate
               </label>
-              <input
+              <CampoNumero
                 id="minimoPartidas"
-                type="number"
-                min={1}
-                max={50}
-                value={minimo}
-                onChange={(e) =>
-                  cambiarFiltros({
-                    minimo: acotar(e.target.value, MINIMO_MIN, MINIMO_MAX, MINIMO_POR_DEFECTO),
-                  })
-                }
+                min={MINIMO_MIN}
+                max={MINIMO_MAX}
+                valor={minimo}
+                onCambiar={(n) => cambiarFiltros({ minimo: n })}
                 className={campo}
                 title="Una carta con menos partidas no entra en el top ni como mejor win-rate"
               />
@@ -256,17 +267,12 @@ const PersonajesStats = () => {
               <label htmlFor="mesesActividad" className="text-sm font-semibold text-slate-700">
                 Jugadores que han jugado en los últimos
               </label>
-              <input
+              <CampoNumero
                 id="mesesActividad"
-                type="number"
-                min={1}
-                max={120}
-                value={meses}
-                onChange={(e) =>
-                  cambiarFiltros({
-                    meses: acotar(e.target.value, MESES_MIN, MESES_MAX, MESES_POR_DEFECTO),
-                  })
-                }
+                min={MESES_MIN}
+                max={MESES_MAX}
+                valor={meses}
+                onCambiar={(n) => cambiarFiltros({ meses: n })}
                 className={campo}
                 title="Sólo para la tabla por jugador"
               />
@@ -369,7 +375,7 @@ const PersonajesStats = () => {
                     la carta con la que tiene mejor win-rate (al menos {minimo}{" "}
                     {minimo === 1 ? "partida" : "partidas"} con ella). Pulsa un
                     jugador para ver sus {TAMANO_TOP} cartas más jugadas y sus{" "}
-                    {TAMANO_TOP} de mejor win-rate.
+                    {TAMANO_TOP} de mejor win-rate, o todas con «Ver todas».
                   </>
                 }
               >
@@ -415,7 +421,10 @@ const PersonajesStats = () => {
                                   >
                                     <button
                                       type="button"
-                                      onClick={() => cambiarFiltros({ jugador: esAbierto ? null : j.jugador })}
+                                      // Otro jugador (o cerrar) vuelve a 10 por lista.
+                                      onClick={() =>
+                                        cambiarFiltros({ jugador: esAbierto ? null : j.jugador, todas: false })
+                                      }
                                       aria-expanded={esAbierto}
                                       aria-controls={esAbierto ? idDesglose : undefined}
                                       title={esAbierto ? "Cerrar el desglose" : `Ver las cartas de ${j.jugador}`}
@@ -464,6 +473,9 @@ const PersonajesStats = () => {
                                           desglose={desglose}
                                           minimo={minimo}
                                           miniatura={miniatura}
+                                          tamano={TAMANO_TOP}
+                                          todas={todas}
+                                          onCambiarTodas={(t) => cambiarFiltros({ todas: t })}
                                         />
                                       </div>
                                     </td>

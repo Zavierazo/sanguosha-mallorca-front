@@ -56,16 +56,43 @@ interface GuardarPartidaProps {
   descripcion: string;
   fecha: string;
   scoringSystem: string;
-  /** Se llama tras un alta correcta, para fijar la continuación del torneo. */
-  onGuardado: (resultado: CrearTorneoResultado) => void;
+  /**
+   * Se llama tras un alta correcta (también si era `repetido`), para fijar la
+   * continuación del torneo. `sinCambios`: lo que hay en pantalla es lo que se
+   * acaba de guardar (nadie tocó nada mientras se enviaba), así que Ranking
+   * puede marcar esas rondas como ya guardadas.
+   */
+  onGuardado: (resultado: CrearTorneoResultado, sinCambios: boolean) => void;
 }
 
 /**
- * "okConCambios": se guardó, pero mientras se enviaba alguien cambió los datos
- * de la pantalla. Lo guardado es lo que había al pulsar, no lo que se ve, así
- * que no se dice "Guardado" y el botón no se queda deshabilitado.
+ * El último guardado de este componente. Se enseña mientras la pantalla siga
+ * en ese torneo (ver `resultado` abajo), aunque cambien los datos: al guardar,
+ * Ranking marca las rondas como guardadas y la firma cambia justo después.
  */
-type Estado = "idle" | "enviando" | "ok" | "okConCambios" | "error";
+interface UltimoGuardado {
+  resultado: CrearTorneoResultado;
+  /** Se cambió algo mientras se enviaba: lo de la pantalla no es lo guardado. */
+  conCambios: boolean;
+}
+
+/**
+ * Los nombres que no están en la base de datos, con la mesa para la que se
+ * comprobaron. Mientras la comprobación de la mesa actual no ha llegado, no se
+ * sabe qué nombres son nuevos.
+ */
+interface Desconocidos {
+  claveJugadores: string;
+  nombres: string[];
+}
+
+/**
+ * "ok": lo de la pantalla está guardado tal cual (el botón dice "Guardado" y
+ * no deja repetir). Vuelve a "idle" en cuanto cambia la firma. Si se cambió
+ * algo mientras se enviaba se queda en "idle": lo guardado es lo que había al
+ * pulsar, no lo que se ve (lo dice el aviso amarillo de `UltimoGuardado`).
+ */
+type Estado = "idle" | "enviando" | "ok" | "error";
 
 /**
  * El aviso al grupo de Telegram, aparte del estado de guardado.
@@ -95,9 +122,14 @@ const GuardarPartida = ({
 }: GuardarPartidaProps) => {
   const [estado, setEstado] = useState<Estado>("idle");
   const [mensaje, setMensaje] = useState<string | null>(null);
-  const [resultado, setResultado] = useState<CrearTorneoResultado | null>(null);
-  const [nuevos, setNuevos] = useState<string[]>([]);
-  const [confirmarNuevos, setConfirmarNuevos] = useState<boolean>(false);
+  const [ultimoGuardado, setUltimoGuardado] = useState<UltimoGuardado | null>(null);
+  const [desconocidos, setDesconocidos] = useState<Desconocidos | null>(null);
+  /**
+   * La lista de nombres nuevos (`claveNuevos`) que se confirmó con la casilla,
+   * o null. La confirmación vale sólo para esos nombres: otra lista (otra
+   * errata, otra mesa) sale sin marcar.
+   */
+  const [confirmadosClave, setConfirmadosClave] = useState<string | null>(null);
   const [aviso, setAviso] = useState<EstadoAviso>("idle");
   const [avisoMensaje, setAvisoMensaje] = useState<string | null>(null);
   /** El error fue el tope de tiempo: no se sabe si se guardó. */
@@ -150,20 +182,20 @@ const GuardarPartida = ({
     const nombres = clavejugadores ? clavejugadores.split("\u0000") : [];
 
     if (!auth.configured || nombres.length === 0) {
-      setNuevos([]);
+      setDesconocidos({ claveJugadores: clavejugadores, nombres: [] });
       return;
     }
 
     let cancelado = false;
 
     jugadoresDesconocidos(nombres)
-      .then((desconocidos) => {
-        if (!cancelado) setNuevos(desconocidos);
+      .then((lista) => {
+        if (!cancelado) setDesconocidos({ claveJugadores: clavejugadores, nombres: lista });
       })
       .catch(() => {
         // Si la comprobación previa falla no se bloquea nada: crear_torneo()
         // vuelve a comprobarlo en el servidor, que es donde cuenta.
-        if (!cancelado) setNuevos([]);
+        if (!cancelado) setDesconocidos({ claveJugadores: clavejugadores, nombres: [] });
       });
 
     return () => {
@@ -171,32 +203,47 @@ const GuardarPartida = ({
     };
   }, [auth.configured, clavejugadores]);
 
-  // Confirmar la creación de jugadores vale para los nombres que se veían al
-  // marcar la casilla: si la lista cambia (otra errata), hay que volver a
-  // confirmarla.
-  const claveNuevos = nuevos.join("\u0000");
-  useEffect(() => {
-    setConfirmarNuevos(false);
-  }, [claveNuevos]);
+  /*
+   * Los nombres nuevos de ESTA mesa, o null mientras se comprueban. Sin esto,
+   * al cambiar de mesa (otro Raw Data importado) se veía un rato la lista de
+   * la anterior con su casilla marcada, y guardar en ese rato creaba los
+   * nombres nuevos de la mesa actual sin que nadie los hubiera confirmado. Y
+   * por la API no se pueden borrar.
+   */
+  const nuevos: string[] | null =
+    desconocidos?.claveJugadores === clavejugadores ? desconocidos.nombres : null;
+  const claveNuevos = nuevos === null ? null : nuevos.join("\u0000");
+  const nuevosConfirmados = claveNuevos !== null && confirmadosClave === claveNuevos;
+  /** Lo que se manda como `p_crear_jugadores`. */
+  const crearJugadores = nuevos !== null && nuevos.length > 0 && nuevosConfirmados;
 
-  // Un cambio en los datos invalida el resultado anterior: lo que hay en
-  // pantalla ya no es lo que se guardó. Y vuelve a habilitar el botón, que es
-  // lo que impide insertar dos veces el mismo lote de un doble clic.
+  // Un cambio en los datos vuelve a habilitar el botón (lo que impide insertar
+  // dos veces el mismo lote de un doble clic es que no cambien). El resultado
+  // del último guardado NO se borra aquí: ver `resultado` más abajo.
   //
   // Con un envío en vuelo no se toca nada: si se reiniciara, el botón volvería
-  // a habilitarse a mitad del envío, y al terminar saldría "Guardado" para algo
-  // que no es lo que se ve. Es el propio envío el que, al terminar, compara la
-  // firma.
+  // a habilitarse a mitad del envío. Es el propio envío el que, al terminar,
+  // compara la firma.
   useEffect(() => {
     firmaActual.current = firma;
     if (enviando.current) return;
     setEstado("idle");
     setMensaje(null);
-    setResultado(null);
-    setAviso("idle");
-    setAvisoMensaje(null);
     setSinRespuesta(false);
   }, [firma]);
+
+  /*
+   * El último guardado se enseña mientras la pantalla siga en ese torneo. Al
+   * guardar, Ranking apunta su número en "Continuación de torneo" y marca las
+   * rondas como guardadas (la firma cambia en el acto, y por eso no puede
+   * depender de ella); al cambiar de mesa, importar otra partida o barajar el
+   * orden, el número cambia o se vacía y el recuadro desaparece solo.
+   */
+  const resultado =
+    ultimoGuardado !== null && ultimoGuardado.resultado.torneo_id === torneoId
+      ? ultimoGuardado.resultado
+      : null;
+  const conCambios = resultado !== null && ultimoGuardado?.conCambios === true;
 
   const handleGuardar = useCallback(async () => {
     if (enviando.current) return;
@@ -205,6 +252,7 @@ const GuardarPartida = ({
     setEstado("enviando");
     setMensaje(null);
     setSinRespuesta(false);
+    setUltimoGuardado(null);
     setAviso("idle");
     setAvisoMensaje(null);
 
@@ -220,16 +268,17 @@ const GuardarPartida = ({
             partidas,
             filas,
           },
-          confirmarNuevos && nuevos.length > 0
+          crearJugadores
         );
       } finally {
         enviando.current = false;
       }
 
-      setResultado(r);
-      setEstado(firmaActual.current === firmaEnviada ? "ok" : "okConCambios");
-      setConfirmarNuevos(false);
-      onGuardado(r);
+      const sinCambios = firmaActual.current === firmaEnviada;
+      setUltimoGuardado({ resultado: r, conCambios: !sinCambios });
+      setEstado(sinCambios ? "ok" : "idle");
+      setConfirmadosClave(null);
+      onGuardado(r, sinCambios);
 
       // El aviso va DESPUÉS y en su propio try: lo que se guarda ya está
       // guardado, y un fallo al avisar no puede tocar el estado de guardado.
@@ -248,14 +297,13 @@ const GuardarPartida = ({
       setEstado("error");
     }
   }, [
-    confirmarNuevos,
+    crearJugadores,
     descripcion,
     fecha,
     filas,
     firma,
     muertos,
     partidas,
-    nuevos.length,
     onGuardado,
     scoringSystem,
     torneoId,
@@ -274,10 +322,11 @@ const GuardarPartida = ({
   }
 
   const sinDatos = filas.length === 0;
-  const faltaConfirmarNuevos = nuevos.length > 0 && !confirmarNuevos;
+  const faltaConfirmarNuevos = nuevos !== null && nuevos.length > 0 && !nuevosConfirmados;
   const puedeGuardar =
     auth.isOrganiser === true &&
     !sinDatos &&
+    nuevos !== null &&
     rondasIncompletas.length === 0 &&
     personajesSinResolver.length === 0 &&
     !faltaConfirmarNuevos &&
@@ -304,8 +353,15 @@ const GuardarPartida = ({
         </p>
       )}
 
-      {auth.session && auth.isOrganiser === null && (
+      {auth.session && auth.isOrganiser === null && !auth.errorPermisos && (
         <p className="mt-2 text-sm text-gray-500">Comprobando permisos...</p>
+      )}
+
+      {auth.session && auth.isOrganiser === null && auth.errorPermisos && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          No se han podido comprobar los permisos de organizador. Pulsa
+          <strong> 🔄 Reintentar</strong> arriba, junto a la sesión.
+        </p>
       )}
 
       {auth.session && auth.isOrganiser === false && (
@@ -398,7 +454,9 @@ const GuardarPartida = ({
 
           {sinDatos && (
             <p className="mt-2 text-sm text-gray-600">
-              No hay ninguna partida rellenada todavía.
+              {resultado
+                ? "Todo lo de la tabla está guardado."
+                : "No hay ninguna partida rellenada todavía."}
             </p>
           )}
 
@@ -427,7 +485,11 @@ const GuardarPartida = ({
             </p>
           )}
 
-          {nuevos.length > 0 && (
+          {nuevos === null && !sinDatos && (
+            <p className="mt-2 text-sm text-gray-500">Comprobando los nombres…</p>
+          )}
+
+          {nuevos !== null && nuevos.length > 0 && (
             <div className="mt-3 p-2 rounded bg-yellow-100 text-yellow-900 border border-yellow-300 text-sm">
               <p>
                 Estos nombres no están en la base de datos:{" "}
@@ -439,8 +501,8 @@ const GuardarPartida = ({
                 <input
                   type="checkbox"
                   className="w-4 h-4"
-                  checked={confirmarNuevos}
-                  onChange={(e) => setConfirmarNuevos(e.target.checked)}
+                  checked={nuevosConfirmados}
+                  onChange={(e) => setConfirmadosClave(e.target.checked ? claveNuevos : null)}
                 />
                 <span>
                   Los nombres son correctos, crear{" "}
@@ -469,13 +531,14 @@ const GuardarPartida = ({
       {/* Resultado                                                         */}
       {/* ---------------------------------------------------------------- */}
       <div aria-live="polite">
-        {(estado === "ok" || estado === "okConCambios") && resultado && (
+        {resultado && (
           <div className="mt-3 p-2 rounded bg-green-100 text-green-900 border border-green-300 text-sm">
             {resultado.repetido ? (
               <p>
-                Ya estaba guardado como torneo <strong>{resultado.torneo_id}</strong>
-                {" "}(la respuesta del intento anterior no llegó): no se ha insertado
-                nada nuevo. Partidas {resultado.partidas.join(", ")}.
+                Ya estaba guardado en el torneo <strong>{resultado.torneo_id}</strong>
+                {" "}(lo más probable, que no llegara la respuesta de un intento
+                anterior): no se ha insertado nada nuevo. Partidas{" "}
+                {resultado.partidas.join(", ")}.
               </p>
             ) : (
               <p>
@@ -486,7 +549,7 @@ const GuardarPartida = ({
                 {resultado.partidas.join(", ")}.
               </p>
             )}
-            {estado === "okConCambios" && (
+            {conCambios && (
               <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
                 ⚠️ Se ha guardado lo que había al pulsar el botón, pero has cambiado
                 algo mientras se guardaba: lo que ves ahora <strong>no</strong> es

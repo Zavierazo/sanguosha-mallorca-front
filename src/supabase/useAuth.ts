@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase, isSupabaseConfigured } from "./client";
+import { describeError, leerConReintento, llamarRpcConTope } from "../data";
 
 export interface AuthState {
   /** Configurado el proyecto de Supabase en este despliegue. */
@@ -19,6 +20,13 @@ export interface AuthState {
    * crear_torneo(), así que trucar esto en el navegador no da acceso a nada.
    */
   isOrganiser: boolean | null;
+  /**
+   * Por qué no se ha podido preguntar soy_organizador(), o null. Con esto
+   * puesto `isOrganiser` sigue en null: no saberlo no es lo mismo que "no".
+   */
+  errorPermisos: string | null;
+  /** Vuelve a preguntar soy_organizador() (el botón Reintentar). */
+  reintentarPermisos: () => void;
   error: string | null;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -28,6 +36,9 @@ export function useAuth(): AuthState {
   const [ready, setReady] = useState<boolean>(!isSupabaseConfigured);
   const [session, setSession] = useState<Session | null>(null);
   const [isOrganiser, setIsOrganiser] = useState<boolean | null>(null);
+  const [errorPermisos, setErrorPermisos] = useState<string | null>(null);
+  /** Contador que sólo existe para relanzar la pregunta (Reintentar). */
+  const [intentoPermisos, setIntentoPermisos] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
 
   // Sesión inicial más suscripción a los cambios. onAuthStateChange también
@@ -66,33 +77,47 @@ export function useAuth(): AuthState {
   }, []);
 
   // Preguntar a la base de datos si este correo puede insertar.
+  //
+  // Una vez por USUARIO, no por sesión: onAuthStateChange entrega un objeto
+  // Session nuevo en cada TOKEN_REFRESHED (cada hora, y al volver el móvil de
+  // standby), y con [session] como dependencia se volvía a preguntar cada vez:
+  // el botón de guardar se deshabilitaba un momento ("Comprobando
+  // permisos..."), y si esa consulta fallaba por la red se decía "no está en la
+  // lista de organizadores", que era falso. Ser organizador depende del
+  // correo, que no cambia al refrescar el token.
+  //
+  // Un fallo deja `isOrganiser` en null y lo explica en `errorPermisos`, con
+  // Reintentar. Tope de 10 s y un reintento, como las demás lecturas.
+  const idUsuario = session?.user?.id ?? null;
   useEffect(() => {
     if (!isSupabaseConfigured) return;
 
-    if (!session) {
-      setIsOrganiser(null);
-      return;
-    }
+    setIsOrganiser(null);
+    setErrorPermisos(null);
+    if (idUsuario === null) return;
 
     let cancelled = false;
-    setIsOrganiser(null);
 
-    getSupabase()
-      .rpc("soy_organizador")
-      .then(({ data, error: rpcError }) => {
-        if (cancelled) return;
-        if (rpcError) {
-          setError(rpcError.message);
-          setIsOrganiser(false);
-          return;
-        }
-        setIsOrganiser(Boolean(data));
+    leerConReintento("soy_organizador", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase().rpc("soy_organizador").abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (!cancelled) setIsOrganiser(Boolean(data));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setErrorPermisos(describeError(e));
       });
 
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [idUsuario, intentoPermisos]);
+
+  const reintentarPermisos = useCallback(() => {
+    setIntentoPermisos((n) => n + 1);
+  }, []);
 
   const signInWithGoogle = useCallback(async () => {
     setError(null);
@@ -128,6 +153,8 @@ export function useAuth(): AuthState {
     session,
     email: session?.user?.email ?? null,
     isOrganiser,
+    errorPermisos,
+    reintentarPermisos,
     error,
     signInWithGoogle,
     signOut,

@@ -30,17 +30,22 @@ import {
 import { JsonForms } from "@jsonforms/react";
 import {
   camposDatosAdicionales,
+  nombresEspias,
   puntuarRonda,
   validarRonda,
+  type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
 import {
   CONFIG_DATOS_ADICIONALES,
+  datosConBorrador,
+  datosConEspias,
   datosInicialesJugadores,
   esquemaDatosAdicionales,
   esquemaJugadores,
   filasEnviadas,
   igualesPorValor,
+  jugadoresParaBorrador,
   SIN_REQUERIDOS,
   uiEsquemaDatosAdicionales,
   uiEsquemaJugadores,
@@ -92,11 +97,15 @@ interface RankingModalProps {
   previousPoints?: PlayerScore[];
   previousScore?: GameScore;
   handleClose: () => void;
+  /**
+   * Apunta la ronda. false si el navegador no la ha podido guardar: entonces el
+   * modal no se cierra y el borrador se conserva.
+   */
   submitRoundData: (
     points: PlayerScore[],
     score: GameScore,
     destino: DestinoTrasRonda
-  ) => void;
+  ) => boolean;
   /**
    * Si al apuntar esta ronda ya no queda ninguna (`esUltimaRonda`): entonces
    * sólo se ofrece "Guardar sesión", porque "Siguiente ronda" también
@@ -167,9 +176,8 @@ const RankingModal = ({
     setDatosRonda((d) => ({ ...d, nivel: Number(nivelAutomatico) }));
   }, [datosRonda.nivel, datosRonda.nivelTocado, nivelAutomatico, origenNivel]);
 
-  const datosIniciales = borrador
-    ? { ...initialData, ...borrador.jugadores }
-    : initialData;
+  // Ver datosConBorrador: un personaje vaciado no vuelve desde la ronda enviada.
+  const datosIniciales = datosConBorrador(initialData, borrador?.jugadores);
   const [playersData, setPlayersData] = useState(
     () => datosIniciales as typeof initialData
   );
@@ -310,15 +318,26 @@ const RankingModal = ({
     [personajesSelector, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
   );
   const [playersDataValid, setPlayersDataValid] = useState(true);
-  const [dynamicData, setDynamicData] = useState(() => {
-    const inicial = {
+  const [dynamicData, setDynamicData] = useState<DatosAdicionales>(() => {
+    const inicial: DatosAdicionales = {
       loyalDeathOnLastRebelDeath: previousScore?.loyalDeathOnLastRebelDeath ?? 0,
       spyRebelKilled: previousScore?.spyRebelKilled ?? 0,
       spyFinalDuel: previousScore?.spyFinalDuel ?? false,
       spyFinalTrio: previousScore?.spyFinalTrio ?? false,
       spyDeadFinalTrio: previousScore?.spyDeadFinalTrio ?? false,
+      // Los de cada espía, si la ronda se envió con dos (si no, los completa
+      // `datosConEspias` cuando haya dos espías marcados).
+      ...(previousScore?.espiaDueloFinal != null
+        ? { espiaDueloFinal: previousScore.espiaDueloFinal }
+        : {}),
+      ...(previousScore?.trioFinalPorEspia
+        ? { trioFinalPorEspia: previousScore.trioFinalPorEspia }
+        : {}),
+      ...(previousScore?.rebeldesMatadosPorEspia
+        ? { rebeldesMatadosPorEspia: previousScore.rebeldesMatadosPorEspia }
+        : {}),
     };
-    return (borrador ? { ...inicial, ...borrador.dinamicos } : inicial) as typeof inicial;
+    return borrador ? ({ ...inicial, ...borrador.dinamicos } as DatosAdicionales) : inicial;
   });
 
   /*
@@ -413,9 +432,9 @@ const RankingModal = ({
         currentRound,
         {
           base,
-          jugadores: playersData,
+          jugadores: jugadoresParaBorrador(players, playersData),
           excelIdsPersonaje: excelIdsGuardados,
-          dinamicos: dynamicData,
+          dinamicos: { ...dynamicData },
           ronda: datosRonda,
         },
         new Date()
@@ -434,25 +453,39 @@ const RankingModal = ({
     players.map((player) => ({
       rol: playersData[`${player}_role` as keyof typeof playersData] as string | undefined,
       vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
+      nombre: player,
     }));
 
   // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
   // camposDatosAdicionales devuelve siempre el mismo array para la misma mesa,
-  // bando y número de espías (los de config.ts, o su versión con la pregunta
-  // del trío del espía muerto), así que sirve de dependencia de los memos.
+  // bando y número de espías (los de config.ts, o su versión con las
+  // preguntas de dos espías), así que sirve de dependencia de los memos.
   const requeridos = camposDatosAdicionales(
     jugadoresRonda(),
     playersData.winner,
     SIN_REQUERIDOS
   );
+  /*
+   * Los espías marcados ahora, como cadena: con dos, el formulario pregunta
+   * los bonus de cada uno, y si el host cambia los roles las preguntas
+   * cambian con ellos.
+   */
+  const claveEspias = nombresEspias(jugadoresRonda()).join("\u0000");
+  useEffect(() => {
+    const espias = claveEspias ? claveEspias.split("\u0000") : [];
+    setDynamicData((actual) => {
+      const completos = datosConEspias(actual, espias);
+      return igualesPorValor(actual, completos) ? actual : completos;
+    });
+  }, [claveEspias]);
 
   const dynamicDataSchema = useMemo(
-    () => esquemaDatosAdicionales(requeridos),
-    [requeridos]
+    () => esquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
+    [requeridos, claveEspias]
   );
   const dynamicDataUISchema = useMemo(
-    () => uiEsquemaDatosAdicionales(requeridos),
-    [requeridos]
+    () => uiEsquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
+    [requeridos, claveEspias]
   );
 
   /**
@@ -462,6 +495,11 @@ const RankingModal = ({
   function submitModal(destino: DestinoTrasRonda): void {
     setAdditionalErrors([]);
     if (!playersDataValid || !dynamicDataValid) {
+      // JsonForms marca el campo en rojo, pero puede quedar fuera de la
+      // pantalla del móvil: sin esto, pulsar parecía no hacer nada.
+      fillAdditionalError([
+        "Hay campos vacíos o no válidos: revisa los marcados en rojo.",
+      ]);
       return;
     }
 
@@ -473,12 +511,7 @@ const RankingModal = ({
     }
     const puntuaciones = puntuarRonda(jugadores, playersData.winner, dynamicData);
 
-    // La ronda pasa a playerScores: su borrador sobra. Sólo tras validar, para
-    // que un envío rechazado no pierda lo escrito.
-    enviado.current = true;
-    escribirBorradores(sinBorrador(leerBorradores(), currentRound));
-
-    submitRoundData(
+    const apuntada = submitRoundData(
       filasEnviadas(
         players,
         playersData as Record<string, unknown>,
@@ -494,6 +527,21 @@ const RankingModal = ({
       },
       destino
     );
+    if (!apuntada) {
+      // El navegador no ha dejado guardarla: el modal sigue abierto (Ranking no
+      // lo cierra) y el borrador se queda, que es lo único que la conserva.
+      fillAdditionalError([
+        "No se ha podido guardar la ronda en este navegador (almacenamiento lleno o bloqueado). Lo escrito sigue aquí: no cierres la pestaña.",
+      ]);
+      return;
+    }
+
+    // La ronda ya está en playerScores: su borrador sobra. Sólo tras validar y
+    // guardarla, para que un envío rechazado o fallido no pierda lo escrito.
+    // (submitRoundData acaba de cerrar el modal con `cerrado`; da igual el
+    // orden: una quita la ronda y la otra marca que no hay ninguna abierta.)
+    enviado.current = true;
+    escribirBorradores(sinBorrador(leerBorradores(), currentRound));
   }
 
   const fillAdditionalError = (message: string[]) => {

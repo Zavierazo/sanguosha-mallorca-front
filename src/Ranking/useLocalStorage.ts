@@ -58,15 +58,61 @@ function avisarCambio(clave: string, texto: string | null): void {
   window.dispatchEvent(new StorageEvent("storage", { key: clave, newValue: texto }));
 }
 
-function escribir(clave: string, valor: unknown): void {
+/** Escribe sin avisar a los hooks. null/undefined borra la clave. Puede lanzar. */
+function guardarTexto(clave: string, valor: unknown): string | null {
   if (valor === undefined || valor === null) {
     window.localStorage.removeItem(clave);
-    avisarCambio(clave, null);
-    return;
+    return null;
   }
   const texto = textoParaGuardar(valor);
   window.localStorage.setItem(clave, texto);
-  avisarCambio(clave, texto);
+  return texto;
+}
+
+function escribir(clave: string, valor: unknown): void {
+  avisarCambio(clave, guardarTexto(clave, valor));
+}
+
+/**
+ * Escribe varias claves como si fueran una: o todas o ninguna. Devuelve si se
+ * ha podido. El formato es el de `useLocalStorage`, y los hooks de esas claves
+ * se enteran igual que con su setter.
+ *
+ * Para las claves que sólo tienen sentido juntas: las puntuaciones de cada
+ * jugador y los datos de cada ronda (playerScore-v4 y gameScore-v4), y la mesa
+ * a la que corresponden (playerChoice-v1). Con dos setters seguidos, si el
+ * primero guardaba y el segundo no (almacenamiento lleno), quedaban
+ * desalineadas: una ronda con puntos y sin nivel ni ranked, o las rondas de
+ * una mesa con los jugadores de otra, sin que nada lo dijera.
+ *
+ * Si una escritura falla, se deshacen las anteriores (con el texto que tenían,
+ * o borrando la clave si no existía), se avisa en la consola y se devuelve
+ * false: la pantalla sigue como estaba y quien llama decide qué decir.
+ */
+export function guardarJuntas(entradas: ReadonlyArray<readonly [string, unknown]>): boolean {
+  const anteriores: Array<[string, string | null]> = [];
+  let ok = true;
+  try {
+    for (const [clave, valor] of entradas) {
+      anteriores.push([clave, window.localStorage.getItem(clave)]);
+      guardarTexto(clave, valor);
+    }
+  } catch (error) {
+    ok = false;
+    console.warn("No se ha podido guardar en localStorage; se deshace lo escrito.", error);
+    for (const [clave, texto] of [...anteriores].reverse()) {
+      try {
+        if (texto === null) window.localStorage.removeItem(clave);
+        else window.localStorage.setItem(clave, texto);
+      } catch {
+        // Lo que no se pueda restaurar se queda: el aviso de abajo dice a los
+        // hooks lo que haya de verdad.
+      }
+    }
+  }
+  // Al final y no clave a clave: ningún hook ve un estado a medias.
+  for (const [clave] of anteriores) avisarCambio(clave, leerTexto(clave));
+  return ok;
 }
 
 export type FijarValor<T> = (valor: T | ((actual: T) => T)) => void;

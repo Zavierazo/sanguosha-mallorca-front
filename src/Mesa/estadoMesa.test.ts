@@ -11,13 +11,17 @@ import {
   controlesJugador,
   conYo,
   debeReleer,
+  empezarEscritura,
   estadoAsiento,
+  GUARDA_INICIAL,
   imagenRol,
   leerIdMesa,
   leerYoDeUrl,
   parsearMesa,
   parsearMiReparto,
   puedeElegirDeMano,
+  sincronizarIdentidad,
+  terminarEscritura,
   type AsientoCompartido,
 } from "./estadoMesa";
 import { siguienteExcelIdFicha } from "./mesa";
@@ -268,5 +272,53 @@ describe("mesa con reparto automático", () => {
     expect(asientoAdoptable(mesa, { posicion: 2 })?.jugador).toBe("J2");
     expect(asientoAdoptable(mesa, { posicion: 3 })).toBeNull();
     expect(asientoAdoptable(mesa, { posicion: 9 })).toBeNull();
+  });
+});
+
+/*
+ * Lo que se protege: el acoplamiento entre la versión que devuelve cada
+ * escritura de la BD (`mesa_cambiada`, script 27) y el efecto del panel que
+ * compara mi identidad con la mesa leída. Caso real: dos jugadores pulsan su
+ * nombre a la vez y la lectura del cambio del otro (V+1, con mi asiento aún
+ * libre) llega antes que mi respuesta (V+2). Si esa lectura contara, me
+ * borraría la identidad recién creada; en la mesa automática, con la clave del
+ * rol, y sólo se recuperaría liberando el asiento (que tapa el rol).
+ */
+describe("sincronizarIdentidad: escrituras propias en vuelo", () => {
+  const V = 5;
+  const mio = { posicion: 2, excelId: null, dinastia: null };
+  const miAsientoCon = (extra: Record<string, unknown>) =>
+    parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, p === 2 ? extra : {}))))!
+      .asientos[2];
+  const libre = miAsientoCon({ reclamado: false });
+  const reclamado = miAsientoCon({ reclamado: true });
+
+  it("una mesa de antes de mi escritura no cuenta, ni en vuelo ni al volver", () => {
+    const enVuelo = empezarEscritura(GUARDA_INICIAL);
+    expect(sincronizarIdentidad(mio, libre, V + 1, enVuelo)).toEqual({ tipo: "nada" });
+    const vuelta = terminarEscritura(enVuelo, V + 2);
+    expect(sincronizarIdentidad(mio, libre, V + 1, vuelta)).toEqual({ tipo: "nada" });
+    expect(sincronizarIdentidad(mio, reclamado, V + 2, vuelta)).toEqual({ tipo: "nada" });
+    // Lo que pase después sí: que me liberen desde Gestionar.
+    expect(sincronizarIdentidad(mio, libre, V + 3, vuelta)).toEqual({ tipo: "olvidar" });
+  });
+
+  it("con dos escrituras a la vez espera a las dos, aunque una falle", () => {
+    const una = terminarEscritura(empezarEscritura(empezarEscritura(GUARDA_INICIAL)), null);
+    expect(sincronizarIdentidad(mio, libre, V + 9, una)).toEqual({ tipo: "nada" });
+    const ninguna = terminarEscritura(una, V + 1);
+    expect(sincronizarIdentidad(mio, libre, V + 9, ninguna)).toEqual({ tipo: "olvidar" });
+  });
+
+  it("adopta la carta que otro me puso sólo cuando la mesa la enseña", () => {
+    const g = terminarEscritura(empezarEscritura(GUARDA_INICIAL), V);
+    const conCarta = { ...mio, excelId: 7 };
+    expect(
+      sincronizarIdentidad(conCarta, miAsientoCon({ reclamado: true, excel_id: 9 }), V + 1, g)
+    ).toEqual({ tipo: "adoptar", excelId: 9, dinastia: null });
+    // Antes de la revelación la mesa no enseña la carta: no hay nada que adoptar.
+    expect(
+      sincronizarIdentidad(conCarta, miAsientoCon({ reclamado: true, listo: true }), V + 1, g)
+    ).toEqual({ tipo: "nada" });
   });
 });

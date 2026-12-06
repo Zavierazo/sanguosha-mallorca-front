@@ -67,6 +67,29 @@ export function limpiarImportadas(
 }
 
 /**
+ * Las puntuaciones con las rondas `partidas` (números de partida, desde 1)
+ * marcadas como ya guardadas: sus celdas con rol pasan a `imported`, como las
+ * de Continue Tournament.
+ *
+ * Lo usa Ranking tras guardar: `buildFilas` (vía `emparejarFilas`) no emite las
+ * celdas `imported`, así que el siguiente guardado y el Raw Data llevan sólo
+ * las rondas nuevas. Sin esto, guardar a mitad de sesión y volver a guardar
+ * reenviaba las rondas ya guardadas y la base de datos lo rechazaba ("ya tiene
+ * registrada la partida 1"). Las celdas vacías se quedan como están.
+ */
+export function marcarGuardadas(
+  playerScores: PlayerScore[][],
+  partidas: readonly number[]
+): PlayerScore[][] {
+  const guardadas = new Set(partidas);
+  return playerScores.map((ronda, i) =>
+    guardadas.has(i + 1) && ronda
+      ? ronda.map((p) => (p?.role ? { ...p, imported: true } : p))
+      : ronda
+  );
+}
+
+/**
  * Qué bando ganó una ronda, deducido de los roles marcados como ganadores.
  *
  * `GameScore.winner` guarda el bando ("King", "Rebel", "Spy") con los nombres

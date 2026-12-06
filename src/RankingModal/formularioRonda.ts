@@ -1,7 +1,13 @@
 import type { JsonSchema } from "@jsonforms/core";
 import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
+  CAMPO_DUELO_POR_ESPIA,
+  CAMPO_MATADOS_POR_ESPIA,
+  CAMPO_TRIO_POR_ESPIA,
+  claveEspia,
   ROL_DE_ABREVIATURA,
+  SIN_ESPIA,
+  type DatosAdicionales,
   type JugadorRonda,
   type PuntuacionJugador,
 } from "./puntos";
@@ -48,14 +54,56 @@ export const PROPIEDADES_DATOS_ADICIONALES = {
   },
 };
 
-export function igualesPorValor(
-  actual: Record<string, unknown>,
-  siguiente: Record<string, unknown>
-): boolean {
-  const claves = Object.keys({ ...actual, ...siguiente });
+const esObjetoPlano = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Si dos `data` de JsonForms dicen lo mismo. Los objetos anidados (los datos
+ * de cada espía) se comparan por valor: JsonForms devuelve uno nuevo en cada
+ * cambio, y comparándolos por identidad el modal entraba en un bucle de
+ * renders (el data nuevo vuelve a JsonForms, que avisa con otro nuevo...).
+ */
+export function igualesPorValor(actual: object, siguiente: object): boolean {
+  const a = actual as Record<string, unknown>;
+  const b = siguiente as Record<string, unknown>;
+  const claves = Object.keys({ ...a, ...b });
   return claves.every((clave) =>
-    Object.is(actual[clave], siguiente[clave])
+    esObjetoPlano(a[clave]) && esObjetoPlano(b[clave])
+      ? igualesPorValor(a[clave] as object, b[clave] as object)
+      : Object.is(a[clave], b[clave])
   );
+}
+
+/**
+ * Los datos adicionales con los de cada espía completos para `espias` (los
+ * nombres de los dos espías marcados): una entrada por espía en el trío y en
+ * los rebeldes matados (lo que ya hubiera, o no y 0), y el espía del duelo, si
+ * sigue siendo uno de los dos, o `SIN_ESPIA`. Las entradas de quien ya no es
+ * espía se quitan. Con otro número de espías, los datos tal cual.
+ *
+ * El modal lo aplica cada vez que cambian los espías: sin un valor, la casilla
+ * de un espía nuevo saldría vacía y el schema (que los pide) no dejaría enviar.
+ */
+export function datosConEspias<T extends DatosAdicionales>(datos: T, espias: readonly string[]): T {
+  if (espias.length !== 2) return datos;
+  const trio: Record<string, boolean> = {};
+  const matados: Record<string, number> = {};
+  for (const nombre of espias) {
+    const k = claveEspia(nombre);
+    trio[k] = datos.trioFinalPorEspia?.[k] === true;
+    const m = datos.rebeldesMatadosPorEspia?.[k];
+    matados[k] = typeof m === "number" ? m : 0;
+  }
+  const duelo =
+    typeof datos.espiaDueloFinal === "string" && espias.includes(datos.espiaDueloFinal)
+      ? datos.espiaDueloFinal
+      : SIN_ESPIA;
+  return {
+    ...datos,
+    [CAMPO_DUELO_POR_ESPIA]: duelo,
+    [CAMPO_TRIO_POR_ESPIA]: trio,
+    [CAMPO_MATADOS_POR_ESPIA]: matados,
+  };
 }
 
 /**
@@ -93,6 +141,48 @@ export function datosInicialesJugadores(
       }
     ),
   };
+}
+
+/*
+ * El personaje en el borrador (./borrador.ts).
+ *
+ * Al vaciar el campo, JsonForms QUITA la clave `X_personaje` del data (no la
+ * deja en null), y `JSON.stringify` tampoco escribe una clave undefined. Al
+ * reabrir, el borrador se mezcla encima de `datosInicialesJugadores`, que trae
+ * el personaje de la ronda ya enviada: sin una marca, el personaje borrado
+ * volvía a aparecer. La marca es un `null` explícito en el borrador.
+ */
+
+/** El data del formulario de jugadores tal como se guarda en el borrador. */
+export function jugadoresParaBorrador(
+  players: readonly string[],
+  playersData: Record<string, unknown>
+): Record<string, unknown> {
+  const copia: Record<string, unknown> = { ...playersData };
+  for (const player of players) {
+    const clave = `${player}_personaje`;
+    const valor = copia[clave];
+    if (typeof valor !== "string" || valor.trim() === "") copia[clave] = null;
+  }
+  return copia;
+}
+
+/**
+ * Los datos con que nace el formulario de jugadores con un borrador: el
+ * borrador encima de los iniciales, y una clave en null (un personaje que se
+ * vació) se quita en vez de dejar la de la ronda enviada. Ningún campo del
+ * schema admite null, así que no hay null que conservar.
+ */
+export function datosConBorrador<T extends Record<string, unknown>>(
+  inicial: T,
+  jugadoresBorrador: Record<string, unknown> | undefined
+): T {
+  if (!jugadoresBorrador) return inicial;
+  const mezcla: Record<string, unknown> = { ...inicial, ...jugadoresBorrador };
+  for (const [clave, valor] of Object.entries(mezcla)) {
+    if (valor === null) delete mezcla[clave];
+  }
+  return mezcla as T;
 }
 
 /** El schema del formulario de jugadores: ganador, y rol, vivo y personaje de cada uno. */
@@ -193,17 +283,72 @@ export function uiEsquemaJugadores(players: string[]) {
   };
 }
 
-/** El schema de los datos adicionales: sólo exige lo que pide el bando ganador. */
-export function esquemaDatosAdicionales(requeridos: string[]) {
+/**
+ * Las propiedades de los datos de cada espía, para los `espias` marcados. Sólo
+ * se usan si `camposDatosAdicionales` las pide (dos espías y victoria del Rey
+ * o de los rebeldes). Las claves de los dos objetos son `claveEspia`: las mismas
+ * que lee `puntuarRonda`.
+ */
+function propiedadesPorEspia(espias: readonly string[]) {
+  return {
+    [CAMPO_DUELO_POR_ESPIA]: {
+      type: "string",
+      title: "Which spy reached the final duel?",
+      oneOf: [
+        ...espias.map((nombre) => ({ const: nombre, title: nombre })),
+        { const: SIN_ESPIA, title: "None" },
+      ],
+    },
+    [CAMPO_TRIO_POR_ESPIA]: {
+      type: "object",
+      properties: Object.fromEntries(
+        espias.map((nombre) => [
+          claveEspia(nombre),
+          {
+            type: "boolean",
+            title: `Did ${nombre} reach the final trio (king + spy + rebel, or king + spy + spy)?`,
+          },
+        ])
+      ),
+    },
+    [CAMPO_MATADOS_POR_ESPIA]: {
+      type: "object",
+      properties: Object.fromEntries(
+        espias.map((nombre) => [
+          claveEspia(nombre),
+          { type: "integer", title: `Rebels killed by ${nombre}` },
+        ])
+      ),
+      // Como el `spyRebelKilled` de un solo espía: vaciar el campo no vale 0.
+      required: espias.map(claveEspia),
+    },
+  };
+}
+
+/** Los campos con un control por espía (el resto, uno para toda la mesa). */
+const CAMPOS_CON_CONTROL_POR_ESPIA = new Set([CAMPO_TRIO_POR_ESPIA, CAMPO_MATADOS_POR_ESPIA]);
+
+/**
+ * El schema de los datos adicionales: sólo exige lo que pide el bando ganador
+ * (`camposDatosAdicionales`). `espias`: los nombres de los jugadores marcados de
+ * espía; con dos, se añaden las propiedades de cada uno.
+ */
+export function esquemaDatosAdicionales(requeridos: string[], espias: readonly string[] = []) {
   return {
     type: "object",
-    properties: PROPIEDADES_DATOS_ADICIONALES,
+    properties:
+      espias.length === 2
+        ? { ...PROPIEDADES_DATOS_ADICIONALES, ...propiedadesPorEspia(espias) }
+        : PROPIEDADES_DATOS_ADICIONALES,
     required: requeridos,
   };
 }
 
-/** El uischema de los datos adicionales: sólo se ven los que pide el bando ganador. */
-export function uiEsquemaDatosAdicionales(requeridos: string[]) {
+/**
+ * El uischema de los datos adicionales: sólo se ven los que pide el bando
+ * ganador. El trío y los rebeldes matados de cada espía, un control por espía.
+ */
+export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly string[] = []) {
   return {
     type: "VerticalLayout",
     elements: [
@@ -211,10 +356,23 @@ export function uiEsquemaDatosAdicionales(requeridos: string[]) {
         type: "Label",
         text: "Additional data",
       },
-      ...requeridos.map((requiredField) => ({
-        type: "Control",
-        scope: `#/properties/${requiredField}`,
-      })),
+      ...requeridos.flatMap((requiredField) =>
+        CAMPOS_CON_CONTROL_POR_ESPIA.has(requiredField)
+          ? espias.map((nombre) => ({
+              type: "Control",
+              scope: `#/properties/${requiredField}/properties/${claveEspia(nombre)}`,
+            }))
+          : [
+              {
+                type: "Control",
+                scope: `#/properties/${requiredField}`,
+                // Un desplegable y no un autocompletar (el espía del duelo).
+                ...(requiredField === CAMPO_DUELO_POR_ESPIA
+                  ? { options: { autocomplete: false } }
+                  : {}),
+              },
+            ]
+      ),
     ],
   };
 }

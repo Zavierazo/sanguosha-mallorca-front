@@ -8,6 +8,7 @@ import {
   filasRawData,
   gameScoreVacio,
   limpiarImportadas,
+  marcarGuardadas,
   puntuacionesDesdeRawData,
 } from "./rawDataPantalla";
 
@@ -156,5 +157,27 @@ describe("limpiarImportadas", () => {
     const r = limpiarImportadas([RONDA], [games[1]]);
     expect(r.habiaImportadas).toBe(false);
     expect(r.playerScores[0]).toBe(RONDA);
+  });
+});
+
+/*
+ * Lo que se protege: guardar a mitad de sesión y volver a guardar. Tras el
+ * primer guardado Ranking marca sus rondas con `marcarGuardadas`, y el
+ * siguiente envío sólo puede llevar las nuevas: si llevara otra vez la 1, la
+ * base de datos lo rechazaría ("ya tiene registrada la partida 1"). Depende de
+ * dos cosas de otros ficheros: que `emparejarFilas` salte las celdas
+ * `imported` y que el índice de la ronda sea `num_partida - 1`.
+ */
+describe("marcarGuardadas", () => {
+  const vacia = JUGADORES.map(() => ps({}));
+
+  it("el siguiente envío lleva sólo las rondas que no se guardaron", () => {
+    const scores = [RONDA, RONDA, RONDA, vacia, vacia];
+    const marcadas = marcarGuardadas(scores, [1, 2]);
+    expect(new Set(buildFilas(marcadas, JUGADORES, CATALOGO).map((f) => f.num_partida))).toEqual(
+      new Set([3])
+    );
+    // Lo guardado se sigue viendo en la tabla, con sus puntos.
+    expect(marcadas[0][0]).toMatchObject({ role: "R", score: 5, imported: true });
   });
 });

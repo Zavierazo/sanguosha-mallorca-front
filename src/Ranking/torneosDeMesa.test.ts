@@ -23,8 +23,12 @@ describe("indiceTorneosPorMesa", () => {
     expect(indice.get(claveDeMesa(["A", "B", "C", "D", "E", "F"]))).toBeUndefined();
   });
 
-  it("distingue mayúsculas, como la comparación de antes", () => {
+  // Lo que protege: en la BD `jugadores.nombre` es citext y "AliG" es "Alig".
+  // Si la clave distinguiera mayúsculas, esa mesa no avisaría de su torneo y
+  // no se podría continuar. Continue Tournament casa con la misma regla: ver
+  // continuarTorneo.test.ts.
+  it("no distingue mayúsculas ni espacios a los lados, como la BD (citext)", () => {
     const indice = indiceTorneosPorMesa([torneo("1", ["AliG", "B", "C", "D", "E"])]);
-    expect(indice.get(claveDeMesa(["Alig", "B", "C", "D", "E"]))).toBeUndefined();
+    expect(indice.get(claveDeMesa(["alig ", "b", "C", "D", "E"]))?.torneoId).toBe("1");
   });
 });

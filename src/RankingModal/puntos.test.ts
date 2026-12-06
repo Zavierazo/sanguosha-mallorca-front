@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { pointByNumberPlayers } from "./config";
 import {
   camposDatosAdicionales,
+  CAMPO_DUELO_POR_ESPIA,
+  CAMPO_MATADOS_POR_ESPIA,
   CAMPO_TRIO_ESPIA_MUERTO,
+  CAMPO_TRIO_POR_ESPIA,
   puntuarRonda,
+  SIN_ESPIA,
   validarRonda,
   type DatosAdicionales,
   type JugadorRonda,
@@ -140,12 +145,126 @@ describe("puntuarRonda: dos espías", () => {
     );
   });
 
-  it("si no gana el espía, los dos cobran lo mismo", () => {
+  it("si no gana el espía y ninguno se lleva bonus, los dos cobran lo mismo", () => {
     const mesa = diez([false, false]);
     mesa[0] = j("King", true);
     const r = puntuarRonda(mesa, "King", nada);
     expect(r[8].puntos).toBe(r[9].puntos);
     expect(r[8].puntos).toBe(10 + 6 * 3);
+  });
+});
+
+/*
+ * Con dos espías y victoria del Rey o de los rebeldes, cada espía cobra sólo
+ * SUS bonus (decisión del cliente): en el duelo final sólo cabe uno; al trío
+ * final pueden llegar uno (rey + espía + rebelde) o los dos (rey + espía +
+ * espía); y cada uno cobra los rebeldes que mató él. Antes la casilla era de
+ * la mesa y los dos cobraban el bonus. La base y lo que va por leales o
+ * rebeldes muertos sigue siendo igual para los dos. Con un solo espía, todo
+ * como siempre.
+ */
+describe("puntuarRonda: bonus de cada espía con dos espías", () => {
+  /** Una mesa de `n` con dos espías (Ana y Bea) muertos y el ganador vivo. */
+  const mesaDosEspias = (n: number, ganador: "King" | "Rebel"): JugadorRonda[] => {
+    const leales = n === 10 ? 3 : 2;
+    const rebeldes = n - 3 - leales;
+    return [
+      { rol: "King", vivo: ganador === "King", nombre: "Rey" },
+      ...Array.from({ length: leales }, (_, i) => ({ rol: "Loyalist", vivo: false, nombre: `L${i}` })),
+      ...Array.from({ length: rebeldes }, (_, i) => ({
+        rol: "Rebel",
+        vivo: ganador === "Rebel" && i === 0,
+        nombre: `V${i}`,
+      })),
+      { rol: "Spy", vivo: false, nombre: "Ana" },
+      { rol: "Spy", vivo: false, nombre: "Bea" },
+    ];
+  };
+  const espias = (r: { puntos: number }[]) => r.slice(-2).map((p) => p.puntos);
+
+  it("8 jugadores, gana el Rey y llega al duelo final Ana: sólo ella cobra el bonus", () => {
+    const mesa = mesaDosEspias(8, "King");
+    const datos = con({ loyalDeathOnLastRebelDeath: 2, espiaDueloFinal: "Ana" });
+    expect(validarRonda(mesa, "King", datos)).toEqual([]);
+    // 9 + 5 por cada leal muerto (los 2 y el Rey no, que vive) + 15 del duelo.
+    expect(espias(puntuarRonda(mesa, "King", datos))).toEqual([9 + 5 * 2 + 15, 9 + 5 * 2]);
+  });
+
+  it("10 jugadores, gana el rebelde con trío rey + espía + espía: los dos cobran el trío", () => {
+    const mesa = mesaDosEspias(10, "Rebel");
+    const datos = con({ trioFinalPorEspia: { Ana: true, Bea: true } });
+    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
+    const muertos = 3; // de 4 rebeldes vive uno
+    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([
+      10 + 5 * muertos + 16,
+      10 + 5 * muertos + 16,
+    ]);
+  });
+
+  it("9 jugadores, gana el rebelde con trío rey + espía + rebelde: sólo lo cobra quien llegó", () => {
+    const mesa = mesaDosEspias(9, "Rebel");
+    const r = puntuarRonda(mesa, "Rebel", con({ trioFinalPorEspia: { Ana: true, Bea: false } }));
+    const muertos = 3;
+    expect(espias(r)).toEqual([9 + 4 * muertos + 15, 9 + 4 * muertos]);
+  });
+
+  it("8 jugadores, gana el rebelde: cada espía cobra los rebeldes que mató él", () => {
+    const mesa = mesaDosEspias(8, "Rebel");
+    // De 3 rebeldes mueren 2, los dos a manos de Bea.
+    const datos = con({
+      rebeldesMatadosPorEspia: { Ana: 0, Bea: 2 },
+      trioFinalPorEspia: { Bea: true },
+    });
+    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
+    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([9, 9 + 5 * 2 + 15]);
+  });
+
+  it("valida que el espía del duelo sea uno de los dos, y que no maten más rebeldes que los muertos", () => {
+    expect(
+      validarRonda(mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: "Rey" }))
+    ).not.toEqual([]);
+    expect(
+      validarRonda(mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: SIN_ESPIA }))
+    ).toEqual([]);
+    // En la mesa de 8 con victoria rebelde mueren 2 de los 3 rebeldes.
+    expect(
+      validarRonda(mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: 2, Bea: 1 } }))
+    ).not.toEqual([]);
+    expect(
+      validarRonda(mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: -1, Bea: 0 } }))
+    ).not.toEqual([]);
+  });
+
+  it("las casillas de la mesa (de un solo espía) no cuentan con dos espías", () => {
+    const mesa = mesaDosEspias(8, "King");
+    expect(puntuarRonda(mesa, "King", con({ spyFinalDuel: true }))).toEqual(
+      puntuarRonda(mesa, "King", nada)
+    );
+  });
+});
+
+describe("camposDatosAdicionales: las preguntas por espía", () => {
+  const mesaDe8 = (espias: number): JugadorRonda[] => [
+    j("King", true), j("Loyalist", false), j("Loyalist", false),
+    j("Rebel", false), j("Rebel", false), j("Rebel", false),
+    j("Spy", false), j(espias === 2 ? "Spy" : "Rebel", false),
+  ];
+
+  it("con dos espías sustituyen a las de la mesa; con uno, lo de config.ts tal cual", () => {
+    expect(camposDatosAdicionales(mesaDe8(2), "King")).toEqual([
+      "loyalDeathOnLastRebelDeath",
+      CAMPO_DUELO_POR_ESPIA,
+    ]);
+    expect(camposDatosAdicionales(mesaDe8(2), "Rebel")).toEqual([
+      CAMPO_TRIO_POR_ESPIA,
+      CAMPO_MATADOS_POR_ESPIA,
+    ]);
+    expect(camposDatosAdicionales(mesaDe8(1), "King")).toBe(pointByNumberPlayers[8].king.required);
+    expect(camposDatosAdicionales(mesaDe8(1), "Rebel")).toBe(pointByNumberPlayers[8].rebel.required);
+    // El mismo array en cada llamada: el modal memoriza el schema por él.
+    expect(camposDatosAdicionales(mesaDe8(2), "Rebel")).toBe(
+      camposDatosAdicionales(mesaDe8(2), "Rebel")
+    );
   });
 });
 

@@ -4,17 +4,25 @@
  * ahora se ordenan una vez al llegar los torneos y cada comprobación es una
  * búsqueda en un Map.
  *
- * Dos reglas del código anterior que se conservan tal cual:
- * - Si varios torneos tienen la misma mesa, cuenta el PRIMERO de la lista (el
- *   `find` de antes). bd-postgres documenta que la web casa la mesa con el
- *   primer torneo que coincida.
- * - Se comparan los nombres tal cual, distinguiendo mayúsculas, con el orden
- *   por defecto de `sort()`.
+ * Si varios torneos tienen la misma mesa, cuenta el PRIMERO de la lista (el
+ * `find` de antes). bd-postgres documenta que la web casa la mesa con el
+ * primer torneo que coincida.
+ *
+ * Los nombres se comparan sin mayúsculas (y sin espacios a los lados), como
+ * la BD, donde `jugadores.nombre` es citext: "AliG" y "Alig" son el mismo
+ * jugador. Continue Tournament casa con la misma regla (ver `ordenDelTorneo`
+ * y `rondasDeTorneo` en ./continuarTorneo.ts).
  */
 
-/** La mesa como clave: los jugadores ordenados, sin importar el asiento. */
+/**
+ * La mesa como clave: los jugadores en minúsculas y ordenados, sin importar el
+ * asiento ni la grafía.
+ */
 export function claveDeMesa(jugadores: readonly string[]): string {
-  return jugadores.slice().sort().join("\u0000");
+  return jugadores
+    .map((j) => j.trim().toLowerCase())
+    .sort()
+    .join("\u0000");
 }
 
 export function indiceTorneosPorMesa<T extends { jugadores: readonly string[] }>(

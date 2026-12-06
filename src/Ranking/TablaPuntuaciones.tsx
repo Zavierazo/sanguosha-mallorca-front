@@ -26,7 +26,7 @@ const TablaPuntuaciones = ({
       <table className="w-full border">
         <thead>
           <tr className="bg-gray-50 border-b">
-            <th className="p-2 border-r cursor-pointer text-sm font-thin text-gray-500">
+            <th className="p-2 border-r text-sm font-thin text-gray-500">
               <div className="flex items-center justify-center">
                 Game
               </div>
@@ -34,7 +34,7 @@ const TablaPuntuaciones = ({
             {playerChoice.map((player, index) => (
               <th
                 key={index}
-                className="p-2 border-r cursor-pointer text-sm font-thin text-gray-500"
+                className="p-2 border-r text-sm font-thin text-gray-500"
               >
                 <div className="flex items-center justify-center">
                   {player}
@@ -56,6 +56,8 @@ const TablaPuntuaciones = ({
                     type="button"
                     className="px-2 py-1 text-xs font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
                     onClick={() => openModal(round)}
+                    aria-label={`Apuntar o corregir la ronda ${round}`}
+                    title={`Apuntar o corregir la ronda ${round}`}
                   >
                     +
                   </button>

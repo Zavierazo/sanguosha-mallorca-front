@@ -14,9 +14,8 @@
  *   2. Si aun así no hay datos, el error se propaga y la pantalla lo cuenta y
  *      ofrece reintentar. Reintentar así, y no recargando la página, es
  *      deliberado: recargar tiraría lo que no está en localStorage (el orden de
- *      introducción de los jugadores, y con él "Restore Original Order", y el
- *      nivel puesto a mano) y volvería a descargar el bundle justo cuando la red
- *      es el problema.
+ *      introducción de los jugadores, y con él "Restore Original Order") y
+ *      volvería a descargar la página justo cuando la red es el problema.
  *
  * El tope de tiempo por operación está en ./supabaseSource.ts, porque hace falta
  * la señal de aborto de cada consulta.

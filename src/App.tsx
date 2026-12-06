@@ -1,10 +1,11 @@
 import React, { Suspense, lazy } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 import Estadisticas from './Estadisticas';
 import NivelJugadores from './Estadisticas/NivelJugadores';
 import Home from './Home';
 import NoEncontrada from './NoEncontrada';
+import ErrorCargaPagina from './ui/ErrorCargaPagina';
 
 // Carga diferida: cada página baja sólo lo suyo. La Mesa es la que más se
 // abre (cada jugador, con el enlace en el móvil) y antes arrastraba el
@@ -14,7 +15,9 @@ import NoEncontrada from './NoEncontrada';
 // ruta inexistente (diminuta, y tiene que salir aunque falle un trozo).
 //
 // Tras publicar, una pestaña abierta antes puede pedir un trozo que ya no
-// existe: lo resuelve el manejador de `vite:preloadError` de index.tsx.
+// existe: lo resuelve el manejador de `vite:preloadError` de index.tsx, que
+// recarga una vez. Si aun así no carga (o no hay conexión), ErrorCargaPagina
+// lo dice con un botón de recargar en lugar de dejar la pantalla en blanco.
 const Ranking = lazy(() => import('./Ranking'));
 const Mesa = lazy(() => import('./Mesa/MesaPage'));
 const Torneos = lazy(() => import('./Torneos'));
@@ -28,8 +31,12 @@ const cargando = (
 );
 
 function App() {
+  // La clave reinicia el aviso de error al cambiar de ruta: la página nueva se
+  // intenta pintar de cero.
+  const { pathname } = useLocation();
   return (
     <div className="App">
+      <ErrorCargaPagina key={pathname}>
       <Suspense fallback={cargando}>
         <Routes>
           <Route path='/' element={<Home />} />
@@ -45,6 +52,7 @@ function App() {
           <Route path='*' element={<NoEncontrada />} />
         </Routes>
       </Suspense>
+      </ErrorCargaPagina>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /*
  * El `excelID` es la identidad de la carta en la mesa, el borrador y el guardado
@@ -13,12 +13,17 @@ const CABECERA = [
 ];
 
 let datos: unknown[][] = [];
+/** Para simular un Excel cuyo texto enriquecido no se puede leer. */
+let formatoFalla = false;
 
 vi.mock("read-excel-file/browser", () => ({
   default: async () => [{ sheet: "Personajes", data: datos }],
 }));
 vi.mock("./excelRichText", () => ({
-  extraerFormatoTextoExcel: () => new Map(),
+  extraerFormatoTextoExcel: () => {
+    if (formatoFalla) throw new Error("No se pudo leer el texto enriquecido de characters.xlsm.");
+    return new Map();
+  },
 }));
 
 const fila = (nombre: string, excelId: unknown): unknown[] => [
@@ -37,9 +42,12 @@ describe("excelID del catálogo", () => {
     expect(personajes.map((p) => [p.nombre, p.excelId])).toEqual([["B", 20], ["A", 10]]);
   });
 
-  it("falla con un excelID vacío o no numérico", async () => {
+  // 0, negativos y lo que no cabe en un `integer`: la BD (excel_id, check > 0)
+  // lo rechazaría al guardar, y el borrador del modal tira todos los ids de la
+  // ronda si uno es <= 0. Mejor que el catálogo no cargue y se vea.
+  it("falla con un excelID vacío, no numérico o fuera de rango", async () => {
     const { parsearCatalogoPersonajes } = await import("./personajes");
-    for (const malo of [null, "", "12", 1.5]) {
+    for (const malo of [null, "", "12", 1.5, 0, -1, 2147483648]) {
       datos = [CABECERA, fila("A", malo)];
       await expect(parsearCatalogoPersonajes(new ArrayBuffer(0))).rejects.toThrow(/excelID/);
     }
@@ -57,6 +65,36 @@ describe("excelID del catálogo", () => {
     datos = [CABECERA.filter((c) => c !== "excelID"), ["WEI 001", "A", 7]];
     const { parsearCatalogoPersonajes } = await import("./personajes");
     await expect(parsearCatalogoPersonajes(new ArrayBuffer(0))).rejects.toThrow(/excelID/);
+  });
+});
+
+/*
+ * El formato del texto (excelRichText) es decorativo: sólo lo pintan las
+ * fichas de la Mesa. Si su lectura fallara y tumbara el catálogo, Ranking no
+ * dejaría guardar ninguna fila con personaje y la Mesa no tendría cartas. Este
+ * test falla si alguien quita el try/catch de parsearCatalogoPersonajes.
+ */
+describe("texto enriquecido ilegible", () => {
+  beforeEach(() => {
+    formatoFalla = true;
+  });
+  afterEach(() => {
+    formatoFalla = false;
+    vi.restoreAllMocks();
+  });
+
+  it("el catálogo carga igual, sin formato", async () => {
+    const aviso = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const conSkills = fila("A", 10);
+    conSkills[CABECERA.indexOf("Skills")] = "Juego limpio";
+    datos = [CABECERA, conSkills];
+    const { parsearCatalogoPersonajes } = await import("./personajes");
+
+    const personajes = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+
+    expect(personajes.map((p) => [p.excelId, p.skills])).toEqual([[10, "Juego limpio"]]);
+    expect(personajes[0].skillsRichText).toBeNull();
+    expect(aviso).toHaveBeenCalled();
   });
 });
 

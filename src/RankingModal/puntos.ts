@@ -14,6 +14,11 @@ import { pointByNumberPlayers, type PointsData, type RoleConfig } from "./config
 export interface JugadorRonda {
   rol: string | null | undefined;
   vivo: boolean;
+  /**
+   * El nombre, para los datos de cada espía cuando hay dos (van por nombre y
+   * no por asiento: Randomize reordena las columnas de las rondas apuntadas).
+   */
+  nombre?: string;
 }
 
 /** Los "datos adicionales" del formulario. */
@@ -28,6 +33,22 @@ export interface DatosAdicionales {
    * guardados antes de existir no lo traen, y undefined cuenta como no.
    */
   spyDeadFinalTrio?: boolean;
+  /*
+   * Con dos espías y victoria del Rey o de los rebeldes, los bonus de cada
+   * espía (sustituyen a `spyFinalDuel`, `spyFinalTrio` y `spyRebelKilled`, que
+   * son de la mesa). Por nombre del espía. Opcionales por lo mismo que el de
+   * arriba: lo guardado antes no los trae, y entonces la ronda vuelve a
+   * preguntar.
+   */
+  /** El nombre del espía que llegó al duelo final, o `SIN_ESPIA`. Sólo cabe uno. */
+  espiaDueloFinal?: string | null;
+  /**
+   * Si cada espía llegó al trío final: uno (rey + espía + rebelde) o los dos
+   * (rey + espía + espía). Por `claveEspia`.
+   */
+  trioFinalPorEspia?: Record<string, boolean>;
+  /** Los rebeldes que mató cada espía. Por `claveEspia`. */
+  rebeldesMatadosPorEspia?: Record<string, number>;
 }
 
 /** Lo que se apunta de cada jugador al enviar la ronda. */
@@ -75,20 +96,47 @@ export function puntosEspiaNoGanador(numJugadores: number, trio: boolean | undef
   return fila.base + (trio ? fila.trio : 0);
 }
 
-/** La pregunta extra de las mesas con dos espías. */
+/** La pregunta extra de las mesas con dos espías y victoria del espía. */
 export const CAMPO_TRIO_ESPIA_MUERTO = "spyDeadFinalTrio";
 
 /*
- * Una lista ampliada por cada lista base de config.ts, siempre la misma: el
+ * Las preguntas por espía de las mesas con dos espías y victoria del Rey o de
+ * los rebeldes, y el campo de la mesa (config.ts) al que sustituye cada una.
+ */
+export const CAMPO_DUELO_POR_ESPIA = "espiaDueloFinal";
+export const CAMPO_TRIO_POR_ESPIA = "trioFinalPorEspia";
+export const CAMPO_MATADOS_POR_ESPIA = "rebeldesMatadosPorEspia";
+const POR_ESPIA: Readonly<Record<string, string>> = {
+  spyFinalDuel: CAMPO_DUELO_POR_ESPIA,
+  spyFinalTrio: CAMPO_TRIO_POR_ESPIA,
+  spyRebelKilled: CAMPO_MATADOS_POR_ESPIA,
+};
+
+/**
+ * "Ningún espía llegó al duelo final". No vacío a propósito: index.css oculta
+ * las opciones de valor "" de los desplegables de MUI.
+ */
+export const SIN_ESPIA = "None";
+
+/*
+ * Una lista derivada por cada lista base de config.ts, siempre la misma: el
  * modal memoriza el schema por identidad del array, y una lista nueva en cada
  * render lo rehace en cada pulsación.
  */
 const conTrioEspiaMuerto = new WeakMap<readonly string[], string[]>();
+const conDatosPorEspia = new WeakMap<readonly string[], string[]>();
+
+/** Exactamente dos jugadores marcados de espía: entonces hay datos por espía. */
+export function hayDosEspias(jugadores: readonly JugadorRonda[]): boolean {
+  return contar(jugadores, ["Spy"]) === 2;
+}
 
 /**
  * Las preguntas de "Additional data" que tocan: las que pide el bando ganador
- * en config.ts y, si gana el espía con dos espías en la mesa, la del trío
- * final del espía muerto. Sin cambios devuelve el array de config.ts tal cual.
+ * en config.ts y, con dos espías marcados, las suyas: si gana el espía, la del
+ * trío final del espía muerto; si gana el Rey o los rebeldes, las de cada
+ * espía en lugar de las de la mesa. Sin cambios devuelve el array de config.ts
+ * tal cual.
  */
 export function camposDatosAdicionales(
   jugadores: readonly JugadorRonda[],
@@ -96,14 +144,36 @@ export function camposDatosAdicionales(
   sinCampos: string[] = []
 ): string[] {
   const base = configDeRonda(jugadores.length, ganador)?.required ?? sinCampos;
-  if (ganador !== "Spy" || contar(jugadores, ["Spy"]) !== 2) return base;
-  let ampliada = conTrioEspiaMuerto.get(base);
-  if (!ampliada) {
-    ampliada = [...base, CAMPO_TRIO_ESPIA_MUERTO];
-    conTrioEspiaMuerto.set(base, ampliada);
+  if (!hayDosEspias(jugadores)) return base;
+  const cache = ganador === "Spy" ? conTrioEspiaMuerto : conDatosPorEspia;
+  let derivada = cache.get(base);
+  if (!derivada) {
+    derivada =
+      ganador === "Spy"
+        ? [...base, CAMPO_TRIO_ESPIA_MUERTO]
+        : base.map((campo) => POR_ESPIA[campo] ?? campo);
+    cache.set(base, derivada);
   }
-  return ampliada;
+  return derivada;
 }
+
+/** Los nombres de los jugadores marcados de espía, en orden de asiento. */
+export function nombresEspias(jugadores: readonly JugadorRonda[]): string[] {
+  return jugadores.filter((j) => j.rol === "Spy").map((j) => j.nombre ?? "");
+}
+
+/**
+ * La clave de un espía en `trioFinalPorEspia` y `rebeldesMatadosPorEspia`: su
+ * nombre con lo que no sea letra o número escapado. Son campos de JsonForms, y
+ * JsonForms separa las rutas de datos por "." y el scope por "/": un nombre
+ * con un punto ("Dr. X") rompería el campo de ese espía.
+ */
+export function claveEspia(nombre: string): string {
+  return nombre.replace(/[^\p{L}\p{N}]/gu, (c) => `_${c.codePointAt(0)?.toString(16)}_`);
+}
+
+/** Un recuento del formulario: lo que no sea un entero cuenta como 0. */
+const entero = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) ? v : 0);
 
 /**
  * Las fórmulas del bando ganador. Sin ganador marcado se usa la del espía,
@@ -167,10 +237,28 @@ export function validarRonda(
   if (d.loyalist === 0) errors.push("Loyalist must be selected");
   if (d.king > 1) errors.push("Only one king allowed");
 
-  // Los datos adicionales sólo se comprueban si el bando ganador los pide: si
-  // no, ni se ven ni entran en los puntos, y un valor que quedó en el
-  // formulario de antes no debe impedir enviar.
-  const pide = configDeRonda(jugadores.length, ganador)?.required ?? [];
+  // Los datos adicionales sólo se comprueban si se preguntan (los pide el
+  // bando ganador, o son los de cada espía con dos espías): si no, ni se ven
+  // ni entran en los puntos, y un valor que quedó en el formulario de antes no
+  // debe impedir enviar.
+  const pide = camposDatosAdicionales(jugadores, ganador);
+  const espias = nombresEspias(jugadores);
+  if (pide.includes(CAMPO_DUELO_POR_ESPIA)) {
+    const elegido = adicionales.espiaDueloFinal ?? SIN_ESPIA;
+    if (elegido !== SIN_ESPIA && !espias.includes(elegido)) {
+      errors.push("The spy who reached the final duel must be one of the two spies");
+    }
+  }
+  if (pide.includes(CAMPO_MATADOS_POR_ESPIA)) {
+    const matados = espias.map((n) =>
+      entero(adicionales.rebeldesMatadosPorEspia?.[claveEspia(n)])
+    );
+    if (matados.some((m) => m < 0)) {
+      errors.push("Rebels killed by a spy can't be negative");
+    } else if (matados.reduce((a, b) => a + b, 0) > d.rebelDeath) {
+      errors.push("The spies killed more rebels than rebels dead");
+    }
+  }
   if (pide.includes("spyRebelKilled")) {
     if (d.spyRebelKilled < 0) {
       errors.push("Rebels killed by the spy can't be negative");
@@ -240,7 +328,9 @@ export function puntuarRonda(
 ): PuntuacionJugador[] {
   const config = configDeRonda(jugadores.length, ganador);
   const d = datosPuntos(jugadores, adicionales);
-  return jugadores.map(({ rol, vivo }) => {
+  // Con dos espías y victoria del Rey o rebelde, cada espía con SUS bonus.
+  const bonusPorEspia = ganador !== "Spy" && hayDosEspias(jugadores);
+  return jugadores.map(({ rol, vivo, nombre }) => {
     const abreviatura = (rol && ABREVIATURA[rol]) ?? "?";
     if (ganador === "Spy" && rol === "Spy" && !vivo) {
       return {
@@ -253,7 +343,15 @@ export function puntuarRonda(
     if (config) {
       if (rol === "King" || rol === "Loyalist") puntos = config.king.points(d);
       else if (rol === "Rebel") puntos = config.rebel.points(d);
-      else if (rol === "Spy") puntos = config.spy.points(d);
+      else if (rol === "Spy" && bonusPorEspia) {
+        const clave = claveEspia(nombre ?? "");
+        puntos = config.spy.points({
+          ...d,
+          spyFinalDuel: nombre !== undefined && adicionales.espiaDueloFinal === nombre,
+          spyFinalTrio: adicionales.trioFinalPorEspia?.[clave] === true,
+          spyRebelKilled: entero(adicionales.rebeldesMatadosPorEspia?.[clave]),
+        });
+      } else if (rol === "Spy") puntos = config.spy.points(d);
     }
     return {
       rol: abreviatura,

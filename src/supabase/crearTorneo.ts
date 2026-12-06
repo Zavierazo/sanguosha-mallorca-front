@@ -80,8 +80,8 @@ export interface CrearTorneoResultado {
   /**
    * true si este mismo envío ya se había guardado antes (la respuesta de aquel
    * intento no llegó): no se ha insertado nada y `torneo_id` es el de
-   * entonces. Sólo para torneos nuevos (huella del envío, BD/migration/pg/31).
-   * Ausente con una base de datos anterior al 31.
+   * entonces. Huella del envío: torneos nuevos desde BD/migration/pg/31 y
+   * continuaciones desde el 32. Ausente con una base de datos anterior al 31.
    */
   repetido?: boolean;
 }
@@ -95,14 +95,14 @@ const TIEMPO_AVISO_MS = 15_000;
  * crear_torneo no ha contestado a tiempo. No se sabe si se guardó: la
  * petición pudo llegar y confirmarse con la respuesta perdida por el camino.
  * Reintentar es seguro (la base de datos reconoce el mismo envío y devuelve el
- * torneo ya guardado), así que el mensaje lo dice.
+ * torneo ya guardado: el 31 para torneos nuevos y el 32 para continuaciones),
+ * así que el mensaje lo dice.
  */
 export class CrearTorneoSinRespuestaError extends Error {
   constructor(segundos: number) {
     super(
       `La base de datos no ha contestado en ${segundos} s, así que no se sabe si se ha guardado. ` +
-        "Vuelve a pulsar el botón sin cambiar nada: si ya estaba guardado no se duplica, y te lo dirá. " +
-        'Si es la continuación de un torneo y responde "ya tiene registrada la partida", es que se guardó.'
+        "Vuelve a pulsar el botón sin cambiar nada: si ya estaba guardado no se duplica, y te lo dirá."
     );
     this.name = "CrearTorneoSinRespuestaError";
   }

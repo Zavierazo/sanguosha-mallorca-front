@@ -326,14 +326,17 @@ const PartidasJugadas = () => {
     [roles]
   );
 
-  // El selector ofrece los años de v_temporadas. Hasta que llegan, el año en
-  // curso, para que el <select> nunca tenga un valor sin opción.
+  // El selector ofrece los años de v_temporadas más, siempre, el año en curso,
+  // que es con el que arranca la página: el <select> nunca tiene un valor sin
+  // opción. Sin él, en enero (antes de la primera partida del año) el año en
+  // curso no viene en v_temporadas y el navegador marcaba "Toda la historia"
+  // sobre una tabla del año nuevo.
   const anyosSelector = useMemo(() => {
     const anyos = temporadas
       .map((t) => t.temporada)
-      .filter((a): a is number => a !== null)
-      .sort((a, b) => b - a);
-    return anyos.length > 0 ? anyos : [temporadaActual];
+      .filter((a): a is number => a !== null);
+    if (!anyos.includes(temporadaActual)) anyos.push(temporadaActual);
+    return anyos.sort((a, b) => b - a);
   }, [temporadas]);
 
   const nombreTemporada =

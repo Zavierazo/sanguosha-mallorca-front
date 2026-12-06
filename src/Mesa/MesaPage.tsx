@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Personaje } from "../data";
+import { isSupabaseConfigured } from "../supabase/client";
 import {
   crearSearchFicha,
   leerExcelIdFicha,
@@ -200,14 +201,18 @@ export default function MesaPage() {
     escribirIndiceTamano(indiceTamano);
   }, [indiceTamano]);
 
+  // Con una ficha abierta, Escape es de la ficha (efecto de arriba): si este
+  // también actuara, un solo Escape cerraría la ficha y, por detrás, el menú.
+  // El menú sigue abierto al volver a la mesa, como lo dejó el usuario. El
+  // Deck (MazoModal) se queda su Escape antes de que llegue aquí.
   useEffect(() => {
-    if (!selectorPerspectivaAbierto) return;
+    if (!selectorPerspectivaAbierto || excelIdSeleccionado !== null) return;
     const cerrarConEscape = (evento: KeyboardEvent) => {
       if (evento.key === "Escape") setSelectorPerspectivaAbierto(false);
     };
     window.addEventListener("keydown", cerrarConEscape);
     return () => window.removeEventListener("keydown", cerrarConEscape);
-  }, [selectorPerspectivaAbierto]);
+  }, [selectorPerspectivaAbierto, excelIdSeleccionado]);
 
   if (!idMesa && excelIdSeleccionado === null) {
     return (
@@ -236,9 +241,12 @@ export default function MesaPage() {
             <>
               <h1>No se ha podido cargar la mesa</h1>
               <p>{compartida.error}</p>
-              <button type="button" onClick={() => void compartida.recargar()}>
-                Reintentar
-              </button>
+              {/* Sin las variables de Supabase reintentar no arregla nada. */}
+              {isSupabaseConfigured && (
+                <button type="button" onClick={() => void compartida.recargar()}>
+                  Reintentar
+                </button>
+              )}
             </>
           ) : (
             <>

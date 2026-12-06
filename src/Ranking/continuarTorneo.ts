@@ -34,8 +34,14 @@ export function rondasDeTorneo(
     if (roundData) {
       // Nivel y ranked son de la partida: el mismo en todas sus celdas.
       const unaCelda = roundData.values().next().value;
+      // Sin mayúsculas, como `claveDeMesa`: la mesa casa con el torneo aunque
+      // un nombre esté escrito de otra forma (la BD es citext), y entonces la
+      // celda tiene que encontrar igualmente su columna.
+      const porNombre = new Map(
+        Array.from(roundData, ([nombre, celda]) => [normalizarNombre(nombre), celda])
+      );
       const roundScores: PlayerScore[] = orden.map(player => {
-        const playerData = roundData.get(player);
+        const playerData = porNombre.get(normalizarNombre(player));
         if (playerData) {
           return {
             role: playerData.role,
@@ -61,6 +67,31 @@ export function rondasDeTorneo(
   }
 
   return { playerScores: importedScores, gameScores: importedGameScores };
+}
+
+/** Un nombre de jugador como lo compara la BD (citext) y `claveDeMesa`. */
+function normalizarNombre(nombre: string): string {
+  return nombre.trim().toLowerCase();
+}
+
+/**
+ * El orden de asiento del torneo para la mesa de ahora: los jugadores de
+ * `mesa` colocados como en `ordenOriginal` (el del torneo en la BD), con la
+ * grafía de `mesa`, que es la que usan las columnas de la tabla.
+ *
+ * Se casa sin mayúsculas porque así casa `claveDeMesa` la mesa con el torneo.
+ * Cada jugador de la mesa se usa una vez; los del torneo que no están en la
+ * mesa se saltan.
+ */
+export function ordenDelTorneo(ordenOriginal: readonly string[], mesa: readonly string[]): string[] {
+  const libres = [...mesa];
+  const orden: string[] = [];
+  for (const jugador of ordenOriginal) {
+    const k = normalizarNombre(jugador);
+    const i = libres.findIndex((m) => normalizarNombre(m) === k);
+    if (i >= 0) orden.push(libres.splice(i, 1)[0]);
+  }
+  return orden;
 }
 
 /**

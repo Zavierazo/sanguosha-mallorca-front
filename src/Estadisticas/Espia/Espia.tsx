@@ -5,6 +5,7 @@ import Navbar from "../../Navbar";
 import { getSupabase, isSupabaseConfigured } from "../../supabase/client";
 import { fetchAllPages } from "../../data/supabaseSource";
 import { describeError } from "../../data";
+import CampoNumero from "../../ui/CampoNumero";
 import ErrorConexion from "../../ui/ErrorConexion";
 import { cuantoLeToca, equilibrio, type FilaEspia } from "./agregarEspia";
 import { totalSinGanador } from "../comun/reparto";
@@ -136,24 +137,13 @@ const Espia = () => {
               >
                 Jugadores que han jugado en los últimos
               </label>
-              <input
+              <CampoNumero
                 id="mesesActividad"
                 name="mesesActividad"
-                type="number"
                 min={1}
                 max={120}
-                value={meses}
-                onChange={(e) =>
-                  setMeses(
-                    Math.max(
-                      1,
-                      Math.min(
-                        120,
-                        parseInt(e.target.value, 10) || MESES_POR_DEFECTO
-                      )
-                    )
-                  )
-                }
+                valor={meses}
+                onCambiar={setMeses}
                 className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
                 title="Número de meses hacia atrás para filtrar jugadores"
               />

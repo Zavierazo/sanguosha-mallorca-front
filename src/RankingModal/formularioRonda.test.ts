@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerScore } from "../Ranking/tipos";
-import { datosInicialesJugadores, uiEsquemaJugadores } from "./formularioRonda";
+import {
+  datosConBorrador,
+  datosConEspias,
+  datosInicialesJugadores,
+  esquemaDatosAdicionales,
+  jugadoresParaBorrador,
+  PROPIEDADES_DATOS_ADICIONALES,
+  uiEsquemaDatosAdicionales,
+  uiEsquemaJugadores,
+} from "./formularioRonda";
+import {
+  camposDatosAdicionales,
+  nombresEspias,
+  puntuarRonda,
+  type DatosAdicionales,
+  type JugadorRonda,
+} from "./puntos";
 
 /*
  * El formulario de jugadores del modal de ronda. Dos acoplamientos que no se
@@ -90,5 +106,137 @@ describe("datosInicialesJugadores", () => {
     // JsonForms: el schema dice "string". La clave no tiene que existir.
     expect("Dan_personaje" in datos).toBe(false);
     expect("Ana_personaje" in datos).toBe(false);
+  });
+});
+
+/*
+ * Lo que protege: al vaciar el personaje, JsonForms quita la clave del data, y
+ * JSON.stringify tampoco escribe una clave undefined. Si el borrador no deja
+ * una marca, al reabrir la ronda (Save & Close o una recarga del móvil) se
+ * mezcla encima de los datos de la ronda enviada y el personaje borrado vuelve.
+ */
+describe("personaje vaciado en el borrador", () => {
+  const jugadores = ["Ana", "Bob", "Cid", "Dan", "Eva"];
+  const celda = (role: string, personaje: string | null = null): PlayerScore => ({
+    role,
+    score: 0,
+    alive: true,
+    winner: false,
+    personaje,
+  });
+  const enviada = [
+    celda("R", "Cao Cao"),
+    celda("L", "Liu Bei"),
+    celda("V"),
+    celda("V"),
+    celda("A"),
+  ];
+
+  it("no reaparece desde la ronda enviada al reabrir", () => {
+    const inicial = datosInicialesJugadores(jugadores, enviada, undefined, 1) as Record<
+      string,
+      unknown
+    >;
+    // Lo que deja JsonForms tras vaciar el campo de Ana: sin la clave.
+    const editado = { ...inicial };
+    delete editado.Ana_personaje;
+
+    const guardado = JSON.parse(
+      JSON.stringify(jugadoresParaBorrador(jugadores, editado))
+    ) as Record<string, unknown>;
+    const reabierto = datosConBorrador(
+      datosInicialesJugadores(jugadores, enviada, undefined, 1) as Record<string, unknown>,
+      guardado
+    );
+
+    expect("Ana_personaje" in reabierto).toBe(false);
+    expect(reabierto.Bob_personaje).toBe("Liu Bei");
+    expect(reabierto.Ana_role).toBe("King");
+  });
+
+  it("un borrador de antes (sin la marca) se sigue leyendo igual", () => {
+    const reabierto = datosConBorrador(
+      datosInicialesJugadores(jugadores, enviada, undefined, 1) as Record<string, unknown>,
+      { Bob_role: "Spy", Bob_personaje: "Zhang Fei" }
+    );
+
+    expect(reabierto.Bob_role).toBe("Spy");
+    expect(reabierto.Bob_personaje).toBe("Zhang Fei");
+    expect(reabierto.Ana_personaje).toBe("Cao Cao");
+  });
+});
+
+/*
+ * Lo que se protege: con dos espías, los datos de cada uno pasan por tres
+ * sitios que tienen que usar la misma clave: el `scope` de cada control
+ * (uischema), los datos que completa `datosConEspias` y lo que lee
+ * `puntuarRonda` (puntos.ts). Si uno cambia la clave (por ejemplo, el nombre
+ * tal cual, que con un punto rompe la ruta de JsonForms), la casilla se marca
+ * y el espía no cobra, sin ningún error.
+ */
+describe("datos de cada espía: del formulario a los puntos", () => {
+  /** Mesa de 8, gana el rebelde (V1 vive); el último jugador es espía o no. */
+  const mesa = (rolUltimo: string): JugadorRonda[] => [
+    { rol: "King", vivo: false, nombre: "Rey" },
+    { rol: "Loyalist", vivo: false, nombre: "L1" },
+    { rol: "Loyalist", vivo: false, nombre: "L2" },
+    { rol: "Rebel", vivo: true, nombre: "V1" },
+    { rol: "Rebel", vivo: false, nombre: "V2" },
+    { rol: "Rebel", vivo: false, nombre: "V3" },
+    { rol: "Spy", vivo: false, nombre: "Ana" },
+    { rol: rolUltimo, vivo: false, nombre: "Dr. Bea" },
+  ];
+  const base: DatosAdicionales = {
+    loyalDeathOnLastRebelDeath: 0,
+    spyRebelKilled: 0,
+    spyFinalDuel: false,
+    spyFinalTrio: false,
+  };
+  /** Lo que JsonForms saca del scope de un control: la ruta del dato. */
+  const ruta = (scope: string) =>
+    scope.replace(/^#\//, "").split("/").filter((_, i) => i % 2 === 1);
+  const en = (obj: unknown, camino: string[]): unknown =>
+    camino.reduce<unknown>((o, s) => (o as Record<string, unknown> | undefined)?.[s], obj);
+  const scopes = (ui: { elements: unknown[] }) =>
+    (ui.elements as { type: string; scope?: string }[])
+      .filter((e) => e.type === "Control")
+      .map((e) => e.scope as string);
+
+  it("con dos espías, cada control apunta a un dato que existe y que cuenta en los puntos", () => {
+    const jugadores = mesa("Spy");
+    const espias = nombresEspias(jugadores);
+    const campos = camposDatosAdicionales(jugadores, "Rebel");
+    const schema = esquemaDatosAdicionales(campos, espias);
+    const datos = datosConEspias(base, espias);
+    const rutas = scopes(uiEsquemaDatosAdicionales(campos, espias)).map(ruta);
+
+    // El trío y los rebeldes matados, de Ana y de "Dr. Bea".
+    expect(rutas).toHaveLength(4);
+    for (const r of rutas) {
+      // JsonForms une la ruta con "." y la vuelve a partir.
+      expect(r.every((s) => !s.includes("."))).toBe(true);
+      expect(en(schema.properties, [r[0], "properties", r[1]])).toBeDefined();
+      expect(en(datos, r)).toBeDefined();
+    }
+
+    // Marcar el trío de "Dr. Bea" en su control le da el bonus a ella sola.
+    const trioBea = rutas.find((r) => r[0] === "trioFinalPorEspia" && r[1] !== "Ana")!;
+    const marcados = {
+      ...datos,
+      trioFinalPorEspia: { ...datos.trioFinalPorEspia, [trioBea[1]]: true },
+    };
+    const puntos = puntuarRonda(jugadores, "Rebel", marcados).map((p) => p.puntos);
+    expect(puntos[7] - puntos[6]).toBe(15);
+  });
+
+  it("con un solo espía, el formulario es el de siempre", () => {
+    const jugadores = mesa("Rebel");
+    const espias = nombresEspias(jugadores);
+    const campos = camposDatosAdicionales(jugadores, "Rebel");
+    expect(esquemaDatosAdicionales(campos, espias).properties).toBe(PROPIEDADES_DATOS_ADICIONALES);
+    expect(scopes(uiEsquemaDatosAdicionales(campos, espias))).toEqual(
+      campos.map((c) => `#/properties/${c}`)
+    );
+    expect(datosConEspias(base, espias)).toBe(base);
   });
 });

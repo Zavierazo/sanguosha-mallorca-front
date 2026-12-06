@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { RoundEntry, TournamentRounds } from "../data/types";
 import { playerScoreVacio } from "./rawDataPantalla";
-import { reordenarPorNombre, rondasDeTorneo } from "./continuarTorneo";
+import { ordenDelTorneo, reordenarPorNombre, rondasDeTorneo } from "./continuarTorneo";
 import type { PlayerScore } from "./tipos";
 
 /*
@@ -68,6 +68,31 @@ describe("rondasDeTorneo", () => {
     expect(gameScores[0].nivel).toBe(7);
     expect(gameScores[0].isRanked).toBe(false);
     expect(gameScores[0].winner).toBeNull();
+  });
+});
+
+/*
+ * La mesa casa con su torneo sin mayúsculas (claveDeMesa, como el citext de la
+ * BD). Lo que protege: si la detección casa "arcan" con "Arcan" pero Continue
+ * Tournament compara tal cual, ese jugador se queda sin columna en el orden
+ * del torneo y sus puntos importados se pierden sin que nada lo diga.
+ */
+describe("Continue Tournament con un nombre escrito de otra forma", () => {
+  const ordenBD = ["Bob", "Arcan", "Cid"];
+  const mesa = ["arcan", "Cid", "Bob"];
+
+  it("ordenDelTorneo coloca a todos como en el torneo, con la grafía de la mesa", () => {
+    expect(ordenDelTorneo(ordenBD, mesa)).toEqual(["Bob", "arcan", "Cid"]);
+  });
+
+  it("rondasDeTorneo pone la celda de \"Arcan\" en la columna de \"arcan\"", () => {
+    const datos: TournamentRounds = new Map([
+      [1, new Map([["Arcan", celda({ role: "R", score: 30, winner: true })]])],
+    ]);
+    const { playerScores } = rondasDeTorneo(datos, ordenDelTorneo(ordenBD, mesa));
+
+    expect(playerScores[0].map((p) => p.score)).toEqual([0, 30, 0]);
+    expect(playerScores[0][1].imported).toBe(true);
   });
 });
 

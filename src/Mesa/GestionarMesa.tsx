@@ -31,10 +31,11 @@ export default function GestionarMesa({
   ocupado: boolean;
   /**
    * El `ejecutar` del panel, el mismo para todas las acciones: además de
-   * ocupado y errores, marca la versión de la mesa al escribir, para que el
-   * panel no compare mi identidad con la mesa de antes de la escritura.
+   * ocupado y errores, lleva la guarda de escrituras (la acción devuelve la
+   * versión en que dejó la mesa), para que el panel no compare mi identidad
+   * con una mesa de antes de la escritura.
    */
-  ejecutar: (accion: () => Promise<void>) => Promise<void>;
+  ejecutar: (accion: () => Promise<number | null>) => Promise<void>;
 }) {
   const [abierto, setAbierto] = useState<number | null>(null);
   // Lo que se acaba de asignar desde aquí, para saber si pedir dinastía.
@@ -92,7 +93,7 @@ export default function GestionarMesa({
                   onChange={(excelId) =>
                     void ejecutar(async () => {
                       const carta = cartaDe(personajes, excelId);
-                      await elegirPersonaje(
+                      const version = await elegirPersonaje(
                         mesa.id,
                         a.posicion,
                         carta && excelId !== null
@@ -100,6 +101,7 @@ export default function GestionarMesa({
                           : null
                       );
                       setAsignados((prev) => ({ ...prev, [a.posicion]: carta ? excelId : null }));
+                      return version;
                     })
                   }
                 />

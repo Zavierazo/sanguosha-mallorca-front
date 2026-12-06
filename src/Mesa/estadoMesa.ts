@@ -263,6 +263,65 @@ export function asientoAdoptable(
   return a?.reclamado ? a : null;
 }
 
+/*
+ * Mi identidad frente a la mesa que llega.
+ *
+ * El panel compara mi asiento con cada mesa leída: si lo liberaron (Gestionar)
+ * dejo de ser ese jugador, y si otro me cambió la carta y ya se ve, la adopto.
+ * Pero una mesa leída ANTES de que mi escritura se aplique no sabe nada de
+ * ella, y compararla deshace lo recién hecho: al identificarme a la vez que
+ * otro, la lectura de su cambio llegaba antes que mi respuesta, con mi asiento
+ * aún libre, y me borraba la identidad (en la mesa automática, con la clave y
+ * el rol). Por eso, mientras una escritura propia está en vuelo no se mira
+ * ninguna mesa, y después sólo las que tienen la versión que devolvió la BD
+ * (`mesa_cambiada`) o una posterior.
+ */
+export interface GuardaEscrituras {
+  /** Escrituras propias sin respuesta todavía. */
+  enVuelo: number;
+  /** Las mesas con versión <= ésta no cuentan: son de antes de lo que escribí. */
+  minima: number;
+}
+
+export const GUARDA_INICIAL: GuardaEscrituras = { enVuelo: 0, minima: -1 };
+
+export function empezarEscritura(g: GuardaEscrituras): GuardaEscrituras {
+  return { ...g, enVuelo: g.enVuelo + 1 };
+}
+
+/** `version`: la que devolvió la escritura, o null si falló o no escribió. */
+export function terminarEscritura(
+  g: GuardaEscrituras,
+  version: number | null
+): GuardaEscrituras {
+  return {
+    enVuelo: Math.max(0, g.enVuelo - 1),
+    minima: version === null ? g.minima : Math.max(g.minima, version - 1),
+  };
+}
+
+export type SincronizacionIdentidad =
+  | { tipo: "nada" }
+  /** Me liberaron el asiento: ya no soy ese jugador. */
+  | { tipo: "olvidar" }
+  /** Otro cambió mi carta y ya se ve: la de la mesa. */
+  | { tipo: "adoptar"; excelId: number; dinastia: DinastiaLE | null };
+
+export function sincronizarIdentidad(
+  mio: MiAsiento | null,
+  miAsiento: AsientoCompartido | undefined,
+  versionMesa: number,
+  guarda: GuardaEscrituras
+): SincronizacionIdentidad {
+  if (mio === null || miAsiento === undefined) return { tipo: "nada" };
+  if (guarda.enVuelo > 0 || versionMesa <= guarda.minima) return { tipo: "nada" };
+  if (!miAsiento.reclamado) return { tipo: "olvidar" };
+  if (miAsiento.excelId !== null && miAsiento.excelId !== mio.excelId) {
+    return { tipo: "adoptar", excelId: miAsiento.excelId, dinastia: miAsiento.dinastia };
+  }
+  return { tipo: "nada" };
+}
+
 /** Los roles, con los códigos de la BD (puntuaciones.rol). */
 export type RolMesa = "R" | "L" | "V" | "A";
 

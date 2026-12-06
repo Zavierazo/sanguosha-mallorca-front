@@ -44,8 +44,9 @@ export function urlIlustracion(
  * (`zhangyì.jpg` ≠ `zhangyi.jpg`). Sin tildes, el nombre se usa tal cual.
  */
 export function nombreEnBucket(fichero: string): string {
-  // Marcas diacríticas combinantes (U+0300–U+036F). No `\p{M}` con la bandera
-  // `u`: el tsconfig apunta a ES5 y tsc la rechaza.
+  // Marcas diacríticas combinantes (U+0300–U+036F), y no `\p{M}`: el rango
+  // explícito es con el que se quitaron las tildes al subir los ficheros al
+  // bucket, y `\p{M}` quitaría también marcas de fuera de ese rango.
   const sinTildes = fichero.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (sinTildes === fichero.normalize("NFD")) return fichero;
   const punto = sinTildes.lastIndexOf(".");

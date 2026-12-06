@@ -55,6 +55,16 @@ export interface GameScore {
    * es no. No viaja en el Raw Data (decisión del cliente).
    */
   spyDeadFinalTrio?: boolean;
+  /*
+   * Con dos espías y victoria del Rey o de los rebeldes, los bonus de cada
+   * espía (ver `DatosAdicionales` en ../RankingModal/puntos.ts): quién llegó al
+   * duelo final, quién al trío final y cuántos rebeldes mató cada uno.
+   * Opcionales por lo mismo que `spyDeadFinalTrio`: sin ellos, reabrir la
+   * ronda vuelve a preguntar. Tampoco viajan en el Raw Data.
+   */
+  espiaDueloFinal?: string | null;
+  trioFinalPorEspia?: Record<string, boolean>;
+  rebeldesMatadosPorEspia?: Record<string, number>;
   /**
    * `partidas.nivel` de esta ronda: lo elige el modal y va tal cual a la base
    * de datos. Null mientras la ronda no se ha enviado con Submit. Es de cada

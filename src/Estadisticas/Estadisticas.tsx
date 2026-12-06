@@ -280,7 +280,15 @@ const Estadisticas = () => {
               onChange={(e) => setTemporada(Number(e.target.value))}
               className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
             >
-              {temporadas.length === 0 && (
+              {/*
+                El elegido siempre tiene su opción. Sin esto, en enero (antes de
+                la primera partida del año) el año en curso no viene en
+                v_temporadas, el navegador marca el primero de la lista y el
+                desplegable enseña un año distinto del de la tabla; y elegir
+                ese año no hacía nada, porque ya parecía elegido. Va arriba: el
+                único que puede faltar es el año en curso, el más reciente.
+              */}
+              {!temporadas.some((t) => t.temporada === temporada) && (
                 <option value={temporada}>{temporada}</option>
               )}
               {temporadas.map((t) => (

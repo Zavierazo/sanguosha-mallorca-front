@@ -30,6 +30,9 @@ export function leerEsStealth(valor: unknown): boolean {
   );
 }
 
+/** El mayor `integer` de PostgreSQL: el tipo de `personajes.excel_id`. */
+const EXCEL_ID_MAXIMO = 2_147_483_647;
+
 const CABECERAS = {
   codigo: "code",
   nombre: "Name_EN",
@@ -106,7 +109,19 @@ export async function parsearCatalogoPersonajes(
   // Sólo para el reparto automático de la Mesa (src/Mesa/reparto.ts).
   const columnaRuler = encabezados.indexOf("isRuler");
   const columnaPracticoOffline = encabezados.indexOf("Práctico offline");
-  const formatoPorFila = extraerFormatoTextoExcel(archivo, encabezados);
+  // El formato (negritas, colores) es decorativo: si no se puede leer (el
+  // Excel guardado con otra herramienta, un XML que el lector no entiende),
+  // las fichas salen en texto plano. Lo que no puede pasar es que tumbe el
+  // catálogo: sin él, Ranking no deja guardar ninguna fila con personaje.
+  let formatoPorFila: ReturnType<typeof extraerFormatoTextoExcel> = new Map();
+  try {
+    formatoPorFila = extraerFormatoTextoExcel(archivo, encabezados);
+  } catch (error) {
+    console.warn(
+      "No se ha podido leer el formato del texto de characters.xlsm: las fichas salen sin formato.",
+      error
+    );
+  }
 
   const personajes: Personaje[] = [];
   const filaPorExcelId = new Map<number, number>();
@@ -154,10 +169,18 @@ export async function parsearCatalogoPersonajes(
 
     // Un excelID vacío o repetido haría que dos cartas se confundieran sin
     // avisar (en la mesa, en el borrador y al guardar): se falla a la vista.
+    // Tiene que ser positivo y caber en un `integer` de PostgreSQL: la BD
+    // (`personajes.excel_id`, check > 0) lo rechazaría al guardar, y el
+    // borrador del modal descarta un id <= 0 (y con él todos los de la ronda).
     const excelIdCrudo = fila[columnaExcelId];
-    if (typeof excelIdCrudo !== "number" || !Number.isInteger(excelIdCrudo)) {
+    if (
+      typeof excelIdCrudo !== "number" ||
+      !Number.isInteger(excelIdCrudo) ||
+      excelIdCrudo < 1 ||
+      excelIdCrudo > EXCEL_ID_MAXIMO
+    ) {
       throw new Error(
-        `excelID vacío o no numérico en la fila ${indice + 2} de characters.xlsm (${nombre.trim()}).`
+        `excelID vacío, no numérico o fuera de rango (tiene que ser un entero de 1 a ${EXCEL_ID_MAXIMO}) en la fila ${indice + 2} de characters.xlsm (${nombre.trim()}).`
       );
     }
     const filaPrevia = filaPorExcelId.get(excelIdCrudo);
@@ -269,10 +292,33 @@ export function cargarPersonajes(): Promise<Personaje[]> {
   return catalogoEnCurso;
 }
 
+/**
+ * Tope de la descarga del Excel (1,7 MB). Más largo que el de las lecturas de
+ * la BD (10 s) porque es un fichero entero y se baja en el móvil; pero tiene
+ * que haber uno: la promesa es compartida, y una descarga colgada dejaría sin
+ * catálogo todas las pantallas hasta recargar, sin ningún error que lo diga.
+ */
+const TIEMPO_MAXIMO_CATALOGO_MS = 30_000;
+
 async function descargarCatalogo(): Promise<Personaje[]> {
-  const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsm`);
-  if (!respuesta.ok) {
-    throw new Error(`No se pudo cargar characters.xlsm (HTTP ${respuesta.status}).`);
+  // La señal cubre también la lectura del cuerpo (arrayBuffer).
+  const signal = AbortSignal.timeout(TIEMPO_MAXIMO_CATALOGO_MS);
+  let archivo: ArrayBuffer;
+  try {
+    const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsm`, { signal });
+    if (!respuesta.ok) {
+      throw new Error(`No se pudo cargar characters.xlsm (HTTP ${respuesta.status}).`);
+    }
+    archivo = await respuesta.arrayBuffer();
+  } catch (error) {
+    // Se reconoce por la señal y no por el nombre del error (TimeoutError o
+    // AbortError según el navegador).
+    if (signal.aborted) {
+      throw new Error(
+        `characters.xlsm no ha llegado en ${TIEMPO_MAXIMO_CATALOGO_MS / 1000} s.`
+      );
+    }
+    throw error;
   }
-  return parsearCatalogoPersonajes(await respuesta.arrayBuffer());
+  return parsearCatalogoPersonajes(archivo);
 }

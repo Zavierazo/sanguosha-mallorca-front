@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { leerValorGuardado, textoParaGuardar } from "./useLocalStorage";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { guardarJuntas, leerValorGuardado, textoParaGuardar } from "./useLocalStorage";
 
 /*
  * El hook propio sustituyó al de @uidotdev/usehooks sin cambiar las claves
@@ -72,5 +72,73 @@ describe("useLocalStorage: compatibilidad con lo que escribía usehooks", () => 
     // Una cadena guardada sin JSON (no la escribía usehooks, pero puede
     // haberla puesto otra cosa) tampoco tumba nada.
     expect(leerValorGuardado("Arcan", inicial)).toBe(inicial);
+  });
+});
+
+/*
+ * Las puntuaciones de cada jugador (playerScore-v4) y los datos de cada ronda
+ * (gameScore-v4: ganador, nivel, ranked) se leen por el mismo índice. Si una se
+ * guarda y la otra no (almacenamiento lleno), la ronda queda con puntos y sin
+ * nivel, y GuardarPartida la da por incompleta sin que se sepa por qué. Estos
+ * tests fallan si guardarJuntas deja de deshacer lo ya escrito.
+ */
+describe("guardarJuntas: o todas las claves o ninguna", () => {
+  function almacen(inicial: Record<string, string>, fallaEn?: string) {
+    const datos = new Map(Object.entries(inicial));
+    const localStorage = {
+      getItem: (clave: string) => datos.get(clave) ?? null,
+      setItem: (clave: string, valor: string) => {
+        if (clave === fallaEn) throw new Error("QuotaExceededError");
+        datos.set(clave, valor);
+      },
+      removeItem: (clave: string) => {
+        datos.delete(clave);
+      },
+    };
+    vi.stubGlobal("window", { localStorage, dispatchEvent: vi.fn() });
+    // Node no tiene StorageEvent; basta con algo que se pueda construir.
+    vi.stubGlobal("StorageEvent", class {});
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    return datos;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("escribe todas con el formato de siempre", () => {
+    const datos = almacen({ "gameScore-v4": "[]" });
+    const ok = guardarJuntas([
+      ["playerScore-v4", [[{ role: "R", score: 46 }]]],
+      ["gameScore-v4", [{ winner: "King", nivel: 7 }]],
+      ["borrame", null],
+    ]);
+    expect(ok).toBe(true);
+    expect(datos.get("playerScore-v4")).toBe('[[{"role":"R","score":46}]]');
+    expect(leerValorGuardado(datos.get("gameScore-v4") ?? null, [])).toEqual([
+      { winner: "King", nivel: 7 },
+    ]);
+    expect(datos.has("borrame")).toBe(false);
+  });
+
+  it("si falla la segunda, la primera vuelve exactamente a lo que tenía", () => {
+    const datos = almacen(
+      { "playerScore-v4": '[["ronda 1"]]', "gameScore-v4": '[{"nivel":7}]' },
+      "gameScore-v4"
+    );
+    const ok = guardarJuntas([
+      ["playerScore-v4", [["ronda 1"], ["ronda 2"]]],
+      ["gameScore-v4", [{ nivel: 7 }, { nivel: 8 }]],
+    ]);
+    expect(ok).toBe(false);
+    expect(datos.get("playerScore-v4")).toBe('[["ronda 1"]]');
+    expect(datos.get("gameScore-v4")).toBe('[{"nivel":7}]');
+  });
+
+  it("una clave que no existía se borra al deshacer", () => {
+    const datos = almacen({}, "gameScore-v4");
+    expect(guardarJuntas([["playerScore-v4", []], ["gameScore-v4", []]])).toBe(false);
+    expect(datos.has("playerScore-v4")).toBe(false);
   });
 });

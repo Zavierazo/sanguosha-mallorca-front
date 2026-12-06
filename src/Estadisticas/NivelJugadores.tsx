@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import Navbar from "../Navbar";
+import { describeError, leerConReintento, llamarRpcConTope } from "../data";
 import { getSupabase, isSupabaseConfigured } from "../supabase/client";
+import CampoNumero from "../ui/CampoNumero";
 import ErrorConexion from "../ui/ErrorConexion";
 import type { Database } from "../supabase/database.types";
 
@@ -40,9 +42,12 @@ type Fila = { [K in keyof FilaRpc]: FilaRpc[K] | null };
  * función, porque PostgREST no lo garantiza.
  */
 
-/** Valores por defecto: los del informe original. */
+/**
+ * Valores por defecto: los del informe original, que son también los
+ * defaults de fn_nivel_jugadores (11 y 3).
+ */
 const MESES_POR_DEFECTO = 3;
-const NIVEL_POR_DEFECTO = 9;
+const NIVEL_POR_DEFECTO = 11;
 
 /**
  * Rango del desplegable de nivel, el mismo que el de la página de Ranking.
@@ -86,23 +91,6 @@ const NivelJugadores = () => {
    */
   const [recarga, setRecarga] = useState<number>(0);
 
-  const cargar = useCallback(
-    async (nivel: number, mesesAtras: number): Promise<Fila[] | null> => {
-      const { data, error: err } = await getSupabase().rpc(
-        "fn_nivel_jugadores",
-        { p_nivel_maximo: nivel, p_meses: mesesAtras }
-      );
-
-      if (err) {
-        console.error("Error leyendo los niveles:", err);
-        setError(err.message);
-        return null;
-      }
-      return (data ?? []) as Fila[];
-    },
-    []
-  );
-
   useEffect(() => {
     if (!isSupabaseConfigured) {
       setSinConfigurar(true);
@@ -116,22 +104,39 @@ const NivelJugadores = () => {
 
     // Cambiar cualquiera de los dos selectores relanza el efecto, y esta bandera
     // descarta la respuesta de la consulta anterior: sin ella, la más lenta
-    // podría llegar la última y pintar lo que ya no se ha pedido.
+    // podría llegar la última y pintar lo que ya no se ha pedido. Vale también
+    // para el error: uno de la consulta anterior no puede salir encima de la
+    // tabla de la nueva.
     let cancelado = false;
 
     setCargando(true);
     setError(null);
 
-    cargar(nivelMaximo, meses).then((resultado) => {
-      if (cancelado) return;
-      setFilas(resultado ?? []);
-      setCargando(false);
-    });
+    // Con tope de 10 s (sin él, una petición colgada dejaba "Cargando…" para
+    // siempre) y un reintento para el 57014 del statement_timeout de anon.
+    leerConReintento("fn_nivel_jugadores", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase()
+          .rpc("fn_nivel_jugadores", { p_nivel_maximo: nivelMaximo, p_meses: meses })
+          .abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (cancelado) return;
+        setFilas((data ?? []) as Fila[]);
+        setCargando(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelado) return;
+        setError(describeError(err));
+        setFilas([]);
+        setCargando(false);
+      });
 
     return () => {
       cancelado = true;
     };
-  }, [cargar, nivelMaximo, meses, recarga]);
+  }, [nivelMaximo, meses, recarga]);
 
   return (
     <>
@@ -156,24 +161,13 @@ const NivelJugadores = () => {
               >
                 Han jugado en los últimos
               </label>
-              <input
+              <CampoNumero
                 id="mesesActividad"
                 name="mesesActividad"
-                type="number"
                 min={1}
                 max={120}
-                value={meses}
-                onChange={(e) =>
-                  setMeses(
-                    Math.max(
-                      1,
-                      Math.min(
-                        120,
-                        parseInt(e.target.value, 10) || MESES_POR_DEFECTO
-                      )
-                    )
-                  )
-                }
+                valor={meses}
+                onCambiar={setMeses}
                 className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
                 title="Número de meses hacia atrás para filtrar jugadores"
               />

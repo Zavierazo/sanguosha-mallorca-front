@@ -17,12 +17,17 @@ import {
   asientoAdoptable,
   asientosLibres,
   controlesJugador,
+  empezarEscritura,
+  GUARDA_INICIAL,
   guardarMiAsiento,
   IMAGEN_ROL,
   NOMBRE_ROL,
   leerMiAsiento,
   puedeElegirDeMano,
+  sincronizarIdentidad,
+  terminarEscritura,
   type AsientoCompartido,
+  type GuardaEscrituras,
   type MesaCompartida,
   type MiAsiento,
   type MiReparto,
@@ -194,21 +199,18 @@ export default function PanelMesaCompartida({
   // Si alguien liberó mi asiento (Gestionar mesa), ya no soy ese jugador. Y si
   // otro cambió mi carta y ya es visible, se adopta la de la mesa.
   //
-  // Sólo con una mesa leída DESPUÉS de la última escritura propia: justo tras
-  // reclamar o elegir, la mesa que hay en pantalla es la de antes, y comparar
-  // con ella desharía lo que se acaba de hacer.
-  const versionAlEscribir = useRef(-1);
+  // Sólo con una mesa que ya incluye mis escrituras: ver `sincronizarIdentidad`
+  // en estadoMesa.ts. La guarda la llevan `ejecutar` y la versión que devuelve
+  // cada escritura.
+  const guarda = useRef<GuardaEscrituras>(GUARDA_INICIAL);
   useEffect(() => {
-    if (mio === null || miAsiento === undefined) return;
-    if (mesa.version <= versionAlEscribir.current) return;
-    if (!miAsiento.reclamado) {
+    const s = sincronizarIdentidad(mio, miAsiento, mesa.version, guarda.current);
+    if (s.tipo === "olvidar") {
       guardarMiAsiento(mesa.id, null);
       setMio(null);
       setVista("identificar");
-      return;
-    }
-    if (miAsiento.excelId !== null && miAsiento.excelId !== mio.excelId) {
-      const nuevo = { ...mio, excelId: miAsiento.excelId, dinastia: miAsiento.dinastia };
+    } else if (s.tipo === "adoptar" && mio !== null) {
+      const nuevo = { ...mio, excelId: s.excelId, dinastia: s.dinastia };
       guardarMiAsiento(mesa.id, nuevo);
       setMio(nuevo);
     }
@@ -284,15 +286,23 @@ export default function PanelMesaCompartida({
     onMiRol(conRol && miPosicion !== null ? { posicion: miPosicion, rol: rolConocido, rolOculto } : null);
   }, [onMiRol, conRol, miPosicion, rolConocido, rolOculto]);
 
-  const ejecutar = async (accion: () => Promise<void>) => {
-    versionAlEscribir.current = mesa.version;
+  /**
+   * Toda escritura en la mesa pasa por aquí. `accion` devuelve la versión en
+   * que dejó la mesa (null si no llegó a escribir): mientras está en vuelo, y
+   * después con las mesas anteriores a esa versión, mi identidad no se compara
+   * (ver `guarda` arriba).
+   */
+  const ejecutar = async (accion: () => Promise<number | null>) => {
+    guarda.current = empezarEscritura(guarda.current);
+    let version: number | null = null;
     setOcupado(true);
     setError(null);
     try {
-      await accion();
+      version = await accion();
     } catch (e: unknown) {
       setError(mensajeError(e));
     } finally {
+      guarda.current = terminarEscritura(guarda.current, version);
       setOcupado(false);
       void recargar();
     }
@@ -300,54 +310,61 @@ export default function PanelMesaCompartida({
 
   const identificarme = (asiento: AsientoCompartido) =>
     ejecutar(async () => {
+      let version: number;
       if (automatica) {
         // La BD sortea aquí el rol y reparte la mano, de forma atómica.
-        const clave = await reclamarAsientoReparto(mesa.id, asiento.posicion);
-        guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null, clave });
+        const r = await reclamarAsientoReparto(mesa.id, asiento.posicion);
+        guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null, clave: r.clave });
+        version = r.version;
       } else {
-        await reclamarAsiento(mesa.id, asiento.posicion);
+        version = await reclamarAsiento(mesa.id, asiento.posicion);
         guardarMio({ posicion: asiento.posicion, excelId: null, dinastia: null });
       }
       setVista("mio");
+      return version;
     });
 
   const elegirDeMiMano = (excelId: number) =>
     ejecutar(async () => {
-      if (!mio?.clave) return;
+      if (!mio?.clave) return null;
       const carta = cartaDe(personajes, excelId);
-      if (!carta) return;
-      await elegirDeMano(mesa.id, mio.posicion, mio.clave, {
+      if (!carta) return null;
+      const version = await elegirDeMano(mesa.id, mio.posicion, mio.clave, {
         excelId,
         esStealth: carta.esStealth,
         esLe: carta.esLe,
       });
       guardarMio({ ...mio, excelId, dinastia: null });
+      return version;
     });
 
   const cambiarDeJugador = () =>
     ejecutar(async () => {
-      if (mio) await liberarAsiento(mesa.id, mio.posicion);
+      const version = mio ? await liberarAsiento(mesa.id, mio.posicion) : null;
       guardarMio(null);
       setVista("identificar");
+      return version;
     });
 
   const elegirMiCarta = (excelId: number | null) =>
     ejecutar(async () => {
-      if (!mio) return;
+      if (!mio) return null;
       const carta = cartaDe(personajes, excelId);
-      await elegirPersonaje(
+      const version = await elegirPersonaje(
         mesa.id,
         mio.posicion,
         carta && excelId !== null ? { excelId, esStealth: carta.esStealth, esLe: carta.esLe } : null
       );
       guardarMio({ ...mio, excelId: carta ? excelId : null, dinastia: null });
+      return version;
     });
 
   const elegirMiDinastia = (d: DinastiaLE) =>
     ejecutar(async () => {
-      if (!mio) return;
-      await elegirDinastia(mesa.id, mio.posicion, d);
+      if (!mio) return null;
+      const version = await elegirDinastia(mesa.id, mio.posicion, d);
       guardarMio({ ...mio, dinastia: d });
+      return version;
     });
 
   const miCarta = cartaDe(personajes, mio?.excelId ?? null);

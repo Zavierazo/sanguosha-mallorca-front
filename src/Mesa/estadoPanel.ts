@@ -14,10 +14,33 @@ export interface EstadoPanel {
   carta: number | null;
 }
 
+const VISTAS: readonly Vista[] = ["identificar", "mio", "gestionar", null];
+
+/**
+ * El estado guardado de `mesaId`, o null si no hay o no tiene la forma
+ * esperada. Defensivo a propósito: `vista` abre una hoja (una desconocida
+ * salía como "Gestionar mesa" vacía) y `carta` acaba en un selector CSS del
+ * carrusel, donde un texto con comillas lanza y tumba la pantalla.
+ */
+export function parsearEstadoPanel(texto: string | null, mesaId: string): EstadoPanel | null {
+  if (!texto) return null;
+  let crudo: unknown;
+  try {
+    crudo = JSON.parse(texto);
+  } catch {
+    return null;
+  }
+  if (typeof crudo !== "object" || crudo === null) return null;
+  const { mesaId: id, vista, carta } = crudo as Record<string, unknown>;
+  if (id !== mesaId) return null;
+  if (!VISTAS.includes(vista as Vista)) return null;
+  if (carta !== null && !(Number.isSafeInteger(carta) && (carta as number) > 0)) return null;
+  return { mesaId, vista: vista as Vista, carta: carta as number | null };
+}
+
 export function leerEstadoPanel(mesaId: string): EstadoPanel | null {
   try {
-    const e = JSON.parse(window.sessionStorage.getItem(CLAVE_PANEL) ?? "null") as EstadoPanel | null;
-    return e && e.mesaId === mesaId ? e : null;
+    return parsearEstadoPanel(window.sessionStorage.getItem(CLAVE_PANEL), mesaId);
   } catch {
     return null;
   }

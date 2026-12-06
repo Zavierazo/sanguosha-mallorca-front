@@ -1,6 +1,6 @@
 /**
  * Los filtros de /estadisticas/personajes viven en la URL:
- * `?jugador=Arcan&meses=12&minimo=5`.
+ * `?jugador=Arcan&meses=12&minimo=5&todas=1`.
  *
  * Motivo: cada carta enlaza a su ficha (/mesa?ficha=…) y al volver la página
  * se monta de nuevo. Con los filtros en memoria volvían a 3 y 3 y el desglose
@@ -21,6 +21,12 @@ export interface FiltrosPersonajes {
   jugador: string | null;
   meses: number;
   minimo: number;
+  /**
+   * «Ver todas» en el desglose del jugador abierto (`todas=1`). Un solo
+   * parámetro para las dos listas. Sin jugador no hay nada que desplegar, así
+   * que se lee como false.
+   */
+  todas: boolean;
 }
 
 /** Entero dentro de [min, max]; lo que no es un entero da el defecto. */
@@ -36,6 +42,7 @@ export function leerFiltros(search: string): FiltrosPersonajes {
     jugador,
     meses: acotar(p.get("meses"), MESES_MIN, MESES_MAX, MESES_POR_DEFECTO),
     minimo: acotar(p.get("minimo"), MINIMO_MIN, MINIMO_MAX, MINIMO_POR_DEFECTO),
+    todas: jugador !== null && p.get("todas") === "1",
   };
 }
 
@@ -54,6 +61,7 @@ export function conFiltros(search: string, cambios: Partial<FiltrosPersonajes>):
     poner("meses", cambios.meses === MESES_POR_DEFECTO ? null : String(cambios.meses));
   if (cambios.minimo !== undefined)
     poner("minimo", cambios.minimo === MINIMO_POR_DEFECTO ? null : String(cambios.minimo));
+  if (cambios.todas !== undefined) poner("todas", cambios.todas ? "1" : null);
   const texto = p.toString();
   return texto ? `?${texto}` : "";
 }

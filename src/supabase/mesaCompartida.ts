@@ -123,15 +123,31 @@ export async function leerMesaHost(
   );
 }
 
-export async function reclamarAsiento(id: string, posicion: number): Promise<void> {
-  await llamar((signal) =>
-    getSupabase().rpc("reclamar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+/*
+ * Las escrituras devuelven la versión en que queda la mesa (`mesa_cambiada`
+ * del 27). El panel la necesita para saber qué lecturas de la mesa ya incluyen
+ * su propia escritura (ver `sincronizarIdentidad` en ../Mesa/estadoMesa.ts).
+ */
+function versionDe(r: unknown): number {
+  if (typeof r !== "number" || !Number.isInteger(r)) {
+    throw new Error("La base de datos no ha devuelto la versión de la mesa.");
+  }
+  return r;
+}
+
+export async function reclamarAsiento(id: string, posicion: number): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase().rpc("reclamar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+    )
   );
 }
 
-export async function liberarAsiento(id: string, posicion: number): Promise<void> {
-  await llamar((signal) =>
-    getSupabase().rpc("liberar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+export async function liberarAsiento(id: string, posicion: number): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase().rpc("liberar_asiento", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+    )
   );
 }
 
@@ -140,18 +156,20 @@ export async function elegirPersonaje(
   id: string,
   posicion: number,
   carta: { excelId: number; esStealth: boolean; esLe: boolean } | null
-): Promise<void> {
-  await llamar((signal) =>
-    getSupabase()
-      .rpc("elegir_personaje", {
-        p_id: id,
-        p_posicion: posicion,
-        // Los tipos generados no saben que la función admite null.
-        p_excel_id: (carta?.excelId ?? null) as number,
-        p_es_stealth: carta?.esStealth ?? false,
-        p_es_le: carta?.esLe ?? false,
-      })
-      .abortSignal(signal)
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("elegir_personaje", {
+          p_id: id,
+          p_posicion: posicion,
+          // Los tipos generados no saben que la función admite null.
+          p_excel_id: (carta?.excelId ?? null) as number,
+          p_es_stealth: carta?.esStealth ?? false,
+          p_es_le: carta?.esLe ?? false,
+        })
+        .abortSignal(signal)
+    )
   );
 }
 
@@ -159,24 +177,29 @@ export async function elegirDinastia(
   id: string,
   posicion: number,
   dinastia: DinastiaLE | null
-): Promise<void> {
-  await llamar((signal) =>
-    getSupabase()
-      .rpc("elegir_dinastia", {
-        p_id: id,
-        p_posicion: posicion,
-        p_dinastia: dinastia as string,
-      })
-      .abortSignal(signal)
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("elegir_dinastia", {
+          p_id: id,
+          p_posicion: posicion,
+          p_dinastia: dinastia as string,
+        })
+        .abortSignal(signal)
+    )
   );
 }
 
 /**
  * Identificarse en una mesa con reparto automático: la primera vez la BD
  * sortea el rol y reparte la mano. Devuelve la clave del asiento, que es lo
- * que deja leer el rol y la mano propios.
+ * que deja leer el rol y la mano propios, y la versión de la mesa.
  */
-export async function reclamarAsientoReparto(id: string, posicion: number): Promise<string> {
+export async function reclamarAsientoReparto(
+  id: string,
+  posicion: number
+): Promise<{ clave: string; version: number }> {
   const r = await llamar((signal) =>
     getSupabase()
       .rpc("reclamar_asiento_reparto", { p_id: id, p_posicion: posicion })
@@ -186,7 +209,7 @@ export async function reclamarAsientoReparto(id: string, posicion: number): Prom
   if (typeof o.clave !== "string") {
     throw new Error("La base de datos no ha devuelto la clave del asiento.");
   }
-  return o.clave;
+  return { clave: o.clave, version: versionDe(o.version) };
 }
 
 /** El rol y la mano propios, o null si la clave ya no vale (asiento liberado). */
@@ -210,24 +233,28 @@ export async function elegirDeMano(
   posicion: number,
   clave: string,
   carta: { excelId: number; esStealth: boolean; esLe: boolean }
-): Promise<void> {
-  await llamar((signal) =>
-    getSupabase()
-      .rpc("elegir_de_mano", {
-        p_id: id,
-        p_posicion: posicion,
-        p_clave: clave,
-        p_excel_id: carta.excelId,
-        p_es_stealth: carta.esStealth,
-        p_es_le: carta.esLe,
-      })
-      .abortSignal(signal)
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("elegir_de_mano", {
+          p_id: id,
+          p_posicion: posicion,
+          p_clave: clave,
+          p_excel_id: carta.excelId,
+          p_es_stealth: carta.esStealth,
+          p_es_le: carta.esLe,
+        })
+        .abortSignal(signal)
+    )
   );
 }
 
-export async function revelarPersonaje(id: string, posicion: number): Promise<void> {
-  await llamar((signal) =>
-    getSupabase().rpc("revelar_personaje", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+export async function revelarPersonaje(id: string, posicion: number): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase().rpc("revelar_personaje", { p_id: id, p_posicion: posicion }).abortSignal(signal)
+    )
   );
 }
 

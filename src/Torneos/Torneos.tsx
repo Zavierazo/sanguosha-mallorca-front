@@ -137,8 +137,6 @@ const Torneos = () => {
     for (const t of torneos) {
       if (t.fecha) anyos.add(Number(t.fecha.slice(0, 4)));
     }
-    // Array.from y no [...anyos]: el target de TypeScript del proyecto no
-    // permite recorrer un Set con el operador de propagación.
     return Array.from(anyos).sort((a, b) => b - a);
   }, [torneos]);
 
@@ -189,9 +187,12 @@ const Torneos = () => {
               ))}
             </select>
 
+            {/* Los ganadores sólo con la clasificación ya llegada: mientras
+                carga son los de la temporada anterior, y tras un fallo, 0. */}
             {torneos.length > 0 && (
               <span className="text-sm text-slate-500">
-                {torneosEnRango} torneos completos · {filas.length} ganadores
+                {torneosEnRango} torneos completos
+                {!cargando && !error && ` · ${filas.length} ganadores`}
               </span>
             )}
           </div>

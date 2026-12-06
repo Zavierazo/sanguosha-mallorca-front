@@ -34,7 +34,17 @@ export interface ImportarRawDataProps {
   personajes: readonly Personaje[] | null;
   /** Si hay algo en pantalla que se perdería al cargar. */
   hayDatos: boolean;
-  onImportar: (partida: RawDataPartida) => void;
+  /**
+   * Carga la partida en la pantalla. false si no se ha podido (el navegador no
+   * deja guardar): entonces no se dice "Cargado" y el botón sigue disponible.
+   *
+   * Con `avisos`, Ranking no cambia de paso: este panel se desmonta al plegar
+   * el paso y los avisos (personajes que no han entrado, una ronda sin rey...)
+   * se perderían sin que nadie los leyera. Se sigue con `onSeguir`.
+   */
+  onImportar: (partida: RawDataPartida, avisos: readonly string[]) => boolean;
+  /** "Seguir →" tras cargar con avisos: al paso que toca. */
+  onSeguir: () => void;
 }
 
 const ImportarRawData = ({
@@ -43,6 +53,7 @@ const ImportarRawData = ({
   personajes,
   hayDatos,
   onImportar,
+  onSeguir,
 }: ImportarRawDataProps) => {
   const [abierto, setAbierto] = useState<boolean>(false);
   const [texto, setTexto] = useState<string>("");
@@ -78,9 +89,8 @@ const ImportarRawData = ({
   );
 
   const aplicar = useCallback(
-    (partida: RawDataPartida) => {
-      onImportar(partida);
-      setCargado(partida);
+    (partida: RawDataPartida, avisos: readonly string[]) => {
+      if (onImportar(partida, avisos)) setCargado(partida);
     },
     [onImportar]
   );
@@ -105,7 +115,7 @@ const ImportarRawData = ({
       setCargado(null);
 
       const leido = parseRawData(pegado, opciones);
-      if (leido.ok) aplicar(leido.partida);
+      if (leido.ok) aplicar(leido.partida, leido.avisos);
     },
     [aplicar, opciones]
   );
@@ -250,17 +260,37 @@ const ImportarRawData = ({
             <button
               type="button"
               className="mt-2 px-4 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 focus:ring-4 focus:outline-none focus:ring-green-300 disabled:bg-gray-400 disabled:cursor-not-allowed"
-              onClick={() => aplicar(resultado.partida)}
+              onClick={() => aplicar(resultado.partida, resultado.avisos)}
               disabled={cargado !== null}
             >
               {cargado !== null ? "Cargado" : "Cargar en la página"}
             </button>
 
-            {cargado !== null && (
+            {cargado !== null && resultado.avisos.length === 0 && (
               <p className="mt-2 text-sm text-green-700">
                 ✅ Cargado. Comprueba la tabla y guarda con{" "}
                 <strong>Insertar partidas en la BD</strong>.
               </p>
+            )}
+
+            {/*
+              Con avisos el asistente no ha cambiado de paso: si se plegara
+              éste, el panel se desmontaría con los avisos sin que nadie los
+              leyera. Se sigue a mano, después de leerlos.
+            */}
+            {cargado !== null && resultado.avisos.length > 0 && (
+              <div className="mt-2 text-sm text-green-700">
+                <p>
+                  ✅ Cargado, pero revisa los avisos de arriba antes de guardar.
+                </p>
+                <button
+                  type="button"
+                  className="mt-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                  onClick={onSeguir}
+                >
+                  Seguir →
+                </button>
+              </div>
             )}
           </>
         )}

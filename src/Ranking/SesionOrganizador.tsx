@@ -56,10 +56,32 @@ const SesionOrganizador = ({ auth }: SesionOrganizadorProps) => {
           </>
         )}
 
-        {auth.session && auth.isOrganiser === null && (
+        {auth.session && auth.isOrganiser === null && !auth.errorPermisos && (
           <span className="text-sm text-gray-500">Comprobando permisos...</span>
         )}
       </div>
+
+      {/*
+        No saber si es organizador (la consulta falló) no es "no lo es": se dice
+        así, con Reintentar, en lugar del aviso de "no está en la lista".
+      */}
+      {auth.session && auth.isOrganiser === null && auth.errorPermisos && (
+        <div role="alert" className="mt-2 text-sm text-red-700">
+          <p>
+            No se han podido comprobar los permisos de organizador. Hasta
+            entonces no se puede insertar en la base de datos ni publicar mesas
+            en el grupo.
+          </p>
+          <p className="mt-1 text-xs opacity-75">Detalle: {auth.errorPermisos}</p>
+          <button
+            type="button"
+            className="mt-2 px-3 py-1 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 focus:ring-4 focus:outline-none focus:ring-red-300"
+            onClick={auth.reintentarPermisos}
+          >
+            🔄 Reintentar
+          </button>
+        </div>
+      )}
 
       {auth.error && (
         <p role="alert" className="mt-2 text-sm text-red-700">
