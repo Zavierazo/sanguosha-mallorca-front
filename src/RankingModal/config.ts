@@ -16,6 +16,7 @@ export interface PointsData {
   spyRebelKilled: number; // Number of Rebel killed by Spy
   spyFinalDuel: boolean; // Whether the reach the final duel
   spyFinalTrio: boolean; // Whether the reach the final trio(king + spy + rebel)
+  spyDeadFinalTrio?: boolean; // Two spies, spy wins: whether the dead spy reached the final trio (king + spy + spy). See puntos.ts
 }
 
 export interface IPointsMap {

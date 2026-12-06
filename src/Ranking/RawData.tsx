@@ -135,7 +135,7 @@ const RawData = ({ texto, vacio }: RawDataProps) => {
       <p className="mt-1 text-sm text-gray-600">
         El resumen de la partida en texto. Si no puedes guardar en la base de
         datos, cópialo o compártelo por Telegram: cualquier organizador puede
-        pegarlo en <strong>Importar Raw Data</strong>, arriba en esta misma
+        pegarlo en <strong>Importar Raw Data</strong>, en el paso 1 de esta
         página, y guardarlo desde ahí.
       </p>
 

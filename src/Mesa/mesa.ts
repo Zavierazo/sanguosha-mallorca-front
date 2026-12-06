@@ -1,7 +1,7 @@
 import type { DinastiaLE } from "./dinastias";
 
 /**
- * Un asiento tal como lo pinta MesaPage. Lo construye `asientosParaPintar`
+ * Un asiento tal como lo pinta TableroMesa. Lo construye `asientosParaPintar`
  * (estadoMesa.ts) a partir de la Mesa compartida.
  */
 export interface AsientoMesa {
@@ -46,7 +46,7 @@ function conExponente(valor: number, exponente: number): number {
 }
 
 /**
- * Posición de un asiento en % del tablero, para usarla así en MesaPage:
+ * Posición de un asiento en % del tablero, para usarla así en TableroMesa:
  * `left: x%; top: y%; transform: translate(-x%, -y%)`.
  *
  * El `translate` en % se mide sobre el propio asiento, así que con x = 0 el borde

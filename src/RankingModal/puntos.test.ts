@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  PUNTOS_ESPIA_NO_GANADOR,
+  camposDatosAdicionales,
+  CAMPO_TRIO_ESPIA_MUERTO,
   puntuarRonda,
   validarRonda,
   type DatosAdicionales,
@@ -18,6 +19,7 @@ const nada: DatosAdicionales = {
   spyRebelKilled: 0,
   spyFinalDuel: false,
   spyFinalTrio: false,
+  spyDeadFinalTrio: false,
 };
 const con = (parcial: Partial<DatosAdicionales>): DatosAdicionales => ({ ...nada, ...parcial });
 const j = (rol: string, vivo: boolean): JugadorRonda => ({ rol, vivo });
@@ -81,11 +83,54 @@ describe("puntuarRonda: dos espías", () => {
     j("Spy", espiaVivo[0]), j("Spy", espiaVivo[1]),
   ];
 
-  it("gana el espía vivo; el otro cobra la cantidad fija y no gana", () => {
-    const r = puntuarRonda(diez([true, false]), "Spy", nada);
-    expect(r[8]).toEqual({ rol: "A", puntos: 115, ganador: true });
-    expect(r[9]).toEqual({ rol: "A", puntos: PUNTOS_ESPIA_NO_GANADOR, ganador: false });
-    expect(PUNTOS_ESPIA_NO_GANADOR).toBe(48);
+  /** Una mesa de `n` (8, 9 o 10) con dos espías y victoria del primero. */
+  const conDosEspias = (n: number): JugadorRonda[] => {
+    const leales = n === 10 ? 3 : 2;
+    const rebeldes = n - 3 - leales;
+    return [
+      j("King", false),
+      ...Array.from({ length: leales }, () => j("Loyalist", false)),
+      ...Array.from({ length: rebeldes }, () => j("Rebel", false)),
+      j("Spy", true),
+      j("Spy", false),
+    ];
+  };
+
+  // Base y extra por el trío final del espía muerto (decisión del cliente) y
+  // lo que cobra el espía ganador según las tablas de 2024.
+  it.each([
+    [8, 19, 34, 95],
+    [9, 24, 39, 105],
+    [10, 28, 44, 115],
+  ])("mesa de %i: el espía muerto cobra %i, o %i con el trío final", (n, base, conTrio, ganador) => {
+    const mesa = conDosEspias(n);
+    expect(mesa).toHaveLength(n);
+    expect(validarRonda(mesa, "Spy", nada)).toEqual([]);
+    const sin = puntuarRonda(mesa, "Spy", nada);
+    expect(sin[n - 2]).toEqual({ rol: "A", puntos: ganador, ganador: true });
+    expect(sin[n - 1]).toEqual({ rol: "A", puntos: base, ganador: false });
+    const con_ = puntuarRonda(mesa, "Spy", con({ spyDeadFinalTrio: true }));
+    expect(con_[n - 2]).toEqual({ rol: "A", puntos: ganador, ganador: true });
+    expect(con_[n - 1]).toEqual({ rol: "A", puntos: conTrio, ganador: false });
+  });
+
+  it("una ronda guardada antes de existir la casilla cuenta como no marcada", () => {
+    const viejo: DatosAdicionales = { ...nada };
+    delete viejo.spyDeadFinalTrio;
+    expect(puntuarRonda(diez([true, false]), "Spy", viejo)[9].puntos).toBe(28);
+  });
+
+  it("si no gana el espía, la casilla marcada no cambia nada", () => {
+    const rey = diez([false, false]);
+    rey[0] = j("King", true);
+    expect(puntuarRonda(rey, "King", con({ spyDeadFinalTrio: true }))).toEqual(
+      puntuarRonda(rey, "King", nada)
+    );
+    const rebeldes = diez([false, false]);
+    rebeldes[4] = j("Rebel", true);
+    expect(puntuarRonda(rebeldes, "Rebel", con({ spyDeadFinalTrio: true }))).toEqual(
+      puntuarRonda(rebeldes, "Rebel", nada)
+    );
   });
 
   it("con victoria del espía tiene que quedar exactamente un espía vivo", () => {
@@ -101,6 +146,29 @@ describe("puntuarRonda: dos espías", () => {
     const r = puntuarRonda(mesa, "King", nada);
     expect(r[8].puntos).toBe(r[9].puntos);
     expect(r[8].puntos).toBe(10 + 6 * 3);
+  });
+});
+
+describe("camposDatosAdicionales: cuándo se pregunta por el trío del espía muerto", () => {
+  // Si la pregunta no sale cuando toca, el espía muerto se queda sin sus
+  // puntos de trío sin que nadie lo note; si sale cuando no toca, confunde.
+  const nueve = (espias: number): JugadorRonda[] => [
+    j("King", false), j("Loyalist", false), j("Loyalist", false),
+    ...Array.from({ length: 4 }, () => j("Rebel", false)),
+    ...Array.from({ length: 9 - 7 }, (_, i) => j(i < espias ? "Spy" : "Loyalist", i === 0)),
+  ];
+
+  it("victoria del espía con dos espías: se añade a lo de config.ts", () => {
+    const campos = camposDatosAdicionales(nueve(2), "Spy");
+    expect(campos).toEqual(["loyalDeathOnLastRebelDeath", CAMPO_TRIO_ESPIA_MUERTO]);
+    // El mismo array en cada llamada: el modal memoriza el schema por él.
+    expect(camposDatosAdicionales(nueve(2), "Spy")).toBe(campos);
+  });
+
+  it("con un solo espía o con otro ganador no se pregunta", () => {
+    expect(camposDatosAdicionales(nueve(1), "Spy")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(nueve(2), "King")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(nueve(2), "Rebel")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
   });
 });
 

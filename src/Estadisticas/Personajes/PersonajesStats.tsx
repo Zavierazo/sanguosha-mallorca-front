@@ -1,23 +1,37 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import Navbar from "../../Navbar";
 import { getSupabase, isSupabaseConfigured } from "../../supabase/client";
 import { fetchAllPages } from "../../data/supabaseSource";
 import { describeError, type Personaje } from "../../data";
 import ErrorConexion from "../../ui/ErrorConexion";
 import MiniaturaPersonaje from "./MiniaturaPersonaje";
+import CeldaWinrate from "./CeldaWinrate";
+import DesgloseJugador from "./DesgloseJugador";
 import {
   ROLES,
-  fmtPorcentaje,
+  buscarJugador,
+  desgloseJugador,
   indexarCatalogo,
   porJugador,
   resolverCarta,
   topWinrate,
   type EstadisticaCarta,
   type FilaPersonajeJugador,
-  type Recuento,
   type Rol,
 } from "./agregarPersonajes";
+import {
+  MESES_MAX,
+  MESES_MIN,
+  MESES_POR_DEFECTO,
+  MINIMO_MAX,
+  MINIMO_MIN,
+  MINIMO_POR_DEFECTO,
+  acotar,
+  conFiltros,
+  leerFiltros,
+  type FiltrosPersonajes,
+} from "./urlPersonajes";
 
 /**
  * Estadísticas de personajes.
@@ -30,12 +44,16 @@ import {
  * Imagen, nombre en pinyin y enlace a la ficha salen del Excel
  * (characters.xlsm), cargado aparte: si falla, las tablas siguen sin imagen.
  *
- * No usa ../comun/graficos.tsx a propósito: importa @mui/x-charts y esta
- * página va en el bundle principal.
+ * Pulsar un jugador de la tabla por jugador despliega bajo su fila sus 10
+ * cartas más jugadas y las 10 de mejor win-rate (./DesgloseJugador.tsx), de
+ * las mismas filas, sin otra consulta. El jugador abierto, los meses y el
+ * mínimo van en la URL (./urlPersonajes.ts) para que volver de una ficha lo
+ * deje todo como estaba; la URL es la única fuente de los tres.
+ *
+ * No usa ../comun/graficos.tsx a propósito: importa @mui/x-charts, que esta
+ * página no necesita.
  */
 
-const MESES_POR_DEFECTO = 3;
-const MINIMO_POR_DEFECTO = 3;
 const TAMANO_TOP = 10;
 
 const NOMBRE_ROL: Record<Rol, string> = {
@@ -44,24 +62,6 @@ const NOMBRE_ROL: Record<Rol, string> = {
   V: "Rebelde",
   A: "Espía",
 };
-
-const acotar = (valor: string, min: number, max: number, defecto: number) =>
-  Math.max(min, Math.min(max, parseInt(valor, 10) || defecto));
-
-/** "60 %" arriba y "3/5" debajo; "—" si no hay partidas. */
-const CeldaWinrate = ({ r, destacada = false }: { r: Recuento | null; destacada?: boolean }) =>
-  r === null ? (
-    <span className="text-slate-400" title="Nunca jugado con este rol">—</span>
-  ) : (
-    <span className="inline-flex flex-col items-end leading-tight">
-      <span className={destacada ? "font-bold text-slate-900" : "text-slate-800"}>
-        {fmtPorcentaje(r)}
-      </span>
-      <span className="text-xs text-slate-500">
-        {r.ganadas}/{r.partidas}
-      </span>
-    </span>
-  );
 
 const Seccion = ({
   id,
@@ -92,8 +92,15 @@ const claseCabecera = "px-3 py-2 text-xs font-semibold uppercase";
 const claseColumnaFija = "sticky left-0 z-10 bg-white";
 
 const PersonajesStats = () => {
-  const [meses, setMeses] = useState<number>(MESES_POR_DEFECTO);
-  const [minimo, setMinimo] = useState<number>(MINIMO_POR_DEFECTO);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { jugador: jugadorPedido, meses, minimo } = leerFiltros(location.search);
+  // `replace`: cambiar un filtro o abrir un jugador no deja una entrada en el
+  // historial (atrás tiene que salir de la página, no deshacer clics).
+  const cambiarFiltros = (cambios: Partial<FiltrosPersonajes>) => {
+    const search = conFiltros(location.search, cambios);
+    if (search !== location.search) navigate({ search }, { replace: true });
+  };
   const [filas, setFilas] = useState<FilaPersonajeJugador[]>([]);
   const [cargando, setCargando] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +179,30 @@ const PersonajesStats = () => {
   const jugadores = useMemo(() => porJugador(filas, minimo), [filas, minimo]);
   const algunoSinMejor = jugadores.some((j) => j.mejorWinrate === null);
   const catalogoCargando = catalogo === null && errorCatalogo === null;
+  // Un jugador de la URL que no está en la tabla (inactivo en ese plazo, mal
+  // escrito) se ignora: no se abre nada.
+  const abierto = buscarJugador(jugadores, jugadorPedido);
+  const desglose = useMemo(
+    () => (abierto === null ? null : desgloseJugador(filas, abierto, minimo, TAMANO_TOP)),
+    [filas, abierto, minimo]
+  );
+
+  // Al volver de una ficha la página se monta otra vez arriba del todo: en
+  // cuanto hay datos, se baja una sola vez hasta el jugador abierto. Después,
+  // al abrir otro, sólo lo justo para que su fila se vea (cerrar el de arriba
+  // la desplaza).
+  // Cambiar los meses recarga, pero no desplaza: se está escribiendo arriba.
+  const filaAbierta = useRef<HTMLTableRowElement | null>(null);
+  const primeraVez = useRef(true);
+  const ultimoDesplazado = useRef<string | null>(null);
+  useEffect(() => {
+    if (cargando) return;
+    const inicial = primeraVez.current;
+    primeraVez.current = false;
+    if (!inicial && abierto === ultimoDesplazado.current) return;
+    ultimoDesplazado.current = abierto;
+    filaAbierta.current?.scrollIntoView({ block: inicial ? "start" : "nearest" });
+  }, [cargando, abierto]);
 
   const miniatura = (carta: EstadisticaCarta) => (
     <MiniaturaPersonaje
@@ -212,7 +243,11 @@ const PersonajesStats = () => {
                 min={1}
                 max={50}
                 value={minimo}
-                onChange={(e) => setMinimo(acotar(e.target.value, 1, 50, MINIMO_POR_DEFECTO))}
+                onChange={(e) =>
+                  cambiarFiltros({
+                    minimo: acotar(e.target.value, MINIMO_MIN, MINIMO_MAX, MINIMO_POR_DEFECTO),
+                  })
+                }
                 className={campo}
                 title="Una carta con menos partidas no entra en el top ni como mejor win-rate"
               />
@@ -227,7 +262,11 @@ const PersonajesStats = () => {
                 min={1}
                 max={120}
                 value={meses}
-                onChange={(e) => setMeses(acotar(e.target.value, 1, 120, MESES_POR_DEFECTO))}
+                onChange={(e) =>
+                  cambiarFiltros({
+                    meses: acotar(e.target.value, MESES_MIN, MESES_MAX, MESES_POR_DEFECTO),
+                  })
+                }
                 className={campo}
                 title="Sólo para la tabla por jugador"
               />
@@ -328,7 +367,9 @@ const PersonajesStats = () => {
                     Para cada jugador activo en los últimos {meses}{" "}
                     {meses === 1 ? "mes" : "meses"}, la carta que más ha jugado y
                     la carta con la que tiene mejor win-rate (al menos {minimo}{" "}
-                    {minimo === 1 ? "partida" : "partidas"} con ella).
+                    {minimo === 1 ? "partida" : "partidas"} con ella). Pulsa un
+                    jugador para ver sus {TAMANO_TOP} cartas más jugadas y sus{" "}
+                    {TAMANO_TOP} de mejor win-rate.
                   </>
                 }
               >
@@ -357,37 +398,80 @@ const PersonajesStats = () => {
                           </tr>
                         </thead>
                         <tbody>
-                          {jugadores.map((j) => (
-                            <tr key={j.jugador} className="border-t border-slate-200 align-middle">
-                              <th
-                                scope="row"
-                                className={`${claseColumnaFija} whitespace-nowrap px-3 py-1.5 font-semibold text-slate-800`}
-                              >
-                                {j.jugador}
-                              </th>
-                              <td className="px-3 py-1.5">
-                                <span className="flex items-center justify-between gap-3">
-                                  <span className="min-w-0 max-w-[12rem]">{miniatura(j.masJugado)}</span>
-                                  <span className="whitespace-nowrap text-xs text-slate-500 tabular-nums">
-                                    {j.masJugado.partidas}{" "}
-                                    {j.masJugado.partidas === 1 ? "partida" : "partidas"}
-                                  </span>
-                                </span>
-                              </td>
-                              <td className="px-3 py-1.5">
-                                {j.mejorWinrate === null ? (
-                                  <span className="text-slate-400">—</span>
-                                ) : (
-                                  <span className="flex items-center justify-between gap-3">
-                                    <span className="min-w-0 max-w-[12rem]">{miniatura(j.mejorWinrate)}</span>
-                                    <span className="tabular-nums">
-                                      <CeldaWinrate r={j.mejorWinrate} />
+                          {jugadores.map((j, indice) => {
+                            const esAbierto = j.jugador === abierto;
+                            // Por posición, no por nombre: un nombre puede llevar espacios.
+                            const idDesglose = `desglose-jugador-${indice}`;
+                            const fondo = esAbierto ? "bg-blue-50" : "bg-white";
+                            return (
+                              <React.Fragment key={j.jugador}>
+                                <tr
+                                  ref={esAbierto ? filaAbierta : undefined}
+                                  className={`border-t border-slate-200 align-middle ${fondo}`}
+                                >
+                                  <th
+                                    scope="row"
+                                    className={`sticky left-0 z-10 ${fondo} whitespace-nowrap px-3 py-1.5`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => cambiarFiltros({ jugador: esAbierto ? null : j.jugador })}
+                                      aria-expanded={esAbierto}
+                                      aria-controls={esAbierto ? idDesglose : undefined}
+                                      title={esAbierto ? "Cerrar el desglose" : `Ver las cartas de ${j.jugador}`}
+                                      className="flex items-center gap-1 rounded font-semibold text-blue-600 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-300"
+                                    >
+                                      <span aria-hidden="true" className="w-3 text-xs text-slate-500">
+                                        {esAbierto ? "▾" : "▸"}
+                                      </span>
+                                      {j.jugador}
+                                    </button>
+                                  </th>
+                                  <td className="px-3 py-1.5">
+                                    <span className="flex items-center justify-between gap-3">
+                                      <span className="min-w-0 max-w-[12rem]">{miniatura(j.masJugado)}</span>
+                                      <span className="whitespace-nowrap text-xs text-slate-500 tabular-nums">
+                                        {j.masJugado.partidas}{" "}
+                                        {j.masJugado.partidas === 1 ? "partida" : "partidas"}
+                                      </span>
                                     </span>
-                                  </span>
+                                  </td>
+                                  <td className="px-3 py-1.5">
+                                    {j.mejorWinrate === null ? (
+                                      <span className="text-slate-400">—</span>
+                                    ) : (
+                                      <span className="flex items-center justify-between gap-3">
+                                        <span className="min-w-0 max-w-[12rem]">{miniatura(j.mejorWinrate)}</span>
+                                        <span className="tabular-nums">
+                                          <CeldaWinrate r={j.mejorWinrate} />
+                                        </span>
+                                      </span>
+                                    )}
+                                  </td>
+                                </tr>
+                                {esAbierto && desglose && (
+                                  <tr id={idDesglose} className="bg-blue-50">
+                                    <td colSpan={3} className="px-3 pb-4 pt-1">
+                                      {/*
+                                       * Pegado a la izquierda y del ancho de la pantalla: en el
+                                       * móvil la tabla es más ancha que la pantalla y, sin esto,
+                                       * el desglose se saldría por la derecha. Lo que se resta son
+                                       * los márgenes de la página, de la sección y de la celda.
+                                       */}
+                                      <div className="sticky left-3 max-w-[calc(100vw-5rem)] sm:max-w-[calc(100vw-7.5rem)]">
+                                        <DesgloseJugador
+                                          jugador={j.jugador}
+                                          desglose={desglose}
+                                          minimo={minimo}
+                                          miniatura={miniatura}
+                                        />
+                                      </div>
+                                    </td>
+                                  </tr>
                                 )}
-                              </td>
-                            </tr>
-                          ))}
+                              </React.Fragment>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>

@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { leerMesaHost } from "../supabase/mesaCompartida";
-import { datosDesdeMesa, type MesaRondaGuardada } from "../Ranking/mesaRonda";
+import {
+  datosDesdeMesa,
+  type DestinoTrasRonda,
+  type MesaRondaGuardada,
+} from "../Ranking/mesaRonda";
 import "./RankingModal.css";
 import {
   baseDeRonda,
@@ -24,16 +28,25 @@ import {
   materialCells,
 } from "@jsonforms/material-renderers";
 import { JsonForms } from "@jsonforms/react";
-import { JsonSchema } from "@jsonforms/core";
 import {
-  configDeRonda,
+  camposDatosAdicionales,
   puntuarRonda,
-  ROL_DE_ABREVIATURA,
   validarRonda,
   type JugadorRonda,
 } from "./puntos";
+import {
+  CONFIG_DATOS_ADICIONALES,
+  datosInicialesJugadores,
+  esquemaDatosAdicionales,
+  esquemaJugadores,
+  filasEnviadas,
+  igualesPorValor,
+  SIN_REQUERIDOS,
+  uiEsquemaDatosAdicionales,
+  uiEsquemaJugadores,
+} from "./formularioRonda";
 import type { ErrorObject } from "ajv";
-import type { GameScore, PlayerScore } from "../Ranking/Ranking";
+import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
   excelIdInicialPersonaje,
   reconciliarExcelIdPersonaje,
@@ -51,43 +64,6 @@ const renderers = [
   ...materialRenderers,
   { tester: personajeControlTester, renderer: PersonajeControl },
 ];
-
-/*
- * Lo estable del formulario de datos adicionales, fuera del componente. Antes
- * el schema, el uischema y el config se creaban en cada render, y cada
- * pulsación en el formulario de jugadores le daba al segundo JsonForms un
- * schema "nuevo" que volvía a procesar.
- */
-const CONFIG_DATOS_ADICIONALES = { generateId: true };
-const SIN_REQUERIDOS: string[] = [];
-const PROPIEDADES_DATOS_ADICIONALES = {
-  loyalDeathOnLastRebelDeath: {
-    type: "integer",
-    title: "How many loyalists were dead when the last rebel died?",
-  },
-  spyRebelKilled: {
-    type: "integer",
-    title: "Number of rebels killed by spy",
-  },
-  spyFinalDuel: {
-    type: "boolean",
-    title: "Spy reached the final duel?",
-  },
-  spyFinalTrio: {
-    type: "boolean",
-    title: "Spy reached the final trio (king + spy + rebel)?",
-  },
-};
-
-function igualesPorValor(
-  actual: Record<string, unknown>,
-  siguiente: Record<string, unknown>
-): boolean {
-  const claves = Object.keys({ ...actual, ...siguiente });
-  return claves.every((clave) =>
-    Object.is(actual[clave], siguiente[clave])
-  );
-}
 
 interface RankingModalProps {
   /**
@@ -116,7 +92,17 @@ interface RankingModalProps {
   previousPoints?: PlayerScore[];
   previousScore?: GameScore;
   handleClose: () => void;
-  submitRoundData: (points: PlayerScore[], score: GameScore) => void;
+  submitRoundData: (
+    points: PlayerScore[],
+    score: GameScore,
+    destino: DestinoTrasRonda
+  ) => void;
+  /**
+   * Si al apuntar esta ronda ya no queda ninguna (`esUltimaRonda`): entonces
+   * sólo se ofrece "Guardar sesión", porque "Siguiente ronda" también
+   * llevaría a guardar.
+   */
+  esUltimaRonda: boolean;
 }
 
 const RankingModal = ({
@@ -131,31 +117,14 @@ const RankingModal = ({
   previousScore,
   handleClose,
   submitRoundData,
+  esUltimaRonda,
 }: RankingModalProps) => {
-  const initialData = {
-    ...players.reduce(
-      (acc, player) => {
-        const playerIndex = players.indexOf(player);
-        const playerScoreRole = previousPoints?.[playerIndex]?.role;
-        const playerRole =
-          (playerScoreRole && ROL_DE_ABREVIATURA[playerScoreRole]) ||
-          (playerIndex + 1 === currentRound ? "King" : "Rebel");
-        const playerAlive = previousPoints?.[playerIndex]?.alive;
-        const playerPersonaje = previousPoints?.[playerIndex]?.personaje;
-        return {
-          ...acc,
-          [`${player}_role`]: playerRole,
-          [`${player}_alive`]: playerAlive ?? true,
-          // undefined y no null cuando está vacío: el schema dice "string" y
-          // un null haría fallar la validación de JsonForms.
-          ...(playerPersonaje ? { [`${player}_personaje`]: playerPersonaje } : {}),
-        };
-      },
-      {
-        winner: previousScore?.winner ?? "King",
-      }
-    ),
-  };
+  const initialData = datosInicialesJugadores(
+    players,
+    previousPoints,
+    previousScore,
+    currentRound
+  );
   /*
    * Borrador (ver ./borrador.ts). Se calcula UNA vez al montar: react-modal
    * desmonta el contenido al cerrarse y Ranking pasa key={currentRound}, así
@@ -347,6 +316,7 @@ const RankingModal = ({
       spyRebelKilled: previousScore?.spyRebelKilled ?? 0,
       spyFinalDuel: previousScore?.spyFinalDuel ?? false,
       spyFinalTrio: previousScore?.spyFinalTrio ?? false,
+      spyDeadFinalTrio: previousScore?.spyDeadFinalTrio ?? false,
     };
     return (borrador ? { ...inicial, ...borrador.dinamicos } : inicial) as typeof inicial;
   });
@@ -354,7 +324,7 @@ const RankingModal = ({
   /*
    * El modal mide lo que de verdad se ve (ver .rm-content en RankingModal.css).
    * Firefox para Android pinta su barra encima del fondo del viewport de
-   * `position: fixed`, y con `bottom: 0` el pie con Submit/Cancel quedaba
+   * `position: fixed`, y con `bottom: 0` el pie con los botones quedaba
    * debajo, imposible de pulsar. visualViewport descuenta esa barra (y el
    * teclado); `offsetTop` cubre el caso en que el navegador desplaza la vista
    * al abrirse el teclado. En escritorio la media query ignora las variables.
@@ -425,7 +395,7 @@ const RankingModal = ({
    * tocado nada) también escribe: es lo que marca la ronda como "abierta" para
    * reabrirla si la página se recarga ahora mismo.
    *
-   * `enviado` evita que, tras Submit, un último disparo vuelva a escribir el
+   * `enviado` evita que, tras apuntar la ronda, un último disparo vuelva a escribir el
    * borrador que submitModal acaba de borrar.
    */
   const enviado = useRef(false);
@@ -455,96 +425,9 @@ const RankingModal = ({
   const [dynamicDataValid, setDynamicDataValid] = useState(true);
   const [additionalErrors, setAdditionalErrors] = useState<ErrorObject[]>([]);
 
-  const playerRoleSchema = useMemo(() => ({
-    type: "object",
-    properties: players.reduce(
-      (acc, player) => {
-        return {
-          ...acc,
-          [`${player}_role`]: {
-            type: "string",
-            enum: ["King", "Loyalist", "Rebel", "Spy"],
-          },
-          [`${player}_alive`]: {
-            type: "boolean",
-            default: true,
-          },
-          // Opcional: no va en `required`.
-          [`${player}_personaje`]: {
-            type: "string",
-          },
-        };
-      },
-      {
-        winner: {
-          type: "string",
-          enum: ["King", "Rebel", "Spy"],
-        },
-      }
-    ),
-    required: players.map((player) => `${player}_role`),
-  } as JsonSchema), [players]);
-
-  const playerRoleUISchema = useMemo(() => ({
-    type: "VerticalLayout",
-    elements: [
-      {
-        type: "Control",
-        scope: `#/properties/winner`,
-        label: "Winner?",
-        options: {
-         autocomplete: false,
-        },
-        style: {
-          maxWidth: "120px",
-          minWidth: "100px",
-        },
-      },
-      ...players
-        .map((player) => [
-          {
-            type: "Label",
-            text: player,
-          },
-          {
-            type: "HorizontalLayout",
-            elements: [
-              {
-                type: "Control",
-                scope: `#/properties/${player}_role`,
-                label: "Role",
-                options: {
-                 autocomplete: false,
-                },
-                style: {
-                  maxWidth: "120px",
-                  minWidth: "100px",
-                },
-              },
-              {
-                type: "Control",
-                scope: `#/properties/${player}_alive`,
-                label: "Alive?",
-              },
-              {
-                type: "Control",
-                scope: `#/properties/${player}_personaje`,
-                label: "Personaje",
-                // Lo recoge personajeControlTester.
-                options: { personaje: true, jugador: player },
-              },
-            ],
-          },
-        ])
-        .flat(),
-    ],
-  }), [players]);
-
-  // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
-  // `required` es un array constante de config.ts para cada mesa y bando, así
-  // que sólo cambia cuando cambia el ganador: es la dependencia de los memos.
-  const requeridos =
-    configDeRonda(players.length, playersData.winner)?.required ?? SIN_REQUERIDOS;
+  // Los schemas, en ./formularioRonda.ts. Memorizados: ver allí por qué.
+  const playerRoleSchema = useMemo(() => esquemaJugadores(players), [players]);
+  const playerRoleUISchema = useMemo(() => uiEsquemaJugadores(players), [players]);
 
   /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
   const jugadoresRonda = (): JugadorRonda[] =>
@@ -553,33 +436,30 @@ const RankingModal = ({
       vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
     }));
 
+  // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
+  // camposDatosAdicionales devuelve siempre el mismo array para la misma mesa,
+  // bando y número de espías (los de config.ts, o su versión con la pregunta
+  // del trío del espía muerto), así que sirve de dependencia de los memos.
+  const requeridos = camposDatosAdicionales(
+    jugadoresRonda(),
+    playersData.winner,
+    SIN_REQUERIDOS
+  );
+
   const dynamicDataSchema = useMemo(
-    () => ({
-      type: "object",
-      properties: PROPIEDADES_DATOS_ADICIONALES,
-      required: requeridos,
-    }),
+    () => esquemaDatosAdicionales(requeridos),
     [requeridos]
   );
-
   const dynamicDataUISchema = useMemo(
-    () => ({
-      type: "VerticalLayout",
-      elements: [
-        {
-          type: "Label",
-          text: "Additional data",
-        },
-        ...requeridos.map((requiredField) => ({
-          type: "Control",
-          scope: `#/properties/${requiredField}`,
-        })),
-      ],
-    }),
+    () => uiEsquemaDatosAdicionales(requeridos),
     [requeridos]
   );
 
-  function submitModal(): void {
+  /**
+   * "Siguiente ronda" y "Guardar sesión" hacen lo mismo (validar, puntuar,
+   * apuntar la ronda); sólo cambia a qué paso del asistente se va después.
+   */
+  function submitModal(destino: DestinoTrasRonda): void {
     setAdditionalErrors([]);
     if (!playersDataValid || !dynamicDataValid) {
       return;
@@ -594,34 +474,25 @@ const RankingModal = ({
     const puntuaciones = puntuarRonda(jugadores, playersData.winner, dynamicData);
 
     // La ronda pasa a playerScores: su borrador sobra. Sólo tras validar, para
-    // que un Submit rechazado no pierda lo escrito.
+    // que un envío rechazado no pierda lo escrito.
     enviado.current = true;
     escribirBorradores(sinBorrador(leerBorradores(), currentRound));
 
     submitRoundData(
-      players.map((player, indice) => {
-        const personaje = (playersData as Record<string, unknown>)[
-          `${player}_personaje`
-        ];
-        const conPersonaje = typeof personaje === "string" && personaje.trim() !== "";
-        return {
-          role: puntuaciones[indice].rol,
-          score: puntuaciones[indice].puntos,
-          alive: jugadores[indice].vivo,
-          personaje: conPersonaje ? personaje.trim() : null,
-          // El excelID es lo que identifica la carta al guardar
-          // (buildFilas la traduce a la carta: la clave y su excel_id).
-          excelIdPersonaje: conPersonaje ? excelIdsPersonaje[player] ?? null : null,
-          winner: puntuaciones[indice].ganador,
-          imported: false,
-        };
-      }),
+      filasEnviadas(
+        players,
+        playersData as Record<string, unknown>,
+        jugadores,
+        puntuaciones,
+        excelIdsPersonaje
+      ),
       {
         winner: playersData.winner,
         ...dynamicData,
         nivel: datosRonda.nivel,
         isRanked: datosRonda.isRanked,
-      }
+      },
+      destino
     );
   }
 
@@ -779,7 +650,7 @@ const RankingModal = ({
       {/*
        * Los errores van en el pie y no al final del cuerpo: con 10 jugadores,
        * al final del cuerpo quedarían fuera de la pantalla en el móvil y
-       * pulsar Submit parecería no hacer nada.
+       * pulsar "Siguiente ronda" parecería no hacer nada.
        */}
       <div className="rm-footer">
         {additionalErrors.length > 0 && (
@@ -795,13 +666,29 @@ const RankingModal = ({
           Botones pequeños a propósito: en el móvil los tres tienen que caber en
           una línea, y cada píxel de alto del pie se le quita al formulario.
         */}
-        <div className="flex flex-wrap justify-center gap-2 sm:gap-4">
+        <div className="flex flex-wrap justify-center gap-1.5 sm:gap-4">
+          {/*
+            Los dos apuntan la ronda igual (antes era un único "Submit"); sólo
+            cambia el paso al que se va después. En la última ronda no sale
+            "Siguiente ronda": también llevaría a guardar.
+          */}
+          {!esUltimaRonda && (
+            <button
+              type="button"
+              className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
+              onClick={() => submitModal("mesa")}
+              title="Apunta la ronda y pasa a la mesa de la siguiente"
+            >
+              Siguiente ronda
+            </button>
+          )}
           <button
             type="button"
-            className="px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
-            onClick={() => submitModal()}
+            className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-green-700 rounded-lg hover:bg-green-800 focus:ring-4 focus:outline-none focus:ring-green-300"
+            onClick={() => submitModal("guardar")}
+            title="Apunta la ronda y pasa a guardar la sesión"
           >
-            Submit
+            Guardar sesión
           </button>
           {/*
             El "Game link" que había aquí se fue al paso 3 de Ranking
@@ -811,11 +698,11 @@ const RankingModal = ({
             Antes "Cancel", y la gente creía que perdía lo escrito. No es así:
             cada cambio ya está en el borrador (./borrador.ts), y cerrar lo
             conserva. Lo mismo el clic fuera y Escape. No valida ni calcula
-            puntos: eso es Submit.
+            puntos: eso lo hacen "Siguiente ronda" y "Guardar sesión".
           */}
           <button
             type="button"
-            className="px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-gray-600 rounded-lg hover:bg-gray-700 focus:ring-4 focus:outline-none focus:ring-gray-300"
+            className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-gray-600 rounded-lg hover:bg-gray-700 focus:ring-4 focus:outline-none focus:ring-gray-300"
             onClick={() => handleClose()}
             title="Guarda lo escrito sin apuntar la ronda; al reabrirla sigue ahí"
           >

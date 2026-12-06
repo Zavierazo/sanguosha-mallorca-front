@@ -148,7 +148,7 @@ export function estadoAsiento(a: AsientoCompartido): EstadoAsiento {
 }
 
 /**
- * La mesa compartida en el formato que pinta MesaPage, con el rey primero
+ * La mesa compartida en el formato que pinta TableroMesa, con el rey primero
  * (el asiento 0 del círculo, arriba).
  */
 export function asientosParaPintar(mesa: MesaCompartida): AsientoMesa[] {

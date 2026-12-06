@@ -48,7 +48,7 @@ describe("posiciones y ficha de la mesa", () => {
     expect(izquierda.x).toBeLessThan(50);
   });
 
-  // Invariante que liga mesa.ts con MesaPage: x e y son % del tablero Y del propio
+  // Invariante que liga mesa.ts con TableroMesa: x e y son % del tablero Y del propio
   // asiento (left/top + translate(-x%, -y%)), así que 0 y 100 son "pegado al
   // borde". Si algo se saliera de [0, 100], el asiento quedaría fuera del tablero.
   it.each([

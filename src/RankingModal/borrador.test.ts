@@ -10,7 +10,7 @@ import {
   rondaAReabrir,
   sinBorrador,
 } from "./borrador";
-import type { PlayerScore } from "../Ranking/Ranking";
+import type { PlayerScore } from "../Ranking/tipos";
 
 /**
  * Lo que se protege: que un borrador viejo NO se aplique a una partida que no

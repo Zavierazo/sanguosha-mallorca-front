@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Personaje } from "../../data";
 import {
+  buscarJugador,
+  desgloseJugador,
   indexarCatalogo,
   porJugador,
   resolverCarta,
@@ -186,6 +188,96 @@ describe("porJugador", () => {
       1
     );
     expect(ana.masJugado.partidas).toBe(1);
+  });
+});
+
+describe("desgloseJugador", () => {
+  it("no mezcla las partidas de otro jugador con la misma carta", () => {
+    const d = desgloseJugador(
+      [
+        fila({ personaje_id: 1, jugador: "Ana", partidas: 2, ganadas: 1 }),
+        fila({ personaje_id: 1, jugador: "Bea", partidas: 9, ganadas: 9 }),
+      ],
+      "Ana",
+      1
+    );
+    expect(d.masJugadas).toHaveLength(1);
+    expect(d.masJugadas[0]).toMatchObject({ partidas: 2, ganadas: 1 });
+  });
+
+  it("suma los roles de una carta antes de ordenar", () => {
+    const d = desgloseJugador(
+      [
+        fila({ personaje_id: 1, rol: "R", partidas: 2, ganadas: 2 }),
+        fila({ personaje_id: 1, rol: "V", partidas: 2, ganadas: 0 }),
+        fila({ personaje_id: 2, rol: "V", partidas: 3, ganadas: 0 }),
+      ],
+      "Ana",
+      1
+    );
+    expect(d.masJugadas.map((c) => [c.personajeId, c.partidas])).toEqual([
+      [1, 4],
+      [2, 3],
+    ]);
+  });
+
+  it("el mínimo sólo recorta la lista de win-rate; vacía si ninguna llega", () => {
+    const d = desgloseJugador(
+      [
+        fila({ personaje_id: 1, partidas: 2, ganadas: 2 }),
+        fila({ personaje_id: 2, partidas: 1, ganadas: 1 }),
+      ],
+      "Ana",
+      3
+    );
+    expect(d.masJugadas.map((c) => c.personajeId)).toEqual([1, 2]);
+    expect(d.mejorWinrate).toEqual([]);
+  });
+
+  it("corta cada lista en N", () => {
+    const filas = Array.from({ length: 12 }, (_, i) =>
+      fila({ personaje_id: i + 1, partidas: 3, ganadas: i % 3 })
+    );
+    const d = desgloseJugador(filas, "Ana", 3, 10);
+    expect(d.masJugadas).toHaveLength(10);
+    expect(d.mejorWinrate).toHaveLength(10);
+  });
+
+  // Acoplamiento: la tabla (porJugador) y el desglose ordenan con los mismos
+  // criterios. Si uno cambia sin el otro, el primero del desglose dejaría de
+  // ser la carta que la fila del jugador enseña justo encima.
+  it("el primero de cada lista es el que porJugador pone en la tabla", () => {
+    const filas = [
+      fila({ personaje_id: 1, nombre: "Alfa", partidas: 3, ganadas: 0 }),
+      fila({ personaje_id: 2, nombre: "Zeta", partidas: 3, ganadas: 2 }),
+      fila({ personaje_id: 3, nombre: "Beta", partidas: 3, ganadas: 2 }),
+      fila({ personaje_id: 4, nombre: "Gamma", rol: "R", partidas: 2, ganadas: 2 }),
+      fila({ personaje_id: 4, nombre: "Gamma", rol: "V", partidas: 1, ganadas: 1 }),
+      fila({ personaje_id: 5, nombre: "Delta", partidas: 6, ganadas: 6 }),
+      fila({ personaje_id: 6, nombre: "Eta", partidas: 1, ganadas: 1 }),
+    ];
+    for (const minimo of [1, 3, 4, 7]) {
+      const [j] = porJugador(filas, minimo);
+      const d = desgloseJugador(filas, "Ana", minimo);
+      expect(d.masJugadas[0].personajeId).toBe(j.masJugado.personajeId);
+      expect(d.mejorWinrate[0]?.personajeId ?? null).toBe(
+        j.mejorWinrate?.personajeId ?? null
+      );
+    }
+  });
+});
+
+describe("buscarJugador", () => {
+  const jugadores = [{ jugador: "AliG" }, { jugador: "Han Jin" }];
+
+  it("sin distinguir mayúsculas devuelve el nombre de la tabla", () => {
+    expect(buscarJugador(jugadores, "alig")).toBe("AliG");
+    expect(buscarJugador(jugadores, " han jin ")).toBe("Han Jin");
+  });
+
+  it("null si no está o no se pide nada", () => {
+    expect(buscarJugador(jugadores, "Nadie")).toBeNull();
+    expect(buscarJugador(jugadores, null)).toBeNull();
   });
 });
 

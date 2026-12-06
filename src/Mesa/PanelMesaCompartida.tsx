@@ -12,7 +12,7 @@ import {
   reclamarAsientoReparto,
   revelarPersonaje,
 } from "../supabase/mesaCompartida";
-import { COLOR_DINASTIA, dinastiasLE, esDinastiaLE, type DinastiaLE } from "./dinastias";
+import type { DinastiaLE } from "./dinastias";
 import {
   asientoAdoptable,
   asientosLibres,
@@ -29,11 +29,13 @@ import {
   type YoUrl,
 } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
-import { FONDOS, urlFondo } from "./fondos";
 import MazoModal from "./MazoModal";
 import { CarruselMano, urlPublica, type CartaMano, type MiRolMesa } from "./RepartoAutomatico";
-
-type Vista = "identificar" | "mio" | "gestionar" | null;
+import { cartaDe } from "./cartaMesa";
+import { guardarEstadoPanel, leerEstadoPanel, type Vista } from "./estadoPanel";
+import SelectorDinastia from "./SelectorDinastia";
+import SelectorFondo from "./SelectorFondo";
+import GestionarMesa from "./GestionarMesa";
 
 interface Props {
   mesa: MesaCompartida;
@@ -46,7 +48,7 @@ interface Props {
   /** Abre la ficha de una carta (la propia, aunque los demás no la vean). */
   abrirFicha: (excelId: number) => void;
   /**
-   * Mesa automática: mi asiento y mi rol, para que MesaPage pinte el icono en
+   * Mesa automática: mi asiento y mi rol, para que TableroMesa pinte el icono en
    * mi asiento del círculo. null si no soy nadie o la mesa no es automática.
    */
   onMiRol: (miRol: MiRolMesa | null) => void;
@@ -59,108 +61,6 @@ interface Props {
 }
 
 const mensajeError = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-/*
- * MesaPage desmonta este panel mientras hay una ficha abierta. Para que al
- * volver atrás siga abierta la misma hoja (y el carrusel en la misma carta),
- * se apunta en sessionStorage justo antes de abrir la ficha.
- */
-const CLAVE_PANEL = "mesaPanel-v1";
-interface EstadoPanel {
-  mesaId: string;
-  vista: Vista;
-  carta: number | null;
-}
-
-function leerEstadoPanel(mesaId: string): EstadoPanel | null {
-  try {
-    const e = JSON.parse(window.sessionStorage.getItem(CLAVE_PANEL) ?? "null") as EstadoPanel | null;
-    return e && e.mesaId === mesaId ? e : null;
-  } catch {
-    return null;
-  }
-}
-
-function guardarEstadoPanel(estado: EstadoPanel): void {
-  try {
-    window.sessionStorage.setItem(CLAVE_PANEL, JSON.stringify(estado));
-  } catch {
-    // Sin almacenamiento: al volver de la ficha la hoja sale cerrada.
-  }
-}
-
-/** La carta del catálogo con lo que la mesa necesita saber de ella. */
-function cartaDe(personajes: Personaje[] | null, excelId: number | null) {
-  if (excelId === null) return null;
-  const p = personajes?.find((x) => x.excelId === excelId);
-  return p ? { personaje: p, esStealth: p.esStealth === true, esLe: esDinastiaLE(p.dinastia) } : null;
-}
-
-/** Botones de dinastía para un LE (los de JIN, sólo a nivel 9 o más). */
-function SelectorDinastia({
-  nivel,
-  valor,
-  onElegir,
-  deshabilitado,
-}: {
-  nivel: number;
-  valor: DinastiaLE | null;
-  onElegir: (d: DinastiaLE) => void;
-  deshabilitado: boolean;
-}) {
-  return (
-    <fieldset className="mesa-panel-dinastias">
-      <legend>Dinastía (personaje LE)</legend>
-      <div>
-        {dinastiasLE(nivel).map((d) => (
-          <button
-            key={d}
-            type="button"
-            aria-pressed={valor === d}
-            disabled={deshabilitado}
-            style={{ borderColor: COLOR_DINASTIA[d] }}
-            onClick={() => onElegir(d)}
-          >
-            <span aria-hidden="true" style={{ background: COLOR_DINASTIA[d] }} />
-            {d}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
-
-/** El fondo de la mesa en este dispositivo. Se aplica al pulsar, con la hoja abierta. */
-function SelectorFondo({
-  valor,
-  onElegir,
-}: {
-  valor: string | null;
-  onElegir: (id: string | null) => void;
-}) {
-  return (
-    <fieldset className="mesa-fondos">
-      <legend>Fondo de la mesa (sólo en este dispositivo)</legend>
-      <div>
-        <button type="button" aria-pressed={valor === null} onClick={() => onElegir(null)}>
-          <span className="mesa-fondos-muestra mesa-fondos-muestra--vacia" aria-hidden="true" />
-          Sin fondo
-        </button>
-        {FONDOS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            aria-pressed={valor === f.id}
-            onClick={() => onElegir(f.id)}
-          >
-            <img className="mesa-fondos-muestra" src={urlFondo(f)} alt="" loading="lazy" />
-            {f.id}
-          </button>
-        ))}
-      </div>
-    </fieldset>
-  );
-}
 
 /**
  * Los controles de la Mesa compartida: quién soy, mi personaje (con dinastía
@@ -375,7 +275,7 @@ export default function PanelMesaCompartida({
     };
   }, [automatica, mesa.id, mesa.version, miPosicion, miClave, miExcelId, mesaRey, cartaDelRey]);
 
-  // El icono del rol va en mi asiento, que pinta MesaPage. Sólo con un asiento
+  // El icono del rol va en mi asiento, que pinta TableroMesa. Sólo con un asiento
   // que la mesa aún me reconoce (reclamado).
   const conRol = automatica && miPosicion !== null && miAsiento?.reclamado === true;
   const rolConocido = conRol ? (miReparto?.rol ?? null) : null;
@@ -764,132 +664,5 @@ export default function PanelMesaCompartida({
         </div>
       )}
     </>
-  );
-}
-
-/**
- * Asignar, cambiar o liberar el asiento de cualquiera: para quien no tiene
- * móvil o se ha equivocado. No enseña qué ha elegido cada uno antes de la
- * revelación (sólo si está listo), para no romper el secreto.
- */
-function GestionarMesa({
-  mesa,
-  personajes,
-  catalogo,
-  ocupado,
-  ejecutar,
-}: {
-  mesa: MesaCompartida;
-  personajes: Personaje[] | null;
-  catalogo: PersonajeCatalogo[] | null;
-  ocupado: boolean;
-  ejecutar: (accion: () => Promise<void>) => Promise<void>;
-}) {
-  const [abierto, setAbierto] = useState<number | null>(null);
-  // Lo que se acaba de asignar desde aquí, para saber si pedir dinastía.
-  const [asignados, setAsignados] = useState<Record<number, number | null>>({});
-  const porExcelId = useMemo(
-    () => new Map(personajes?.map((p) => [p.excelId, p]) ?? []),
-    [personajes]
-  );
-
-  return (
-    <ul className="mesa-gestion">
-      {mesa.asientos.map((a) => {
-        const visible = a.excelId !== null ? porExcelId.get(a.excelId) : undefined;
-        // Lo que enseña la mesa manda: el jugador puede haber cambiado de carta
-        // desde su móvil después. Lo asignado desde aquí sólo cubre lo que la
-        // mesa aún no enseña (antes de la revelación).
-        const asignado = a.excelId ?? asignados[a.posicion] ?? null;
-        const cartaAsignada = cartaDe(personajes, asignado ?? null);
-        const estado = a.oculto
-          ? "Stealth"
-          : visible
-            ? nombreEnMesa(visible)
-            : a.listo
-              ? "elegido"
-              : "pendiente";
-        return (
-          <li key={a.posicion}>
-            <div className="mesa-gestion-fila">
-              <span>
-                {a.posicion === mesa.rey ? "👑 " : ""}
-                <strong>{a.jugador}</strong>
-                {a.reclamado ? " · conectado" : ""}
-              </span>
-              <span className="mesa-gestion-estado">
-                {estado}
-                {a.dinastia ? ` · ${a.dinastia}` : ""}
-              </span>
-              <button
-                type="button"
-                aria-expanded={abierto === a.posicion}
-                onClick={() => setAbierto(abierto === a.posicion ? null : a.posicion)}
-              >
-                {abierto === a.posicion ? "Cerrar" : "Cambiar"}
-              </button>
-            </div>
-            {abierto === a.posicion && (
-              <div className="mesa-gestion-detalle">
-                <SelectorPersonaje
-                  personajes={catalogo}
-                  nivel={mesa.nivel}
-                  valor={cartaAsignada?.personaje.nombre ?? null}
-                  excelId={asignado ?? null}
-                  disabled={ocupado}
-                  ariaLabel={`Personaje de ${a.jugador}`}
-                  onChange={(excelId) =>
-                    void ejecutar(async () => {
-                      const carta = cartaDe(personajes, excelId);
-                      await elegirPersonaje(
-                        mesa.id,
-                        a.posicion,
-                        carta && excelId !== null
-                          ? { excelId, esStealth: carta.esStealth, esLe: carta.esLe }
-                          : null
-                      );
-                      setAsignados((prev) => ({ ...prev, [a.posicion]: carta ? excelId : null }));
-                    })
-                  }
-                />
-                {cartaAsignada?.esLe && (
-                  <SelectorDinastia
-                    nivel={mesa.nivel}
-                    valor={a.dinastia}
-                    deshabilitado={ocupado}
-                    onElegir={(d) => void ejecutar(() => elegirDinastia(mesa.id, a.posicion, d))}
-                  />
-                )}
-                <div className="mesa-hoja-acciones">
-                  {a.oculto && (
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      onClick={() => void ejecutar(() => revelarPersonaje(mesa.id, a.posicion))}
-                    >
-                      Revelar
-                    </button>
-                  )}
-                  {a.reclamado && (
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      onClick={() => void ejecutar(() => liberarAsiento(mesa.id, a.posicion))}
-                      title={
-                        mesa.modo === "automatico"
-                          ? "Quien vuelva a entrar como este jugador ya no verá su rol ni su mano"
-                          : undefined
-                      }
-                    >
-                      {mesa.modo === "automatico" ? "Liberar jugador (oculta su rol)" : "Liberar jugador"}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
   );
 }

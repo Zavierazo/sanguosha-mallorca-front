@@ -150,8 +150,8 @@ const ImportarRawData = ({
       <p className="mt-1 text-sm text-gray-600">
         Pega aquí el texto que te hayan mandado y la partida se carga sola:
         jugadores, partidas (con su nivel y si son ranked), personajes, fecha
-        y descripción. Después guárdala con
-        <strong> Insertar partidas en la BD</strong>, al final de la página.
+        y descripción. Después guárdala en el paso 5 con
+        <strong> 💾 Insertar en la BD</strong>.
       </p>
 
       {hayDatos && (

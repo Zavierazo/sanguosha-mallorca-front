@@ -22,6 +22,12 @@ export interface DatosAdicionales {
   spyRebelKilled: number;
   spyFinalDuel: boolean;
   spyFinalTrio: boolean;
+  /**
+   * Con dos espías y victoria del espía: si el espía muerto llegó al trío
+   * final (rey + espía + espía). Opcional al leer: las rondas y borradores
+   * guardados antes de existir no lo traen, y undefined cuenta como no.
+   */
+  spyDeadFinalTrio?: boolean;
 }
 
 /** Lo que se apunta de cada jugador al enviar la ronda. */
@@ -52,10 +58,52 @@ export const ROL_DE_ABREVIATURA: Record<string, string> = {
  *
  * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
  * siempre llevan dos (es el único reparto de `role_distributions`) y las de 8 y
- * 9 pueden llevarlos. Cuando gana uno, el otro se lleva esta cantidad fija,
- * sea cual sea el número de jugadores (decisión del cliente).
+ * 9 pueden llevarlos. Cuando gana uno, el otro (el muerto) cobra una base por
+ * tamaño de mesa, más `trio` si llegó al trío final rey + espía + espía
+ * (decisión del cliente, 2026-12-06; antes eran 48 fijos).
  */
-export const PUNTOS_ESPIA_NO_GANADOR = 48;
+export const ESPIA_NO_GANADOR: Readonly<Record<number, { base: number; trio: number }>> = {
+  8: { base: 19, trio: 15 },
+  9: { base: 24, trio: 15 },
+  10: { base: 28, trio: 16 },
+};
+
+/** Los puntos del espía muerto cuando gana el otro espía. 0 fuera de 8 a 10. */
+export function puntosEspiaNoGanador(numJugadores: number, trio: boolean | undefined): number {
+  const fila = ESPIA_NO_GANADOR[numJugadores];
+  if (!fila) return 0;
+  return fila.base + (trio ? fila.trio : 0);
+}
+
+/** La pregunta extra de las mesas con dos espías. */
+export const CAMPO_TRIO_ESPIA_MUERTO = "spyDeadFinalTrio";
+
+/*
+ * Una lista ampliada por cada lista base de config.ts, siempre la misma: el
+ * modal memoriza el schema por identidad del array, y una lista nueva en cada
+ * render lo rehace en cada pulsación.
+ */
+const conTrioEspiaMuerto = new WeakMap<readonly string[], string[]>();
+
+/**
+ * Las preguntas de "Additional data" que tocan: las que pide el bando ganador
+ * en config.ts y, si gana el espía con dos espías en la mesa, la del trío
+ * final del espía muerto. Sin cambios devuelve el array de config.ts tal cual.
+ */
+export function camposDatosAdicionales(
+  jugadores: readonly JugadorRonda[],
+  ganador: string | null | undefined,
+  sinCampos: string[] = []
+): string[] {
+  const base = configDeRonda(jugadores.length, ganador)?.required ?? sinCampos;
+  if (ganador !== "Spy" || contar(jugadores, ["Spy"]) !== 2) return base;
+  let ampliada = conTrioEspiaMuerto.get(base);
+  if (!ampliada) {
+    ampliada = [...base, CAMPO_TRIO_ESPIA_MUERTO];
+    conTrioEspiaMuerto.set(base, ampliada);
+  }
+  return ampliada;
+}
 
 /**
  * Las fórmulas del bando ganador. Sin ganador marcado se usa la del espía,
@@ -183,7 +231,7 @@ export function validarRonda(
  * nada. El Leal cobra lo mismo que el Rey (la tabla es "Rey/Leal").
  *
  * Victoria del espía con dos espías: gana el vivo (la validación exige que
- * quede exactamente uno) y el muerto cobra PUNTOS_ESPIA_NO_GANADOR.
+ * quede exactamente uno) y el muerto cobra `puntosEspiaNoGanador`.
  */
 export function puntuarRonda(
   jugadores: readonly JugadorRonda[],
@@ -195,7 +243,11 @@ export function puntuarRonda(
   return jugadores.map(({ rol, vivo }) => {
     const abreviatura = (rol && ABREVIATURA[rol]) ?? "?";
     if (ganador === "Spy" && rol === "Spy" && !vivo) {
-      return { rol: abreviatura, puntos: PUNTOS_ESPIA_NO_GANADOR, ganador: false };
+      return {
+        rol: abreviatura,
+        puntos: puntosEspiaNoGanador(jugadores.length, adicionales.spyDeadFinalTrio),
+        ganador: false,
+      };
     }
     let puntos = 0;
     if (config) {

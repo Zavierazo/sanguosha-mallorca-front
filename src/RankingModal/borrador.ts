@@ -28,7 +28,7 @@
  *     sesión siguiente vería reaparecer los roles de la última ronda.
  */
 
-import type { GameScore, PlayerScore } from "../Ranking/Ranking";
+import type { GameScore, PlayerScore } from "../Ranking/tipos";
 
 /**
  * v3 desde que el personaje se identifica por `excelID` y no por número de fila

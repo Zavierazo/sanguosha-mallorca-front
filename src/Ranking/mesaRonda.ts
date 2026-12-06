@@ -7,7 +7,7 @@
  * personajes. Ver ../Mesa/estadoMesa.ts y BD/migration/pg/27_mesas.sql.
  */
 import type { MesaCompartida, ModoMesa } from "../Mesa/estadoMesa";
-import type { PlayerScore } from "./Ranking";
+import type { PlayerScore } from "./tipos";
 
 /** Lo que Ranking guarda de la mesa de una ronda (`mesasRonda-v1`). */
 export interface MesaRondaGuardada {
@@ -70,6 +70,23 @@ export function siguienteRondaSinEnviar(
   return ultima >= numJugadores ? null : ultima + 1;
 }
 
+/**
+ * Si, al apuntar la ronda `ronda`, ya no queda ninguna por jugar: es cuando
+ * `pasoTrasEnviar` manda a guardar, y el modal sólo ofrece "Guardar sesión".
+ * Cuenta las rondas posteriores ya apuntadas (corregir la 2 con la 5 ya
+ * apuntada también es la última), con la misma regla que
+ * `siguienteRondaSinEnviar`.
+ */
+export function esUltimaRonda(
+  playerScores: readonly (PlayerScore[] | undefined)[],
+  ronda: number,
+  numJugadores: number
+): boolean {
+  const siguiente = siguienteRondaSinEnviar(playerScores, numJugadores);
+  const ultimaApuntada = siguiente === null ? numJugadores : siguiente - 1;
+  return Math.max(ultimaApuntada, ronda) >= numJugadores;
+}
+
 export interface DatosDesdeMesa {
   /** La carta elegida en la mesa, por jugador (sólo los que tienen). */
   excelIds: Record<string, number>;
@@ -130,6 +147,13 @@ export function pasoInicial(estado: {
   if (estado.rondaTieneMesa) return 3;
   return estado.hayRondasEnviadas ? 2 : 1;
 }
+
+/**
+ * A dónde lleva el asistente al apuntar una ronda desde el modal:
+ * "mesa" = "Siguiente ronda" (lo de `pasoTrasEnviar`); "guardar" = "Guardar
+ * sesión" (al paso Guardar aunque queden rondas).
+ */
+export type DestinoTrasRonda = "mesa" | "guardar";
 
 /** Tras enviar una ronda: a por la mesa de la siguiente, o a guardar. */
 export function pasoTrasEnviar(rondaSiguiente: number | null): Paso {

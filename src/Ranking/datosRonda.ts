@@ -11,7 +11,7 @@
  */
 
 import type { PlayerLevel } from "../data";
-import type { GameScore } from "./Ranking";
+import type { GameScore } from "./tipos";
 import {
   esNivelPartida,
   NIVEL_MAXIMO,

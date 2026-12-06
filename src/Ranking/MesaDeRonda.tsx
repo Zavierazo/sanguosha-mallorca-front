@@ -300,7 +300,7 @@ export default function MesaDeRonda({
                 disabled={ocupado}
                 onClick={() => void crear("compartida")}
               >
-                {estado === "creando" ? "Creando…" : `🀄️ Crear mesa compartida (ronda ${ronda})`}
+                {estado === "creando" ? "Creando…" : "🀄️ Mesa compartida"}
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 El host y algunos jugadores usan la web: el reparto es offline, y cada
@@ -315,9 +315,7 @@ export default function MesaDeRonda({
                 disabled={ocupado || !personajes}
                 onClick={() => void crear("automatico")}
               >
-                {estado === "creandoAuto"
-                  ? "Creando…"
-                  : `🎴 Crear mesa con reparto automático (ronda ${ronda})`}
+                {estado === "creandoAuto" ? "Creando…" : "🎴 Mesa con reparto automático"}
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 Todos los jugadores usan la web: al entrar, la mesa da a cada uno su rol

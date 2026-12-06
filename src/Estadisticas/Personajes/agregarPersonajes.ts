@@ -15,6 +15,8 @@ import type { Personaje } from "../../data";
  *   nombre. Se corta en N aunque haya empate en el último puesto.
  * - "Más jugado": más partidas, luego más ganadas, luego nombre.
  * - La tabla por jugador sólo lleva a los activos; el top, a todos.
+ * - El desglose de un jugador (`desgloseJugador`) repite los dos criterios de
+ *   la tabla con 10 cartas por lista y el mismo mínimo.
  */
 
 export type Rol = "R" | "L" | "V" | "A";
@@ -141,6 +143,48 @@ export function porJugador(
       return { jugador, masJugado, mejorWinrate: validas[0] ?? null };
     })
     .sort((a, b) => a.jugador.localeCompare(b.jugador, "es", { sensitivity: "base" }));
+}
+
+export interface DesgloseJugador {
+  /** Por partidas, con el criterio de la columna «Más jugado». */
+  masJugadas: EstadisticaCarta[];
+  /** Sólo cartas con al menos `minimo` partidas, con el criterio de «Mejor win-rate». */
+  mejorWinrate: EstadisticaCarta[];
+}
+
+/**
+ * El desglose de un jugador: sus `n` cartas más jugadas y sus `n` de mejor
+ * win-rate. Usa los mismos criterios de orden que `porJugador`, así que la
+ * primera de cada lista es la que la tabla enseña para ese jugador. El nombre
+ * se compara tal cual: sale de las propias filas (ver `buscarJugador`).
+ */
+export function desgloseJugador(
+  filas: readonly FilaPersonajeJugador[],
+  jugador: string,
+  minimo: number,
+  n = 10
+): DesgloseJugador {
+  const cartas = sumarPorCarta(filas.filter((f) => f.jugador === jugador));
+  return {
+    masJugadas: [...cartas].sort(porMasJugado).slice(0, n),
+    mejorWinrate: cartas
+      .filter((c) => c.partidas >= minimo)
+      .sort(porWinrate)
+      .slice(0, n),
+  };
+}
+
+/**
+ * El nombre, tal como sale en la tabla, del jugador que pide la URL. Sin
+ * distinguir mayúsculas, como `jugadores.nombre` (citext). Null si no está.
+ */
+export function buscarJugador(
+  jugadores: readonly Pick<EstadisticaJugador, "jugador">[],
+  pedido: string | null
+): string | null {
+  if (pedido === null) return null;
+  const clave = pedido.trim().toLowerCase();
+  return jugadores.find((j) => j.jugador.toLowerCase() === clave)?.jugador ?? null;
 }
 
 /** Índice del catálogo del Excel para encontrar la carta de una estadística. */

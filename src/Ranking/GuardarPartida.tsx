@@ -267,7 +267,8 @@ const GuardarPartida = ({
         Guardar en la base de datos está desactivado: faltan las variables
         <code className="mx-1">VITE_SUPABASE_URL</code>y
         <code className="mx-1">VITE_SUPABASE_PUBLISHABLE_KEY</code>. Copia el
-        Raw Data de abajo y pásaselo a un organizador.
+        Raw Data (botón <strong>📋 Raw Data</strong> de este paso) y pásaselo a
+        un organizador.
       </div>
     );
   }
@@ -311,8 +312,8 @@ const GuardarPartida = ({
         <p role="alert" className="mt-2 text-sm text-yellow-800">
           La cuenta <strong>{auth.email}</strong> no está en la lista de
           organizadores, así que no puede insertar. Pide que añadan ese correo a{" "}
-          <code>jugadores.email</code>, o copia el Raw Data de abajo y pásaselo a
-          un organizador.
+          <code>jugadores.email</code>, o copia el Raw Data (botón
+          <strong> 📋 Raw Data</strong> de este paso) y pásaselo a un organizador.
         </p>
       )}
 
@@ -512,8 +513,8 @@ const GuardarPartida = ({
             {aviso === "error" && (
               <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
                 ⚠️ La partida está guardada, pero <strong>no</strong> se ha podido
-                avisar al grupo de Telegram. Cópiale el Raw Data de abajo si
-                quieres que se enteren.
+                avisar al grupo de Telegram. Mándales el Raw Data (botón
+                <strong> 📋 Raw Data</strong> de este paso) si quieres que se enteren.
                 {avisoMensaje && (
                   <span className="mt-1 block text-xs opacity-75">
                     Detalle: {avisoMensaje}

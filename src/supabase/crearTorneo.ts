@@ -1,5 +1,5 @@
 import { getSupabase } from "./client";
-import type { PlayerScore } from "../Ranking/Ranking";
+import type { PlayerScore } from "../Ranking/tipos";
 import type { Personaje } from "../data/types";
 
 /**

@@ -3,7 +3,7 @@ import type { Personaje } from "../data/types";
 import { buildFilas, emparejarFilas, personajesSinResolver } from "../supabase/crearTorneo";
 import { formatRawData, parseRawData, type RawDataPartida } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
-import type { PlayerScore } from "./Ranking";
+import type { PlayerScore } from "./tipos";
 import {
   filasRawData,
   gameScoreVacio,

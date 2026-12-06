@@ -14,7 +14,7 @@
 }
 
 /* Fondo elegido en Gestionar (fondos.ts): cubre toda la pantalla y sustituye
-   al óvalo, que MesaPage deja de pintar. El crema queda de respaldo mientras
+   al óvalo, que TableroMesa deja de pintar. El crema queda de respaldo mientras
    carga la imagen. Sin background-attachment: fixed, que falla en iOS. */
 .mesa-page--con-fondo {
   background-color: #fbfaf7;

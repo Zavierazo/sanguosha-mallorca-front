@@ -6,7 +6,7 @@ import {
   muertosDeFilas,
   personajesSinResolver,
 } from "./crearTorneo";
-import type { PlayerScore } from "../Ranking/Ranking";
+import type { PlayerScore } from "../Ranking/tipos";
 import type { Personaje } from "../data/types";
 
 /**

@@ -78,7 +78,7 @@ export interface RoundEntry {
   isRanked: boolean | null;
 }
 
-/** numPartida -> jugador -> resultado. La forma que ya consumía Ranking.tsx. */
+/** numPartida -> jugador -> resultado. Lo convierte `rondasDeTorneo` (Ranking/continuarTorneo.ts). */
 export type TournamentRounds = Map<number, Map<string, RoundEntry>>;
 
 /**

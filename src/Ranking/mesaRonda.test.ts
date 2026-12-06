@@ -1,14 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   datosDesdeMesa,
+  esUltimaRonda,
   mesaVigente,
   pasoInicial,
+  pasoTrasEnviar,
   reyPorDefecto,
   siguienteRondaSinEnviar,
   type MesaRondaGuardada,
 } from "./mesaRonda";
 import type { MesaCompartida } from "../Mesa/estadoMesa";
-import type { PlayerScore } from "./Ranking";
+import type { PlayerScore } from "./tipos";
 
 const guardada = (jugadores: string[]): MesaRondaGuardada => ({
   id: "x", claveHost: "y", canal: "z", jugadores, nivel: 8, isRanked: true, creada: "2026-12-01",
@@ -50,6 +52,35 @@ describe("siguienteRondaSinEnviar", () => {
   // propósito: lo que toca es la 3, no rellenar el hueco.
   it("no vuelve a un hueco anterior a la última apuntada", () => {
     expect(siguienteRondaSinEnviar([[con(null)], [con("R")], [con(null)]], 5)).toBe(3);
+  });
+});
+
+describe("esUltimaRonda", () => {
+  const con = (role: string | null): PlayerScore => ({ role, score: 0, alive: true, winner: false });
+  /** 5 rondas; las de `apuntadas` (1-based) tienen rol. */
+  const mesa = (apuntadas: number[]) =>
+    Array.from({ length: 5 }, (_, i) => [con(apuntadas.includes(i + 1) ? "V" : null)]);
+
+  const casos: { nombre: string; scores: PlayerScore[][]; ronda: number; ultima: boolean }[] = [
+    { nombre: "la 5 de 5", scores: mesa([1, 2, 3, 4]), ronda: 5, ultima: true },
+    { nombre: "la 3 con la 1 y la 2 apuntadas", scores: mesa([1, 2]), ronda: 3, ultima: false },
+    { nombre: "corregir la 2 con la 5 apuntada", scores: mesa([1, 2, 5]), ronda: 2, ultima: true },
+    { nombre: "corregir la 2 con 1 a 3 apuntadas", scores: mesa([1, 2, 3]), ronda: 2, ultima: false },
+    { nombre: "la 1 de una partida nueva", scores: mesa([]), ronda: 1, ultima: false },
+  ];
+
+  it.each(casos)("$nombre", ({ scores, ronda, ultima }) => {
+    expect(esUltimaRonda(scores, ronda, 5)).toBe(ultima);
+  });
+
+  // Acoplamiento: el modal esconde "Siguiente ronda" con esUltimaRonda, y
+  // Ranking decide el paso tras Submit con pasoTrasEnviar. Si una regla cambia
+  // sin la otra, "Siguiente ronda" llevaría a guardar (o se escondería cuando
+  // aún quedan rondas). Aquí se simula el Submit apuntando la ronda.
+  it.each(casos)("coincide con pasoTrasEnviar: $nombre", ({ scores, ronda }) => {
+    const tras = scores.map((r, i) => (i === ronda - 1 ? [con("R")] : r));
+    const paso = pasoTrasEnviar(siguienteRondaSinEnviar(tras, 5));
+    expect(esUltimaRonda(scores, ronda, 5)).toBe(paso === 4);
   });
 });
 

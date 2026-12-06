@@ -1,7 +1,7 @@
 import type { Personaje } from "../data/types";
 import type { FilaPuntuacionDetalle } from "../supabase/crearTorneo";
 import type { RawDataFila, RawDataPartida } from "./formatoRawData";
-import type { GameScore, PlayerScore } from "./Ranking";
+import type { GameScore, PlayerScore } from "./tipos";
 
 /**
  * Las dos conversiones entre la pantalla de Ranking y el Raw Data, fuera del
@@ -24,6 +24,7 @@ export const gameScoreVacio = (): GameScore => ({
   spyRebelKilled: 0,
   spyFinalDuel: false,
   spyFinalTrio: false,
+  spyDeadFinalTrio: false,
   nivel: null,
   isRanked: null,
 });

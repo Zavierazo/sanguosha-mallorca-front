@@ -6,7 +6,7 @@ import {
   valoresInicialesRonda,
 } from "./datosRonda";
 import type { PlayerLevel } from "../data";
-import type { GameScore } from "./Ranking";
+import type { GameScore } from "./tipos";
 
 /**
  * Lo que se protege: con qué nivel y ranked nace cada ronda. Ese valor es el

@@ -1,8 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Navbar from "../Navbar";
-import CreatableSelect from "react-select/creatable";
 import Modal from "react-modal";
-import players from "./players.json";
 import RankingModal from "../RankingModal";
 import { useLocalStorage } from "./useLocalStorage";
 import { claveDeMesa, indiceTorneosPorMesa } from "./torneosDeMesa";
@@ -16,6 +14,7 @@ import {
   filasRawData,
   gameScoreVacio,
   limpiarImportadas,
+  playerScoreVacio,
   puntuacionesDesdeRawData,
 } from "./rawDataPantalla";
 import { NIVELES_PARTIDA } from "./niveles";
@@ -40,17 +39,18 @@ import {
   personajesSinResolver,
   type CrearTorneoResultado,
 } from "../supabase/crearTorneo";
-import ErrorConexion from "../ui/ErrorConexion";
 import Stepper from "@mui/material/Stepper";
 import Step from "@mui/material/Step";
 import StepButton from "@mui/material/StepButton";
 import StepContent from "@mui/material/StepContent";
 import MesaDeRonda from "./MesaDeRonda";
 import {
+  esUltimaRonda,
   mesaVigente,
   pasoInicial,
   pasoTrasEnviar,
   siguienteRondaSinEnviar,
+  type DestinoTrasRonda,
   type MesasPorRonda,
   type Paso,
 } from "./mesaRonda";
@@ -58,155 +58,19 @@ import {
   datos,
   describeError,
   type Personaje,
-  type PlayerActivity,
   type PlayerLevel,
 } from "../data";
-
-export interface PlayerScore {
-  role: string | null;
-  score: number;
-  alive: boolean;
-  winner: boolean;
-  /**
-   * La fila viene de un torneo ya guardado, no de esta sesión.
-   *
-   * `buildFilas` las excluye del envío, y sólo 🏆 Continue Tournament las marca.
-   * De ahí que continuar un torneo tenga que pasar por ese botón.
-   */
-  imported?: boolean;
-  /**
-   * Personaje que llevaba en esta ronda, o null/ausente si no se apuntó.
-   *
-   * Opcional en el tipo porque `playerScores` se guarda en localStorage y lo que
-   * hubiera guardado antes de existir el campo no lo trae. Las filas importadas
-   * de un torneo ya guardado tampoco: su personaje ya está en la base de datos y
-   * no se reenvía.
-   *
-   * Sólo para mostrar: lo que se guarda es `excelIdPersonaje`.
-   */
-  personaje?: string | null;
-  /**
-   * `excelID` de characters.xlsm (`Personaje.excelId`) del personaje elegido.
-   * Al guardar, `buildFilas` la traduce con el catálogo cargado a los seis
-   * campos de la carta (codigo, servidor, expansion, version, nombre, nivel).
-   * Sin comprobar el nombre, a propósito: el Excel no cambia entre elegir y
-   * guardar. Si cambiara, se guardaría la carta que ahora ocupa esa fila.
-   */
-  excelIdPersonaje?: number | null;
-}
-export interface GameScore {
-  winner: string | null;
-  loyalDeathOnLastRebelDeath: number;
-  spyRebelKilled: number;
-  spyFinalDuel: boolean;
-  spyFinalTrio: boolean;
-  /**
-   * `partidas.nivel` de esta ronda: lo elige el modal y va tal cual a la base
-   * de datos. Null mientras la ronda no se ha enviado con Submit. Es de cada
-   * ronda y no de la sesión: alguien puede subir de nivel a mitad del torneo.
-   */
-  nivel: number | null;
-  /** `partidas.is_ranked` de esta ronda. Null mientras no se ha enviado. */
-  isRanked: boolean | null;
-}
-
-export interface TournamentData {
-  torneoId: string;
-  jugadores: string[];
-  jugadoresOrdenOriginal: string[];
-  maxNumPartida: number;
-  numJugadores: number;
-  isCompleted: boolean;
-  scoringSystem: string | null;
-}
-
-/**
- * Semilla del selector: la lista incluida en el bundle.
- *
- * Es la **tercera** línea de defensa, y sólo se ve en un caso: navegador nuevo (o
- * sin datos guardados) y base de datos que no responde. Lo normal es la lista de
- * la base de datos, y si no responde, la de la última conexión guardada en el
- * navegador (ver CACHE_JUGADORES).
- *
- * Duplica `v_jugadores` y por tanto envejece, pero desde que existe la copia del
- * navegador eso ya no tiene consecuencias. Regenerarla, si alguna vez hace falta,
- * con esta consulta (quien haya jugado en el último año):
- *
- *   select json_agg(json_build_object('name', jugador) order by jugador)
- *   from public.v_jugadores_actividad
- *   where ultima_partida > ((now() at time zone 'Europe/Madrid')::date
- *                           - interval '12 months');
- *
- * Al 2026-09-01 son 37 nombres. La anterior llevaba tiempo desviada: le faltaban
- * cinco jugadores activos y tenía un nombre, "Erik", que no existe en
- * `jugadores`, o sea que ofrecía crear un jugador fantasma.
- */
-const semillaJugadores: string[] = players.map((player) => player.name);
-
-/** Clave del navegador donde se guarda la última lista leída de la BD. */
-const CACHE_JUGADORES = "jugadoresCache-v1";
-
-/**
- * La lista de jugadores tal y como vino de la base de datos, con la fecha.
- *
- * Se guarda la actividad completa y no sólo los nombres para que el filtro de
- * meses siga funcionando sin conexión: filtrar necesita `ultimaPartida`.
- *
- * **Sólo se guardan los jugadores.** Los niveles y los torneos no, a propósito:
- * un nombre viejo es inofensivo (lo caza el aviso de jugadores no registrados, y
- * en último término la clave ajena), pero un nivel viejo propondría un nivel de
- * partida equivocado, que entraría tal cual en `partidas.nivel` sin que nada
- * chille. Cuando no hay conexión, el nivel se comprueba a mano en cada ronda y
- * la pantalla lo dice.
- */
-interface CacheJugadores {
-  /** ISO del momento en que se leyó. */
-  fecha: string;
-  jugadores: PlayerActivity[];
-}
-
-/**
- * Lee la copia guardada, o null.
- *
- * Defensiva de más a propósito: en modo incógnito `localStorage` puede lanzar, y
- * un JSON de una versión anterior del formato no debe tumbar la pantalla. Ante
- * cualquier duda se devuelve null y se cae en la semilla.
- */
-function leerCacheJugadores(): CacheJugadores | null {
-  try {
-    const crudo = window.localStorage.getItem(CACHE_JUGADORES);
-    if (!crudo) return null;
-    const cache = JSON.parse(crudo) as CacheJugadores;
-    if (typeof cache?.fecha !== "string" || !Array.isArray(cache?.jugadores)) {
-      return null;
-    }
-    return cache.jugadores.length > 0 ? cache : null;
-  } catch {
-    return null;
-  }
-}
-
-function escribirCacheJugadores(cache: CacheJugadores): void {
-  try {
-    window.localStorage.setItem(CACHE_JUGADORES, JSON.stringify(cache));
-  } catch {
-    // Sin sitio o sin permiso: la copia dura lo que dure la pestaña. Aceptable.
-  }
-}
-
-/** Fecha de la copia en formato corto, para contarla en el aviso de error. */
-function formatearFechaCache(iso: string): string {
-  const fecha = new Date(iso);
-  return Number.isNaN(fecha.getTime())
-    ? iso
-    : fecha.toLocaleString("es-ES", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
-}
+import type { GameScore, PlayerScore, TournamentData } from "./tipos";
+import {
+  escribirCacheJugadores,
+  leerCacheJugadores,
+  opcionesJugadores,
+  type CacheJugadores,
+} from "./cacheJugadores";
+import { reordenarPorNombre, rondasDeTorneo } from "./continuarTorneo";
+import PasoJugadores from "./PasoJugadores";
+import TablaPuntuaciones from "./TablaPuntuaciones";
+import ErrorDatosRanking from "./ErrorDatosRanking";
 
 /**
  * Sistema de puntuación con el que se calculan estos puntos.
@@ -249,6 +113,31 @@ const Ranking = () => {
    */
   const auth = useAuth();
 
+  /*
+   * Las dos vías del paso Guardar: insertar en la BD y el Raw Data. Se abren y
+   * cierran por separado. La primera vez, en cuanto se sabe quién es el
+   * usuario, se abre sola la que le sirve: la BD si es organizador y el Raw
+   * Data si no (sin sesión, sin permisos o sin Supabase configurado). Se decide
+   * una sola vez: si el usuario ya ha pulsado un botón, no se le abre nada por
+   * su cuenta. Entrar con Google recarga la página, así que no hace falta
+   * volver a decidir al cambiar la sesión.
+   */
+  const [viaBdAbierta, setViaBdAbierta] = useState<boolean>(false);
+  const [viaRawAbierta, setViaRawAbierta] = useState<boolean>(false);
+  const viaElegida = useRef<boolean>(false);
+  useEffect(() => {
+    if (viaElegida.current) return;
+    let via: "bd" | "raw" | null = null;
+    if (!auth.configured) via = "raw";
+    else if (auth.ready && !auth.session) via = "raw";
+    else if (auth.isOrganiser === true) via = "bd";
+    else if (auth.isOrganiser === false) via = "raw";
+    if (via === null) return; // aún comprobando sesión o permisos
+    viaElegida.current = true;
+    if (via === "bd") setViaBdAbierta(true);
+    else setViaRawAbierta(true);
+  }, [auth.configured, auth.ready, auth.session, auth.isOrganiser]);
+
   const [monthsFilter, setMonthsFilter] = useState<number>(3);
 
   /**
@@ -263,38 +152,14 @@ const Ranking = () => {
   );
 
   /**
-   * Las opciones del selector.
-   *
-   * Derivadas, no estado: el filtro de meses se aplica aquí sobre los datos ya
-   * cargados, así que tocar el número de meses reordena la lista al instante y ya
-   * no relanza las tres consultas como antes.
-   *
-   * **La semilla no se filtra por meses.** Sus nombres no llevan fecha, y si se
-   * les pusiera la del día en que se generó el fichero irían cayendo del filtro
-   * hasta dejar el selector vacío, que es justo lo contrario de lo que hace falta
-   * cuando no hay conexión.
+   * Las opciones del selector, derivadas y no estado (ver `opcionesJugadores`
+   * en ./cacheJugadores.ts: el filtro de meses y por qué la semilla no se
+   * filtra).
    */
-  const playerOptions = useMemo(() => {
-    if (cacheJugadores === null) {
-      return semillaJugadores.map((nombre) => ({
-        value: nombre,
-        label: nombre,
-      }));
-    }
-
-    // Se compara contra "hoy hace N meses" sin tocar la hora, y un jugador sin
-    // fecha entra siempre.
-    const corte = new Date();
-    corte.setMonth(corte.getMonth() - monthsFilter);
-
-    return cacheJugadores.jugadores
-      .filter(({ ultimaPartida }) => {
-        if (!ultimaPartida) return true;
-        const [year, month, day] = ultimaPartida.split("-").map(Number);
-        return new Date(year, month - 1, day) >= corte;
-      })
-      .map(({ nombre }) => ({ value: nombre, label: nombre }));
-  }, [cacheJugadores, monthsFilter]);
+  const playerOptions = useMemo(
+    () => opcionesJugadores(cacheJugadores, monthsFilter),
+    [cacheJugadores, monthsFilter]
+  );
 
   /**
    * El fallo de la última lectura, o null. Es lo que dispara el aviso de error.
@@ -548,62 +413,20 @@ const Ranking = () => {
     );
     
     // Reordenar playerChoice y playerScores según el orden del torneo
-    const currentIndexMap = new Map(playerChoice.map((player, index) => [player, index]));
-    const newPlayerScores = playerScores.map(round => 
-      tournamentOrder.map(player => round[currentIndexMap.get(player)!])
-    );
+    const newPlayerScores = reordenarPorNombre(playerScores, playerChoice, tournamentOrder);
     
     setPlayerChoice(tournamentOrder);
     setPlayerScores(newPlayerScores);
 
-    // Importar las rondas ya jugadas del torneo
+    // Importar las rondas ya jugadas del torneo (ver ./continuarTorneo.ts)
     fetchTournamentData(activeTournament.torneoId.toString()).then(tournamentData => {
       if (tournamentData && tournamentData.size > 0) {
-        // Crear matriz de puntuaciones para los jugadores actuales
-        const maxRound = Math.max(...Array.from(tournamentData.keys()));
-        const importedScores: PlayerScore[][] = [];
-        const importedGameScores: GameScore[] = [];
-        
-        for (let round = 1; round <= maxRound; round++) {
-          const roundData = tournamentData.get(round);
-          if (roundData) {
-            // Nivel y ranked son de la partida: el mismo en todas sus celdas.
-            const unaCelda = roundData.values().next().value;
-            const roundScores: PlayerScore[] = tournamentOrder.map(player => {
-              const playerData = roundData.get(player);
-              if (playerData) {
-                return {
-                  role: playerData.role,
-                  score: playerData.score,
-                  alive: true, // Por defecto, asumimos que están vivos
-                  winner: playerData.winner,
-                  imported: true // Ya está en la base de datos: no reenviarla
-                };
-              }
-              return {
-                role: null,
-                score: 0,
-                alive: true,
-                winner: false,
-                imported: false // Marcar como no importado
-              };
-            });
-            importedScores.push(roundScores);
-            
-            // GameScore de la ronda ya jugada. Su nivel y su ranked son los que
-            // heredará la ronda siguiente al abrir el modal.
-            importedGameScores.push({
-              ...gameScoreVacio(),
-              nivel: unaCelda?.nivel ?? null,
-              isRanked: unaCelda?.isRanked ?? null,
-            });
-          }
-        }
+        const importadas = rondasDeTorneo(tournamentData, tournamentOrder);
         
         // Actualizar los scores con los datos importados
-        if (importedScores.length > 0) {
-          setPlayerScores(importedScores);
-          setGameScores(importedGameScores);
+        if (importadas.playerScores.length > 0) {
+          setPlayerScores(importadas.playerScores);
+          setGameScores(importadas.gameScores);
         }
       }
     });
@@ -788,7 +611,16 @@ const Ranking = () => {
     setIsOpen(false);
   }
 
-  function submitRoundData(player: PlayerScore[], game: GameScore) {
+  /**
+   * `destino`: "mesa" es "Siguiente ronda" (a la mesa de la siguiente, o a
+   * guardar si no quedan); "guardar" es "Guardar sesión", que va al paso
+   * Guardar aunque queden rondas.
+   */
+  function submitRoundData(
+    player: PlayerScore[],
+    game: GameScore,
+    destino: DestinoTrasRonda = "mesa"
+  ) {
     // Si currentRound está fuera de rango, extender los arrays
     let newPlayerScores = [...playerScores];
     let newGameScores = [...gameScores];
@@ -796,13 +628,7 @@ const Ranking = () => {
     if (currentRound > newPlayerScores.length) {
       // Extender arrays hasta incluir currentRound
       while (newPlayerScores.length < currentRound) {
-        newPlayerScores.push(player.map(() => ({
-          role: null,
-          score: 0,
-          alive: true,
-          winner: false,
-          imported: false,
-        })));
+        newPlayerScores.push(player.map(() => playerScoreVacio()));
       }
     }
     // gameScores puede ser más corto que playerScores (datos de antes, o una
@@ -826,7 +652,7 @@ const Ranking = () => {
 
     // El asistente pasa a la mesa de la siguiente ronda, o a guardar.
     const siguiente = siguienteRondaSinEnviar(newPlayerScores, playerChoice.length);
-    setPaso(pasoTrasEnviar(siguiente));
+    setPaso(destino === "guardar" ? 4 : pasoTrasEnviar(siguiente));
   }
 
   function getShuffledIndices(length: number) {
@@ -883,14 +709,57 @@ const Ranking = () => {
     // importadas se vacían y la partida pasa a ser un torneo nuevo.
     const cleanedScores = quitarImportadas();
     
-    // Crear un mapa para restaurar los scores al orden original
-    const currentIndexMap = new Map(playerChoice.map((player, index) => [player, index]));
-    const newPlayerScores = cleanedScores.map(round => 
-      orderToRestore.map(player => round[currentIndexMap.get(player)!])
-    );
+    // Restaurar los scores al orden original
+    const newPlayerScores = reordenarPorNombre(cleanedScores, playerChoice, orderToRestore);
     
     setPlayerChoice(orderToRestore);
     setPlayerScores(newPlayerScores);
+  }
+
+  /**
+   * El selector de jugadores ha cambiado (paso 1): es otra mesa, así que se
+   * vacían las rondas y se olvida todo lo que era de la anterior.
+   */
+  function cambiarJugadores(selectedValues: string[]) {
+    setPlayerChoice(selectedValues);
+
+    // Capturar el orden de introducción (manejar borrados y reintroducciones)
+    const currentIntroductionOrder = [...introductionOrder];
+
+    // Mantener los jugadores que siguen seleccionados en su posición actual
+    const remainingPlayers = currentIntroductionOrder.filter(player => selectedValues.includes(player));
+
+    // Añadir los jugadores nuevos o reintroducidos al final
+    const newOrReintroducedPlayers = selectedValues.filter(player => !remainingPlayers.includes(player));
+    const updatedIntroductionOrder = [...remainingPlayers, ...newOrReintroducedPlayers];
+
+    setIntroductionOrder(updatedIntroductionOrder);
+
+    // Cambiar la mesa descarta la fecha que trajera un Raw Data
+    // importado: era de otra partida. El nivel y el ranked se van con
+    // las rondas, que se vacían aquí abajo.
+    setFechaImportada(null);
+
+    setPlayerScores(
+      Array.from({ length: selectedValues.length }, () =>
+        Array.from({ length: selectedValues.length }, playerScoreVacio)
+      )
+    );
+    setGameScores(
+      Array.from({ length: selectedValues.length }, gameScoreVacio)
+    );
+    // Resetear estados de randomización cuando cambian los jugadores
+    setOriginalPlayerOrder([]);
+    // Fallo conocido, pendiente de otra sesión: esto pisa el
+    // setIntroductionOrder(updatedIntroductionOrder) de arriba, así que el
+    // orden de introducción siempre queda vacío y "Restore Original Order"
+    // acaba usando `originalPlayerOrder`.
+    setIntroductionOrder([]);
+    setHasBeenRandomized(false);
+    // Limpiar ID de continuación de torneo porque cambió la lista de jugadores
+    setLastTorneoId("");
+    // Las mesas compartidas eran de otra mesa de jugadores.
+    setMesasRonda({});
   }
 
   const hayJugadores = playerChoice.length >= 5 && playerChoice.length <= 10;
@@ -934,24 +803,60 @@ const Ranking = () => {
         onChange={(e) => setGameDescription(e.target.value)}
         className="mt-1 mb-3 w-full max-w-md rounded border border-gray-300 px-2 py-1"
       />
-      <GuardarPartida
-        auth={auth}
-        filas={filasParaBD}
-        muertos={muertos}
-        jugadores={playerChoice}
-        torneoId={torneoIdParaBD}
-        descripcion={gameDescription}
-        /* La del Raw Data importado si hay uno; si no, la de hoy. */
-        fecha={fechaPartida}
-        scoringSystem={SCORING_SYSTEM}
-        partidas={datosPartidas.partidas}
-        rondasIncompletas={datosPartidas.incompletas}
-        personajesSinResolver={sinResolver}
-        catalogoCargado={personajes !== null}
-        catalogo={personajes}
-        onGuardado={handleGuardado}
-      />
-      <RawData texto={rawText} vacio={filasParaBD.length === 0} />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          aria-expanded={viaBdAbierta}
+          aria-controls="via-bd"
+          className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+          onClick={() => {
+            viaElegida.current = true;
+            setViaBdAbierta((v) => !v);
+          }}
+        >
+          💾 Insertar en la BD
+        </button>
+        <button
+          type="button"
+          aria-expanded={viaRawAbierta}
+          aria-controls="via-raw"
+          className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 focus:ring-4 focus:outline-none focus:ring-gray-300"
+          onClick={() => {
+            viaElegida.current = true;
+            setViaRawAbierta((v) => !v);
+          }}
+        >
+          📋 Raw Data
+        </button>
+      </div>
+      {/*
+        Las dos vías van siempre montadas y sólo se ocultan con `hidden`: si se
+        cerrara la de la BD con un guardado en vuelo, GuardarPartida perdería su
+        estado (y el resultado) al desmontarse. Es la misma razón por la que el
+        StepContent de este paso no se desmonta al plegarse.
+      */}
+      <div id="via-bd" hidden={!viaBdAbierta}>
+        <GuardarPartida
+          auth={auth}
+          filas={filasParaBD}
+          muertos={muertos}
+          jugadores={playerChoice}
+          torneoId={torneoIdParaBD}
+          descripcion={gameDescription}
+          /* La del Raw Data importado si hay uno; si no, la de hoy. */
+          fecha={fechaPartida}
+          scoringSystem={SCORING_SYSTEM}
+          partidas={datosPartidas.partidas}
+          rondasIncompletas={datosPartidas.incompletas}
+          personajesSinResolver={sinResolver}
+          catalogoCargado={personajes !== null}
+          catalogo={personajes}
+          onGuardado={handleGuardado}
+        />
+      </div>
+      <div id="via-raw" hidden={!viaRawAbierta}>
+        <RawData texto={rawText} vacio={filasParaBD.length === 0} />
+      </div>
     </>
   ) : (
     <p className="text-sm text-gray-700">Primero elige entre 5 y 10 jugadores.</p>
@@ -962,57 +867,14 @@ const Ranking = () => {
       <Navbar />
       <h1 className="text-3xl font-bold underline m-6">Generador de puntuaciones 2024-2026</h1>
       <SesionOrganizador auth={auth} />
-      {/*
-        La base de datos no responde.
-
-        Se enumera qué deja de funcionar en lugar de dejarlo en "ha habido un
-        error", porque esta pantalla sigue siendo usable sin base de datos y lo
-        que no hay que hacer es guardar a ciegas: sin niveles el desplegable no
-        se autocalcula, y sin torneos no hay comprobación de mesa repetida ni
-        botón para continuar. La salida es copiar el Raw Data y que lo guarde
-        un organizador cuando vuelva la conexión.
-      */}
+      {/* La base de datos no responde: qué deja de funcionar (ver el componente). */}
       {errorDatos !== null && (
-        <div className="mx-auto max-w-2xl">
-          <ErrorConexion
-            que="los jugadores, los niveles y los torneos"
-            detalle={errorDatos}
-            onReintentar={refrescarDatos}
-            reintentando={updateStatus === 'updating'}
-          >
-            <p>
-              Puedes seguir apuntando la partida y copiar el Raw Data del
-              final, pero <strong>no</strong> se podrá guardar en la base de datos
-              hasta que vuelva.
-            </p>
-            <ul className="mt-1 list-disc pl-5">
-              <li>
-                {cacheJugadores === null ? (
-                  <>
-                    La lista de jugadores es la que viene incluida en la web, y no
-                    se ha llegado a leer ninguna de la base de datos en este
-                    navegador: puede estar desfasada.
-                  </>
-                ) : (
-                  <>
-                    La lista de jugadores es la de la última conexión, del{" "}
-                    {formatearFechaCache(cacheJugadores.fecha)}. Si alguien ha
-                    debutado después, no saldrá.
-                  </>
-                )}
-              </li>
-              <li>
-                El nivel de la partida no se autocalcula:{" "}
-                <strong>compruébalo a mano en cada ronda</strong>, en el
-                desplegable del modal.
-              </li>
-              <li>
-                No se avisa si esta mesa ya jugó un torneo junta, y no se puede
-                continuar un torneo existente.
-              </li>
-            </ul>
-          </ErrorConexion>
-        </div>
+        <ErrorDatosRanking
+          detalle={errorDatos}
+          fechaCache={cacheJugadores?.fecha ?? null}
+          onReintentar={refrescarDatos}
+          reintentando={updateStatus === 'updating'}
+        />
       )}
       <div className="mx-auto max-w-3xl px-2 text-left">
       <Stepper nonLinear activeStep={paso} orientation="vertical">
@@ -1047,186 +909,25 @@ const Ranking = () => {
         <Step key="jugadores" completed={hayJugadores}>
           <StepButton onClick={() => setPaso(1)}>Jugadores y orden de asiento</StepButton>
           <StepContent>
-      
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <input
-                id="monthsFilter"
-                name="monthsFilter"
-                type="number"
-                min="1"
-                max="120"
-                value={monthsFilter}
-                onChange={(e) => setMonthsFilter(Math.max(1, Math.min(120, parseInt(e.target.value) || 3)))}
-                className="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
-                title="Número de meses hacia atrás para filtrar jugadores"
-              />
-              <span className="text-sm text-gray-600">meses</span>
-              <button
-                type="button"
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300"
-                onClick={refrescarDatos}
-                title="Volver a leer jugadores, niveles y torneos de la base de datos"
-                disabled={updateStatus === 'updating'}
-              >
-                🔄 Actualizar jugadores
-              </button>
-              {updateStatus === 'updating' && (
-                <span className="text-yellow-600 text-sm font-medium">Actualizando...</span>
-              )}
-              {updateStatus === 'done' && (
-                <span className="text-green-600 text-sm font-medium">✅ Done</span>
-              )}
-            </div>
-            <CreatableSelect
-              isMulti
-              isSearchable={true}
-              isOptionDisabled={() => playerChoice.length >= 10}
-              options={playerOptions}
-              /*
-                Controlado (`value`) y no `defaultValue`.
-
-                `defaultValue` sólo se lee al montar, así que el selector no reflejaba
-                los cambios de `playerChoice` hechos desde el código: continuar un
-                torneo reordenaba la mesa y las etiquetas seguían en el orden viejo. Con
-                la importación de Raw Data eso pasa de ser un detalle a un problema:
-                cargar una partida cambia los jugadores enteros y el selector se
-                quedaría enseñando los anteriores.
-              */
-              value={playerChoice.map((player) => ({
-                value: player,
-                label: player,
-              }))}
-              onChange={(choices) => {
-                const selectedValues = choices.map((option) => option.value);
-                setPlayerChoice(selectedValues);
-          
-                // Capturar el orden de introducción (manejar borrados y reintroducciones)
-                const currentIntroductionOrder = [...introductionOrder];
-          
-                // Mantener los jugadores que siguen seleccionados en su posición actual
-                const remainingPlayers = currentIntroductionOrder.filter(player => selectedValues.includes(player));
-          
-                // Añadir los jugadores nuevos o reintroducidos al final
-                const newOrReintroducedPlayers = selectedValues.filter(player => !remainingPlayers.includes(player));
-                const updatedIntroductionOrder = [...remainingPlayers, ...newOrReintroducedPlayers];
-          
-                setIntroductionOrder(updatedIntroductionOrder);
-          
-                // Cambiar la mesa descarta la fecha que trajera un Raw Data
-                // importado: era de otra partida. El nivel y el ranked se van con
-                // las rondas, que se vacían aquí abajo.
-                setFechaImportada(null);
-          
-                setPlayerScores(
-                  new Array<PlayerScore[]>(selectedValues.length).fill(
-                    new Array<PlayerScore>(selectedValues.length).fill({
-                      role: null,
-                      score: 0,
-                      alive: true,
-                      winner: false,
-                      imported: false,
-                    })
-                  )
-                );
-                setGameScores(
-                  Array.from({ length: selectedValues.length }, gameScoreVacio)
-                );
-                // Resetear estados de randomización cuando cambian los jugadores
-                setOriginalPlayerOrder([]);
-                setIntroductionOrder([]);
-                setHasBeenRandomized(false);
-                // Limpiar ID de continuación de torneo porque cambió la lista de jugadores
-                setLastTorneoId("");
-                // Las mesas compartidas eran de otra mesa de jugadores.
-                setMesasRonda({});
-              }}
+            <PasoJugadores
+              meses={monthsFilter}
+              onCambiarMeses={setMonthsFilter}
+              estadoActualizacion={updateStatus}
+              onActualizar={refrescarDatos}
+              opciones={playerOptions}
+              jugadores={playerChoice}
+              onCambiarJugadores={cambiarJugadores}
+              mensajeTorneo={tournamentCheckMessage}
+              torneoId={lastTorneoId}
+              onCambiarTorneoId={setLastTorneoId}
+              aleatorizado={hasBeenRandomized}
+              onAleatorizar={handleRandomize}
+              onRestaurarOrden={handleRestoreOriginalOrder}
+              torneoActivo={activeTournament}
+              onContinuarTorneo={handleTournamentOrder}
+              hayJugadores={hayJugadores}
+              onSiguiente={() => setPaso(2)}
             />
-            {tournamentCheckMessage && (
-              <div className={`mt-2 p-2 rounded text-sm ${
-                tournamentCheckMessage.includes("🔴") 
-                  ? "bg-red-100 text-red-800 border border-red-300" 
-                  : tournamentCheckMessage.includes("⚠️") 
-                  ? "bg-yellow-100 text-yellow-800 border border-yellow-300" 
-                  : "bg-green-100 text-green-800 border border-green-300"
-              }`}>
-                {tournamentCheckMessage}
-              </div>
-            )}
-            {/*
-              El nivel de la partida ya no se elige aquí sino en el modal de cada
-              ronda, con su aviso de "puede que hoy suba de nivel".
-            */}
-            <div className="flex items-center justify-center mt-2">
-              <label htmlFor="lastTorneoId" className="text-sm font-medium">
-                Continuación de torneo:
-              </label>
-              <input
-                id="lastTorneoId"
-                type="number"
-                min="1"
-                value={lastTorneoId}
-                onChange={(e) => setLastTorneoId(e.target.value)}
-                className="ml-2 border border-gray-300 rounded px-2 py-1"
-              />
-            </div>
-            <button
-              type="button"
-              className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 focus:ring-4 focus:outline-none focus:ring-green-300"
-              onClick={handleRandomize}
-            >
-              🎲 Randomize Order
-            </button>
-            {hasBeenRandomized && (
-              <button
-                type="button"
-                className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
-                onClick={handleRestoreOriginalOrder}
-                title="Restaurar al orden original en que se introdujeron los jugadores"
-              >
-                ↩️ Restore Original Order
-              </button>
-            )}
-            {activeTournament && !activeTournament.isCompleted && (
-              <>
-                {(activeTournament.scoringSystem === '2024-01-01' || activeTournament.scoringSystem === null) && (
-                  <button
-                    type="button"
-                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300"
-                    onClick={handleTournamentOrder}
-                  >
-                    🏆 Continue Tournament
-                  </button>
-                )}
-                {activeTournament.scoringSystem === '2021-04-01' && (
-                  <button
-                    type="button"
-                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
-                    onClick={handleTournamentOrder}
-                  >
-                    🏆 Torneo de 2021
-                  </button>
-                )}
-                {activeTournament.scoringSystem && activeTournament.scoringSystem < '2021-04-01' && (
-                  <button
-                    type="button"
-                    disabled
-                    className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-gray-400 rounded-lg cursor-not-allowed"
-                  >
-                    🏆 Torneo anterior a 2021
-                  </button>
-                )}
-              </>
-            )}
-            <div className="mt-3">
-              <button
-                type="button"
-                className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800 disabled:bg-gray-400"
-                disabled={!hayJugadores}
-                onClick={() => setPaso(2)}
-              >
-                Siguiente: la mesa de la ronda →
-              </button>
-            </div>
           </StepContent>
         </Step>
         <Step key="mesa" disabled={!hayJugadores}>
@@ -1316,98 +1017,7 @@ const Ranking = () => {
         </a>
       </p>
       <div className="table w-full p-2">
-        {playerChoice.length < 5 || playerChoice.length > 10 ? (
-          <h2>Number of players must be between 5 and 10 players.</h2>
-        ) : (
-          <>
-            <table className="w-full border">
-              <thead>
-                <tr className="bg-gray-50 border-b">
-                  <th className="p-2 border-r cursor-pointer text-sm font-thin text-gray-500">
-                    <div className="flex items-center justify-center">
-                      Game
-                    </div>
-                  </th>
-                  {playerChoice.map((player, index) => (
-                    <th
-                      key={index}
-                      className="p-2 border-r cursor-pointer text-sm font-thin text-gray-500"
-                    >
-                      <div className="flex items-center justify-center">
-                        {player}
-                      </div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {Array.from(
-                  { length: playerChoice.length },
-                  (_, i) => i + 1
-                ).map((round, index) => (
-                  <tr key={index} className="bg-gray-50 text-center">
-                    <td className="p-2 border-r">
-                      <div className="flex items-center justify-center gap-2">
-                        <span>{round}</span>
-                        <button
-                          type="button"
-                          className="px-2 py-1 text-xs font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
-                          onClick={() => openModal(round)}
-                        >
-                          +
-                        </button>
-                      </div>
-                    </td>
-                    {playerChoice.map((player, playerIndex) => (
-                      <td
-                        key={playerIndex}
-                        className={
-                          "p-2 border-r" +
-                          (playerScores[index]?.[playerIndex]?.winner
-                            ? " font-bold"
-                            : "") +
-                          (playerScores[index]?.[playerIndex]?.alive
-                            ? ""
-                            : " text-red-500") +
-                          (playerScores[index]?.[playerIndex]?.imported
-                            ? " bg-blue-50 border-l-4 border-l-blue-400"
-                            : "")
-                        }
-                      >
-                        {playerScores[index]?.[playerIndex]?.role &&
-                          playerScores[index][playerIndex].role +
-                            " " +
-                            playerScores[index][playerIndex]?.score}
-                        {playerScores[index]?.[playerIndex]?.role &&
-                          playerScores[index][playerIndex]?.personaje && (
-                            <div className="text-xs font-normal text-gray-600">
-                              {playerScores[index][playerIndex].personaje}
-                            </div>
-                          )}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-                  {/* Fila de sumatorio */}
-                <tr className="bg-gray-200 font-bold">
-                  <td className="p-2 border-r text-right">Total</td>
-                  {playerChoice.map((player, playerIndex) => {
-                    // Suma los puntos de este jugador en todas las rondas no vacías
-                    const total = playerScores.reduce((sum, round) => {
-                      const score = round?.[playerIndex]?.score;
-                      return typeof score === "number" ? sum + score : sum;
-                    }, 0);
-                    return (
-                      <td key={playerIndex} className="p-2 border-r">
-                        {total}
-                      </td>
-                    );
-                  })}
-                </tr>
-              </tbody>
-            </table>
-          </>
-        )}
+        <TablaPuntuaciones jugadores={playerChoice} playerScores={playerScores} onAbrirRonda={openModal} />
         <Modal
           isOpen={isOpen}
           onRequestClose={closeModal}
@@ -1437,6 +1047,7 @@ const Ranking = () => {
             previousScore={gameScores[currentRound - 1]}
             handleClose={closeModal}
             submitRoundData={submitRoundData}
+            esUltimaRonda={esUltimaRonda(playerScores, currentRound, playerChoice.length)}
           />
         </Modal>
       </div>
