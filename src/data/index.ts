@@ -23,6 +23,8 @@
  */
 
 import { createSupabaseSource, TimeoutLecturaError } from "./supabaseSource";
+
+export { llamarRpcConTope, TimeoutLecturaError } from "./supabaseSource";
 import type { DataSource } from "./types";
 
 export * from "./types";
@@ -49,7 +51,8 @@ export * from "./types";
 const ESPERA_MS = 600;
 const INTENTOS = 2;
 
-const esperar = (ms: number) => new Promise((listo) => setTimeout(listo, ms));
+const esperar = (ms: number) =>
+  new Promise<void>((listo) => setTimeout(listo, ms));
 
 /**
  * La instancia se crea tarde y se memoriza.
@@ -72,11 +75,24 @@ async function leer<T>(
   // Fuera del bucle: si falta la configuración no hay nada que reintentar, y el
   // mensaje ("faltan VITE_SUPABASE_*") no es el de una base de datos caída.
   const source = fuente();
+  return leerConReintento(operacion, () => llamada(source));
+}
 
+/**
+ * El reintento de las lecturas, para usarlo también fuera de `datos` (las
+ * RPC de las pantallas de estadísticas, con `llamarRpcConTope`).
+ *
+ * `espera` sólo se cambia en los tests.
+ */
+export async function leerConReintento<T>(
+  operacion: string,
+  llamada: () => Promise<T>,
+  espera: (ms: number) => Promise<void> = esperar
+): Promise<T> {
   let ultimo: unknown;
   for (let intento = 1; intento <= INTENTOS; intento++) {
     try {
-      return await llamada(source);
+      return await llamada();
     } catch (error) {
       ultimo = error;
       if (intento === INTENTOS || error instanceof TimeoutLecturaError) break;
@@ -85,7 +101,7 @@ async function leer<T>(
           `Reintentando en ${ESPERA_MS} ms.`,
         error
       );
-      await esperar(ESPERA_MS);
+      await espera(ESPERA_MS);
     }
   }
 

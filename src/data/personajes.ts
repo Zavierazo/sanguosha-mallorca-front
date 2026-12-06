@@ -47,13 +47,18 @@ const CABECERAS = {
 export async function parsearCatalogoPersonajes(
   archivo: ArrayBuffer
 ): Promise<Personaje[]> {
+  // readXlsxFile y no readSheet(archivo, "Personajes"): medido el 2026-12, leer
+  // sólo esa hoja no ahorra tiempo (las demás son pequeñas; el coste es la
+  // propia hoja y sharedStrings) y readSheet arrastra el parser de esquemas de
+  // la biblioteca: +14 kB en el trozo del catálogo.
   const hojas = await readXlsxFile(archivo);
   const hoja = hojas.find(({ sheet }) => sheet === "Personajes");
   if (!hoja) {
     throw new Error('El archivo characters.xlsm no contiene la hoja "Personajes".');
   }
+  const datosHoja = hoja.data;
 
-  const encabezados = hoja.data[0] ?? [];
+  const encabezados = datosHoja[0] ?? [];
   const columnaNombre = encabezados.indexOf(CABECERAS.nombre);
   const columnaNivel = encabezados.indexOf(CABECERAS.nivel);
   const columnaExcelId = encabezados.indexOf(CABECERAS.excelId);
@@ -105,7 +110,7 @@ export async function parsearCatalogoPersonajes(
 
   const personajes: Personaje[] = [];
   const filaPorExcelId = new Map<number, number>();
-  const filas = hoja.data.slice(1);
+  const filas = datosHoja.slice(1);
   for (let indice = 0; indice < filas.length; indice += 1) {
     const fila = filas[indice];
     const nombre = fila[columnaNombre];
@@ -239,7 +244,32 @@ export async function parsearCatalogoPersonajes(
   return personajes;
 }
 
-export async function cargarPersonajes(): Promise<Personaje[]> {
+/**
+ * El catálogo de esta pestaña, o null si aún no se ha pedido o la última vez
+ * falló.
+ *
+ * Ranking, la Mesa y Estadísticas › Personajes lo piden al montarse, y antes
+ * cada una lo volvía a descargar y parsear (cerca de un segundo de hilo
+ * principal en un portátil, más en un móvil). El fichero es estático mientras
+ * la pestaña está abierta: una web publicada después sólo se ve al recargar,
+ * igual que el resto del bundle.
+ */
+let catalogoEnCurso: Promise<Personaje[]> | null = null;
+
+export function cargarPersonajes(): Promise<Personaje[]> {
+  if (catalogoEnCurso === null) {
+    const promesa = descargarCatalogo();
+    catalogoEnCurso = promesa;
+    // Un fallo (red, Excel roto) no se queda guardado: el siguiente montaje
+    // vuelve a intentarlo, como hacía antes.
+    promesa.catch(() => {
+      if (catalogoEnCurso === promesa) catalogoEnCurso = null;
+    });
+  }
+  return catalogoEnCurso;
+}
+
+async function descargarCatalogo(): Promise<Personaje[]> {
   const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsm`);
   if (!respuesta.ok) {
     throw new Error(`No se pudo cargar characters.xlsm (HTTP ${respuesta.status}).`);

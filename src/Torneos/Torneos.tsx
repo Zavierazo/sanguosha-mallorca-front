@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Navbar from "../Navbar";
+import { describeError, leerConReintento, llamarRpcConTope } from "../data";
 import { getSupabase, isSupabaseConfigured } from "../supabase/client";
 import ErrorConexion from "../ui/ErrorConexion";
 import type { Database } from "../supabase/database.types";
@@ -72,7 +73,13 @@ const Torneos = () => {
     };
   }, []);
 
-  const cargarClasificacion = useCallback(async (t: Temporada) => {
+  /**
+   * Contador que sólo existe para relanzar el efecto sin cambiar la temporada.
+   * Es lo que hace el botón de reintentar: repetir la misma consulta.
+   */
+  const [recarga, setRecarga] = useState<number>(0);
+
+  useEffect(() => {
     if (!isSupabaseConfigured) {
       setCargando(false);
       setSinConfigurar(true);
@@ -84,29 +91,46 @@ const Torneos = () => {
       return;
     }
 
+    // Cambiar de temporada relanza el efecto, y esta bandera descarta la
+    // respuesta de la consulta anterior: sin ella, la más lenta podría llegar
+    // la última y pintar otra temporada bajo el título de la elegida.
+    let cancelado = false;
     setCargando(true);
     setError(null);
 
     // Sin argumentos, fn_torneos recorre toda la historia. Es como se lanzaba la
     // consulta original, que llevaba el filtro de fechas comentado.
-    const { data, error: err } = await getSupabase().rpc(
-      "fn_torneos",
-      t === TODAS ? {} : { p_desde: `${t}-01-01`, p_hasta: `${t}-12-31` }
-    );
+    //
+    // Con tope de 10 s (sin él, una petición colgada dejaba "Cargando…" para
+    // siempre) y un reintento para el 57014 del statement_timeout de anon.
+    leerConReintento("fn_torneos", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase()
+          .rpc(
+            "fn_torneos",
+            temporada === TODAS
+              ? {}
+              : { p_desde: `${temporada}-01-01`, p_hasta: `${temporada}-12-31` }
+          )
+          .abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (cancelado) return;
+        setFilas(data ?? []);
+        setCargando(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelado) return;
+        setError(describeError(err));
+        setFilas([]);
+        setCargando(false);
+      });
 
-    if (err) {
-      console.error("Error leyendo la clasificación de torneos:", err);
-      setError(err.message);
-      setFilas([]);
-    } else {
-      setFilas(data ?? []);
-    }
-    setCargando(false);
-  }, []);
-
-  useEffect(() => {
-    cargarClasificacion(temporada);
-  }, [temporada, cargarClasificacion]);
+    return () => {
+      cancelado = true;
+    };
+  }, [temporada, recarga]);
 
   const temporadas = useMemo(() => {
     const anyos = new Set<number>();
@@ -181,7 +205,7 @@ const Torneos = () => {
               que="la clasificación de torneos"
               detalle={error}
               onReintentar={
-                sinConfigurar ? undefined : () => cargarClasificacion(temporada)
+                sinConfigurar ? undefined : () => setRecarga((n) => n + 1)
               }
               reintentando={cargando}
             />

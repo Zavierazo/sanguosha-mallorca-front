@@ -81,17 +81,18 @@ export function SelectorPersonaje({
     return base;
   }, [catalogoAbierto, personajes, nivel, valor, excelId]);
 
-  const seleccionada =
-    valor === null
-      ? null
-      : opciones.find(
-          (opcion) =>
-            opcion.excelId === excelId &&
-            opcion.nombre.toLowerCase() === valor.toLowerCase()
-        ) ??
-        opciones.find((opcion) => opcion.excelId ===
-          excelIdPersonajePorNivel(personajes ?? [], valor, nivel)) ??
-        null;
+  const seleccionada = (() => {
+    if (valor === null) return null;
+    const exacta = opciones.find(
+      (opcion) =>
+        opcion.excelId === excelId &&
+        opcion.nombre.toLowerCase() === valor.toLowerCase()
+    );
+    if (exacta) return exacta;
+    // Una sola vez, no una por opción: filtra y ordena el catálogo entero.
+    const porNivel = excelIdPersonajePorNivel(personajes ?? [], valor, nivel);
+    return opciones.find((opcion) => opcion.excelId === porNivel) ?? null;
+  })();
 
   const sinCatalogo = personajes == null;
   const fueraDeCatalogo = seleccionada !== null && seleccionada.excelId === null;

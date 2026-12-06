@@ -369,10 +369,24 @@ export function extraerFormatoTextoExcel(
   archivo: ArrayBuffer,
   encabezados: unknown[]
 ): Map<number, Partial<Record<FieldName, PersonajeFragmentoTexto[]>>> {
-  const files = unzipSync(new Uint8Array(archivo));
+  // Sólo se descomprime lo que se lee. El .xlsm trae además la caché de la
+  // tabla dinámica (~1,7 MB de XML), el proyecto VBA y otras hojas, y
+  // descomprimirlos todo para tirarlo era la mitad del trabajo. Dos pasadas
+  // porque la ruta de la hoja "Personajes" sale de workbook.xml.
+  const bytes = new Uint8Array(archivo);
+  const indice = unzipSync(bytes, {
+    filter: (f) => f.name === "xl/workbook.xml" || f.name === "xl/_rels/workbook.xml.rels",
+  });
+  const sheetPath = encontrarRutaHojaPersonajes(indice);
+  const necesarios = new Set([
+    "xl/sharedStrings.xml",
+    "xl/styles.xml",
+    "xl/theme/theme1.xml",
+    ...(sheetPath ? [sheetPath] : []),
+  ]);
+  const files = unzipSync(bytes, { filter: (f) => necesarios.has(f.name) });
   const sharedStringsBytes = files["xl/sharedStrings.xml"];
   const stylesBytes = files["xl/styles.xml"];
-  const sheetPath = encontrarRutaHojaPersonajes(files);
   const sheetBytes = sheetPath ? files[sheetPath] : undefined;
   if (!sharedStringsBytes || !stylesBytes || !sheetBytes) {
     throw new Error("No se pudo leer el texto enriquecido de characters.xlsm.");

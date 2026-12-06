@@ -59,3 +59,49 @@ describe("excelID del catálogo", () => {
     await expect(parsearCatalogoPersonajes(new ArrayBuffer(0))).rejects.toThrow(/excelID/);
   });
 });
+
+/*
+ * cargarPersonajes guarda el catálogo para toda la pestaña (Ranking, Mesa y
+ * Estadísticas lo piden al montarse). Lo que no puede guardar es un FALLO: si
+ * la anulación se pierde, un corte de red al abrir la Mesa deja el selector y
+ * las fichas sin catálogo hasta recargar, y nada lo dice.
+ */
+describe("cargarPersonajes", () => {
+  const respuesta = (ok: boolean) =>
+    ({ ok, status: ok ? 200 : 503, arrayBuffer: async () => new ArrayBuffer(0) }) as Response;
+
+  beforeEach(() => {
+    // Módulo nuevo en cada prueba: la caché es una variable del módulo.
+    vi.resetModules();
+    datos = [CABECERA, fila("A", 10)];
+  });
+
+  it("descarga el Excel una sola vez aunque lo pidan varias pantallas", async () => {
+    const fetchSimulado = vi.fn(async () => respuesta(true));
+    vi.stubGlobal("fetch", fetchSimulado);
+    const { cargarPersonajes } = await import("./personajes");
+
+    const [a, b] = await Promise.all([cargarPersonajes(), cargarPersonajes()]);
+    const c = await cargarPersonajes();
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(1);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    vi.unstubAllGlobals();
+  });
+
+  it("tras un fallo, la siguiente petición vuelve a intentarlo", async () => {
+    const fetchSimulado = vi
+      .fn(async () => respuesta(true))
+      .mockImplementationOnce(async () => respuesta(false));
+    vi.stubGlobal("fetch", fetchSimulado);
+    const { cargarPersonajes } = await import("./personajes");
+
+    await expect(cargarPersonajes()).rejects.toThrow(/HTTP 503/);
+    const personajes = await cargarPersonajes();
+
+    expect(fetchSimulado).toHaveBeenCalledTimes(2);
+    expect(personajes.map((p) => p.excelId)).toEqual([10]);
+    vi.unstubAllGlobals();
+  });
+});

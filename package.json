@@ -13,7 +13,6 @@
     "@mui/x-charts": "8.29.3",
     "@mui/x-date-pickers": "^8.29.3",
     "@supabase/supabase-js": "^2.117.2",
-    "@uidotdev/usehooks": "^2.4.1",
     "ajv": "^8.20.0",
     "dayjs": "^1.11.23",
     "fflate": "^0.8.3",

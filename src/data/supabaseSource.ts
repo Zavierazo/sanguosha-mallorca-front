@@ -95,6 +95,28 @@ export async function fetchAllPages<T>(
   return rows;
 }
 
+/**
+ * Una lectura suelta (normalmente una RPC) con el mismo tope que
+ * `fetchAllPages`, para las pantallas que no leen por páginas.
+ *
+ * Mismas reglas que arriba: el aborto no lanza, llega como `error`, y se
+ * reconoce por `signal.aborted` y no por el nombre del error.
+ */
+export async function llamarRpcConTope<T>(
+  build: (signal: AbortSignal) => PromiseLike<{
+    data: T | null;
+    error: { message: string } | null;
+  }>
+): Promise<T | null> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const { data, error } = await build(signal);
+  if (error) {
+    if (signal.aborted) throw new TimeoutLecturaError();
+    throw new Error(error.message);
+  }
+  return data;
+}
+
 export function createSupabaseSource(): DataSource {
   if (!isSupabaseConfigured) {
     throw new Error(

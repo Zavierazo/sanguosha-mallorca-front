@@ -4,7 +4,8 @@ import CreatableSelect from "react-select/creatable";
 import Modal from "react-modal";
 import players from "./players.json";
 import RankingModal from "../RankingModal";
-import { useLocalStorage } from "@uidotdev/usehooks";
+import { useLocalStorage } from "./useLocalStorage";
+import { claveDeMesa, indiceTorneosPorMesa } from "./torneosDeMesa";
 import GuardarPartida from "./GuardarPartida";
 import SesionOrganizador from "./SesionOrganizador";
 import RawData from "./RawData";
@@ -480,6 +481,12 @@ const Ranking = () => {
     [playerChoice, playerLevels]
   );
 
+  /** Los torneos por mesa, ordenados una vez al llegar (ver ./torneosDeMesa.ts). */
+  const torneosPorMesa = useMemo(
+    () => indiceTorneosPorMesa(tournamentsData),
+    [tournamentsData]
+  );
+
   // Función para verificar si los jugadores actuales ya han jugado un torneo juntos
   const checkTournamentHistory = useCallback((currentPlayers: string[]) => {
     if (currentPlayers.length < 5) {
@@ -488,13 +495,7 @@ const Ranking = () => {
       return;
     }
 
-    const sortedCurrentPlayers = currentPlayers.slice().sort();
-    
-    const matchingTournament = tournamentsData.find(tournament => {
-      const sortedTournamentPlayers = tournament.jugadores.slice().sort();
-      return sortedTournamentPlayers.length === sortedCurrentPlayers.length &&
-             sortedTournamentPlayers.every((player, index) => player === sortedCurrentPlayers[index]);
-    });
+    const matchingTournament = torneosPorMesa.get(claveDeMesa(currentPlayers));
 
     if (matchingTournament) {
       setActiveTournament(matchingTournament);
@@ -507,7 +508,7 @@ const Ranking = () => {
       setTournamentCheckMessage("✅ Estos jugadores no han jugado juntos en ningún torneo anterior");
       setActiveTournament(null);
     }
-  }, [tournamentsData]);
+  }, [torneosPorMesa]);
 
   /**
    * Trae las partidas ya jugadas de un torneo, para pintarlas y continuarlo.
@@ -608,10 +609,13 @@ const Ranking = () => {
     });
   }
 
-  // Verificar historial de torneos cuando cambian los jugadores
+  // Verificar historial de torneos cuando cambian los jugadores. Depende de la
+  // mesa como cadena, no del array: reordenar (Randomize, Continue Tournament)
+  // no cambia la mesa y no tiene por qué volver a comprobarla.
+  const claveMesaActual = claveDeMesa(playerChoice);
   useEffect(() => {
-    checkTournamentHistory(playerChoice);
-  }, [playerChoice, checkTournamentHistory]);
+    checkTournamentHistory(claveMesaActual ? claveMesaActual.split("\u0000") : []);
+  }, [claveMesaActual, checkTournamentHistory]);
 
   /** El campo es un input de texto: sólo vale como id un entero positivo. */
   const torneoIdParaBD = useMemo(() => {

@@ -52,6 +52,33 @@ const renderers = [
   { tester: personajeControlTester, renderer: PersonajeControl },
 ];
 
+/*
+ * Lo estable del formulario de datos adicionales, fuera del componente. Antes
+ * el schema, el uischema y el config se creaban en cada render, y cada
+ * pulsación en el formulario de jugadores le daba al segundo JsonForms un
+ * schema "nuevo" que volvía a procesar.
+ */
+const CONFIG_DATOS_ADICIONALES = { generateId: true };
+const SIN_REQUERIDOS: string[] = [];
+const PROPIEDADES_DATOS_ADICIONALES = {
+  loyalDeathOnLastRebelDeath: {
+    type: "integer",
+    title: "How many loyalists were dead when the last rebel died?",
+  },
+  spyRebelKilled: {
+    type: "integer",
+    title: "Number of rebels killed by spy",
+  },
+  spyFinalDuel: {
+    type: "boolean",
+    title: "Spy reached the final duel?",
+  },
+  spyFinalTrio: {
+    type: "boolean",
+    title: "Spy reached the final trio (king + spy + rebel)?",
+  },
+};
+
 function igualesPorValor(
   actual: Record<string, unknown>,
   siguiente: Record<string, unknown>
@@ -514,7 +541,10 @@ const RankingModal = ({
   }), [players]);
 
   // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
-  const requeridos = configDeRonda(players.length, playersData.winner)?.required ?? [];
+  // `required` es un array constante de config.ts para cada mesa y bando, así
+  // que sólo cambia cuando cambia el ganador: es la dependencia de los memos.
+  const requeridos =
+    configDeRonda(players.length, playersData.winner)?.required ?? SIN_REQUERIDOS;
 
   /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
   const jugadoresRonda = (): JugadorRonda[] =>
@@ -523,42 +553,31 @@ const RankingModal = ({
       vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
     }));
 
-  const dynamicDataSchema = {
-    type: "object",
-    properties: {
-      loyalDeathOnLastRebelDeath: {
-        type: "integer",
-        title: "How many loyalists were dead when the last rebel died?",
-      },
-      spyRebelKilled: {
-        type: "integer",
-        title: "Number of rebels killed by spy",
-      },
-      spyFinalDuel: {
-        type: "boolean",
-        title: "Spy reached the final duel?",
-      },
-      spyFinalTrio: {
-        type: "boolean",
-        title: "Spy reached the final trio (king + spy + rebel)?",
-      },
-    },
-    required: requeridos,
-  };
+  const dynamicDataSchema = useMemo(
+    () => ({
+      type: "object",
+      properties: PROPIEDADES_DATOS_ADICIONALES,
+      required: requeridos,
+    }),
+    [requeridos]
+  );
 
-  const dynamicDataUISchema = {
-    type: "VerticalLayout",
-    elements: [
-      {
-        type: "Label",
-        text: "Additional data",
-      },
-      ...requeridos.map((requiredField) => ({
-        type: "Control",
-        scope: `#/properties/${requiredField}`,
-      })),
-    ],
-  };
+  const dynamicDataUISchema = useMemo(
+    () => ({
+      type: "VerticalLayout",
+      elements: [
+        {
+          type: "Label",
+          text: "Additional data",
+        },
+        ...requeridos.map((requiredField) => ({
+          type: "Control",
+          scope: `#/properties/${requiredField}`,
+        })),
+      ],
+    }),
+    [requeridos]
+  );
 
   function submitModal(): void {
     setAdditionalErrors([]);
@@ -754,9 +773,7 @@ const RankingModal = ({
               igualesPorValor(actual, data) ? actual : data
             );
           }}
-          config={{
-            generateId: true,
-          }}
+          config={CONFIG_DATOS_ADICIONALES}
         />
       </div>
       {/*

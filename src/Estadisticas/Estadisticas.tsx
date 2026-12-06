@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Navbar from "../Navbar";
+import { describeError, leerConReintento, llamarRpcConTope } from "../data";
 import { getSupabase, isSupabaseConfigured } from "../supabase/client";
 import ErrorConexion from "../ui/ErrorConexion";
 import type { Database } from "../supabase/database.types";
@@ -158,7 +159,13 @@ const Estadisticas = () => {
     };
   }, []);
 
-  const cargarEstadisticas = useCallback(async (anyo: number) => {
+  /**
+   * Contador que sólo existe para relanzar el efecto sin cambiar la temporada.
+   * Es lo que hace el botón de reintentar: repetir la misma consulta.
+   */
+  const [recarga, setRecarga] = useState<number>(0);
+
+  useEffect(() => {
     if (!isSupabaseConfigured) {
       setCargando(false);
       setSinConfigurar(true);
@@ -170,27 +177,41 @@ const Estadisticas = () => {
       return;
     }
 
+    // Cambiar de temporada relanza el efecto, y esta bandera descarta la
+    // respuesta de la consulta anterior: sin ella, la más lenta podría llegar
+    // la última y pintar otro año bajo el título del elegido.
+    let cancelado = false;
     setCargando(true);
     setError(null);
 
-    const { data, error: err } = await getSupabase().rpc("fn_estadisticas", {
-      p_desde: `${anyo}-01-01`,
-      p_hasta: `${anyo}-12-31`,
-    });
+    // Con tope de 10 s (sin él, una petición colgada dejaba "Cargando…" para
+    // siempre) y un reintento para el 57014 del statement_timeout de anon.
+    leerConReintento("fn_estadisticas", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase()
+          .rpc("fn_estadisticas", {
+            p_desde: `${temporada}-01-01`,
+            p_hasta: `${temporada}-12-31`,
+          })
+          .abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (cancelado) return;
+        setFilas(data ?? []);
+        setCargando(false);
+      })
+      .catch((err: unknown) => {
+        if (cancelado) return;
+        setError(describeError(err));
+        setFilas([]);
+        setCargando(false);
+      });
 
-    if (err) {
-      console.error("Error leyendo las estadisticas:", err);
-      setError(err.message);
-      setFilas([]);
-    } else {
-      setFilas(data ?? []);
-    }
-    setCargando(false);
-  }, []);
-
-  useEffect(() => {
-    cargarEstadisticas(temporada);
-  }, [temporada, cargarEstadisticas]);
+    return () => {
+      cancelado = true;
+    };
+  }, [temporada, recarga]);
 
   const resumen = useMemo(
     () => temporadas.find((t) => t.temporada === temporada),
@@ -290,7 +311,7 @@ const Estadisticas = () => {
               que="la clasificación de la temporada"
               detalle={error}
               onReintentar={
-                sinConfigurar ? undefined : () => cargarEstadisticas(temporada)
+                sinConfigurar ? undefined : () => setRecarga((n) => n + 1)
               }
               reintentando={cargando}
             />
