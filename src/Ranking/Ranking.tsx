@@ -230,8 +230,8 @@ const SCORING_SYSTEM = "2024-01-01";
  * toISOString() da la fecha en UTC, no en hora local: una partida cerrada a la
  * 00:30 en Mallorca (UTC+2) queda fechada el día anterior. Para sesiones de
  * juego nocturnas es justo lo que se quiere, así que se mantiene tal cual
- * estaba. El mismo valor se manda a la BD, de modo que el SQL de texto y la
- * inserción directa fechan la partida igual.
+ * estaba. El mismo valor va en el Raw Data y en la inserción directa, así que
+ * las dos fechan la partida igual.
  */
 function fechaDeHoy(): string {
   return new Date().toISOString().split("T")[0];
@@ -772,6 +772,7 @@ const Ranking = () => {
       setCurrentRound(ronda);
       setIsOpen(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sólo al montar (ver arriba): con dependencias, cada cambio de la mesa reabriría el modal
   }, []);
 
   function openModal(round: number) {
@@ -968,7 +969,8 @@ const Ranking = () => {
         error", porque esta pantalla sigue siendo usable sin base de datos y lo
         que no hay que hacer es guardar a ciegas: sin niveles el desplegable no
         se autocalcula, y sin torneos no hay comprobación de mesa repetida ni
-        botón para continuar. La salida es la de siempre, el bloque de SQL.
+        botón para continuar. La salida es copiar el Raw Data y que lo guarde
+        un organizador cuando vuelva la conexión.
       */}
       {errorDatos !== null && (
         <div className="mx-auto max-w-2xl">
@@ -1161,8 +1163,7 @@ const Ranking = () => {
               <input
                 id="lastTorneoId"
                 type="number"
-                min="0"
-                max="999"
+                min="1"
                 value={lastTorneoId}
                 onChange={(e) => setLastTorneoId(e.target.value)}
                 className="ml-2 border border-gray-300 rounded px-2 py-1"

@@ -9,10 +9,6 @@ on:
     branches: [ "main" ]
 
 env:
-  # Use docker.io for Docker Hub if empty
-  REGISTRY: ghcr.io
-  # github.repository as <account>/<repo>
-  IMAGE_NAME: ${{ github.repository }}
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -20,7 +16,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      deployments: write
     name: Build Page
     steps:
       - name: Checkout
@@ -30,6 +25,12 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: '24'
-      - run: npm install
+          cache: npm
+      # npm ci: instala exactamente el lockfile y falla si no casa con
+      # package.json, en vez de reescribirlo en silencio.
+      - run: npm ci
       - run: npm run lint
+      # vite build transpila sin comprobar tipos: esta es la única red.
+      - run: npm run typecheck
+      - run: npm test
       - run: npm run build

@@ -4,12 +4,14 @@ import './App.css';
 import Estadisticas from './Estadisticas';
 import NivelJugadores from './Estadisticas/NivelJugadores';
 import Home from './Home';
+import NoEncontrada from './NoEncontrada';
 
 // Carga diferida: cada página baja sólo lo suyo. La Mesa es la que más se
 // abre (cada jugador, con el enlace en el móvil) y antes arrastraba el
 // formulario de Ranking (jsonforms, react-select, react-modal) y las
 // estadísticas; Espía y Bandos además se llevan @mui/x-charts. Se quedan en
-// el bundle principal Home y las dos estadísticas más ligeras.
+// el bundle principal Home, las dos estadísticas más ligeras y la página de
+// ruta inexistente (diminuta, y tiene que salir aunque falle un trozo).
 //
 // Tras publicar, una pestaña abierta antes puede pedir un trozo que ya no
 // existe: lo resuelve el manejador de `vite:preloadError` de index.tsx.
@@ -27,7 +29,7 @@ const cargando = (
 
 function App() {
   return (
-    <div id="root" className="App">
+    <div className="App">
       <Suspense fallback={cargando}>
         <Routes>
           <Route path='/' element={<Home />} />
@@ -40,6 +42,7 @@ function App() {
           <Route path='/estadisticas/espia' element={<Espia />} />
           <Route path='/estadisticas/bandos' element={<Bandos />} />
           <Route path='/torneos' element={<Torneos />} />
+          <Route path='*' element={<NoEncontrada />} />
         </Routes>
       </Suspense>
     </div>

@@ -1,13 +1,7 @@
 import React from 'react';
-import { useEffect } from 'react';
 import { Link } from "react-router-dom";
 
 const Navbar = () => {
-
-  useEffect(() => {
-    console.log(`Navbar mounted`)
-  }, [])
-
   return (
     <nav>
       <ul>

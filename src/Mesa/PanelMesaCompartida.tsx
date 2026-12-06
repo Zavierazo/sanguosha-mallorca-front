@@ -282,6 +282,7 @@ export default function PanelMesaCompartida({
       vigente = false;
     };
     // `mesa` entera no: basta con su versión para reintentar.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `mesa` va por id+version; `guardarMio` es nueva en cada render pero sólo usa mesa.id y setters
   }, [recuperando, automatica, mesa.id, mesa.version, yoPosicion, yoClave]);
 
   // La URL sigue a la identidad: al identificarme, al cambiar de jugador o si
@@ -311,6 +312,7 @@ export default function PanelMesaCompartida({
       guardarMiAsiento(mesa.id, nuevo);
       setMio(nuevo);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `setVista` es nueva en cada render: con ella el efecto correría siempre; la que se usa es la del render en curso
   }, [mesa.id, mesa.version, mio, miAsiento]);
 
   // Mesa automática: se relee el reparto propio con cada cambio de la mesa (si
