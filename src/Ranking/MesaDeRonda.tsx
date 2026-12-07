@@ -6,6 +6,7 @@ import { crearMesa, reiniciarMesa } from "../supabase/mesaCompartida";
 import { isSupabaseConfigured } from "../supabase/client";
 import { crearRutaMesaCompartida, type ModoMesa } from "../Mesa/estadoMesa";
 import { mazosParaMesa } from "../Mesa/reparto";
+import { mazoEfectivo, nombresDeMazos, type MazoEfectivo } from "../data/mazos";
 import { useMesaCompartida } from "../Mesa/useMesaCompartida";
 import { NIVELES_PARTIDA } from "./niveles";
 import { formatearNivel } from "./formatoRawData";
@@ -35,6 +36,13 @@ interface Props {
   onCerrarRonda: () => void;
   /** El catálogo, o null si no ha cargado: sin él no hay reparto automático. */
   personajes: Personaje[] | null;
+  /**
+   * El mazo del desplegable (columna IMPRESO), ya comprobado contra el
+   * catálogo. Lo recuerda Ranking (`mazoMesa-v1`).
+   */
+  mazo: MazoEfectivo;
+  /** null: "Todos". */
+  onCambiarMazo: (mazo: string | null) => void;
 }
 
 const escapar = (t: string) =>
@@ -48,7 +56,8 @@ export function mensajeMesaTelegram(
   ronda: number,
   nivel: number,
   isRanked: boolean,
-  modo: ModoMesa = "compartida"
+  modo: ModoMesa = "compartida",
+  impreso: string | null = null
 ): string {
   const lista = jugadores
     .map((j, i) => (i === rey ? `<b>${escapar(j)}</b> 👑` : escapar(j)))
@@ -56,6 +65,7 @@ export function mensajeMesaTelegram(
   return (
     `🀄️ <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
     `${isRanked ? "" : " · no ranked"}${modo === "automatico" ? " · reparto automático" : ""}` +
+    `${impreso ? ` · mazo de ${escapar(impreso)}` : ""}` +
     ` (${jugadores.length} jugadores)\n` +
     `${lista}\n` +
     // La identidad no viaja entre navegadores (ver ../Mesa/estadoMesa.ts):
@@ -68,7 +78,8 @@ export function mensajeMesaTelegram(
 /**
  * Paso «Mesa de la ronda» del asistente: la Mesa compartida de la ronda.
  *
- * El host elige rey, nivel, ranked y (con 6 y 8 jugadores) espías, y crea la
+ * El host elige rey, nivel, ranked, (con 6 y 8 jugadores) espías y el mazo
+ * de personajes (columna IMPRESO: ../data/mazos.ts), y crea la
  * mesa (un enlace fijo para toda la ronda). Cada jugador pone allí su rol y su
  * personaje; aquí se ve cuántos van listos. El modal de la ronda (paso «Cerrar
  * la ronda») toma de la mesa el rey, el nivel, el ranked, los personajes,
@@ -88,6 +99,8 @@ export default function MesaDeRonda({
   onDescartar,
   onCerrarRonda,
   personajes,
+  mazo,
+  onCambiarMazo,
 }: Props) {
   const vigente = mesaVigente(mesaGuardada, jugadores) ? mesaGuardada : null;
   const [rey, setRey] = useState(() => reyPorDefecto(ronda, jugadores.length));
@@ -98,6 +111,7 @@ export default function MesaDeRonda({
   // la mesa lo usa para validar el rol que pone cada jugador. Con el resto, el
   // reparto único: no se manda nada.
   const opcionesDeEspias = opcionesEspias(jugadores.length);
+  const mazos = personajes ? nombresDeMazos(personajes) : null;
   const [espias, setEspias] = useState<number | null>(() => opcionesDeEspias?.[0] ?? null);
   const [estado, setEstado] = useState<
     "idle" | "creando" | "creandoAuto" | "enviando" | "reiniciando"
@@ -151,7 +165,9 @@ export default function MesaDeRonda({
     setEstado(modo === "automatico" ? "creandoAuto" : "creando");
     setAviso(null);
     try {
-      const mazos = modo === "automatico" && personajes ? mazosParaMesa(personajes, nivel) : null;
+      const impreso = mazo.mazo;
+      const mazos =
+        modo === "automatico" && personajes ? mazosParaMesa(personajes, nivel, impreso) : null;
       const creada = await crearMesa({
         jugadores,
         rey,
@@ -159,6 +175,7 @@ export default function MesaDeRonda({
         isRanked,
         numPartida: ronda,
         torneoId,
+        impreso,
         ...(opcionesDeEspias && espias !== null ? { espias } : {}),
         ...(mazos ? { modo, mazo: mazos.mazo, mazoRey: mazos.mazoRey } : {}),
       });
@@ -168,6 +185,7 @@ export default function MesaDeRonda({
         jugadores: [...jugadores],
         nivel,
         isRanked,
+        impreso,
       });
     } catch (e: unknown) {
       avisar(`No se ha podido crear la mesa: ${e instanceof Error ? e.message : String(e)}`, true);
@@ -191,7 +209,16 @@ export default function MesaDeRonda({
     setEstado("enviando");
     try {
       await avisarMesa(
-        mensajeMesaTelegram(enlace, jugadores, mesa.rey, ronda, mesa.nivel, mesa.isRanked, mesa.modo)
+        mensajeMesaTelegram(
+          enlace,
+          jugadores,
+          mesa.rey,
+          ronda,
+          mesa.nivel,
+          mesa.isRanked,
+          mesa.modo,
+          mesa.impreso
+        )
       );
       avisar(copiado ? "Enlace copiado y enviado al grupo." : "Enviado al grupo de Telegram.");
     } catch (e: unknown) {
@@ -229,7 +256,11 @@ export default function MesaDeRonda({
       await reiniciarMesa(
         vigente.id,
         vigente.claveHost,
-        automatica && personajes ? mazosParaMesa(personajes, mesa.nivel) : undefined
+        // Con el mismo mazo con que se creó (el de la mesa, no el del
+        // desplegable, que puede haber cambiado para la ronda siguiente).
+        automatica && personajes
+          ? mazosParaMesa(personajes, mesa.nivel, mazoEfectivo(personajes, mesa.impreso).mazo)
+          : undefined
       );
       avisar("Mesa reiniciada: todos vuelven a «¿Quién eres?» con el mismo enlace.");
     } catch (e: unknown) {
@@ -328,7 +359,34 @@ export default function MesaDeRonda({
                 </select>
               </label>
             )}
+            {/*
+              Qué cartas se ofrecen: las impresas por ese jugador (columna
+              IMPRESO). Vale para la mesa y, sin mesa, para el modal. Sin
+              catálogo no se sabe qué mazos hay: deshabilitado con el recordado.
+            */}
+            <label className="flex items-center gap-2 text-sm font-medium">
+              Mazo
+              <select
+                value={mazo.mazo ?? ""}
+                onChange={(e) => onCambiarMazo(e.target.value || null)}
+                disabled={!mazos}
+                className="rounded border border-gray-300 px-2 py-1"
+              >
+                <option value="">Todos</option>
+                {(mazos ?? (mazo.mazo ? [mazo.mazo] : [])).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
+          {mazo.desconocido && (
+            <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
+              ⚠️ El mazo que se eligió la última vez ya no está en la lista de
+              personajes: se usa «Todos».
+            </p>
+          )}
           {avisoNivel !== null && nivel < avisoNivel.siguiente && (
             <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
               ⚠️ {listarNombres(avisoNivel.jugadores)}{" "}
@@ -406,7 +464,8 @@ export default function MesaDeRonda({
                 {mesa.isRanked ? "" : " · no ranked"}
                 {opcionesDeEspias && mesa.espias !== null
                   ? ` · ${mesa.espias} ${mesa.espias === 1 ? "espía" : "espías"}`
-                  : ""}{" "}
+                  : ""}
+                {mesa.impreso ? ` · mazo de ${mesa.impreso}` : ""}{" "}
                 · rey{" "}
                 <strong>{mesa.asientos.find((a) => a.posicion === mesa.rey)?.jugador}</strong>
               </>

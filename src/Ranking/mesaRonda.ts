@@ -12,7 +12,10 @@ import type { FinalMesa, MesaCompartida } from "../Mesa/estadoMesa";
 import { ROL_DE_ABREVIATURA } from "../RankingModal/puntos";
 import type { PlayerScore } from "./tipos";
 
-/** Lo que Ranking guarda de la mesa de una ronda (`mesasRonda-v1`). */
+/**
+ * Lo que Ranking guarda de la mesa de una ronda (`mesasRonda-v2`; la v1, sin
+ * `impreso`, se abandona sin convertir).
+ */
 export interface MesaRondaGuardada {
   id: string;
   /** Sólo la tiene este navegador: deja leer los stealth sin revelar. */
@@ -25,6 +28,11 @@ export interface MesaRondaGuardada {
    */
   nivel: number;
   isRanked: boolean;
+  /**
+   * El mazo (columna IMPRESO) con que se creó, o null ("Todos"): el modal de
+   * la ronda ofrece las mismas cartas que la mesa (../data/mazos.ts).
+   */
+  impreso: string | null;
 }
 
 export type MesasPorRonda = Record<string, MesaRondaGuardada>;

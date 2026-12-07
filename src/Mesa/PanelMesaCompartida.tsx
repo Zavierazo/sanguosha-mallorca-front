@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { Personaje } from "../data";
 import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
+import { cartasDelMazo, mazoEfectivo } from "../data/mazos";
 import {
   elegirDinastia,
   elegirMiPersonaje,
@@ -106,6 +107,9 @@ export default function PanelMesaCompartida({
   onReintentarCatalogo,
 }: Props) {
   const automatica = mesa.modo === "automatico";
+  // El mazo que eligió el host (columna IMPRESO): en la compartida decide qué
+  // cartas ofrece "Tu personaje". En la automática ya lo aplicó el reparto.
+  const mazoDeMesa = mazoEfectivo(personajes, mesa.impreso);
   const [mio, setMio] = useState<MiAsiento | null>(() => leerMiAsiento(mesa.id));
   const [vista, setVistaEstado] = useState<Vista>(() => {
     const guardado = leerEstadoPanel(mesa.id);
@@ -666,14 +670,25 @@ export default function PanelMesaCompartida({
                       )
                     ) : (
                       <>
+                        {mazoDeMesa.desconocido && (
+                          <p className="mesa-hoja-aviso">
+                            El mazo de esta mesa ({mesa.impreso}) no está en la lista de
+                            personajes de este móvil: recarga la página. Mientras, salen
+                            todos.
+                          </p>
+                        )}
                         <div className="mesa-hoja-selector">
                           {/*
-                            El catálogo tal cual, sin copiarlo: las sugerencias
-                            se guardan en caché por la identidad del array, y
-                            las comparte con el modal de Ranking.
+                            Las cartas del mazo de la mesa: las mismas que el
+                            modal de Ranking y el reparto (../data/mazos.ts).
+                            cartasDelMazo devuelve siempre el mismo array, y las
+                            sugerencias se guardan en caché por su identidad.
+                            El catálogo entero, para resolver la carta ya
+                            elegida.
                           */}
                           <SelectorPersonaje
-                            personajes={personajes}
+                            personajes={personajes ? cartasDelMazo(personajes, mazoDeMesa.mazo) : null}
+                            catalogo={personajes}
                             nivel={mesa.nivel}
                             valor={miCarta?.personaje.nombre ?? null}
                             excelId={mio.excelId}

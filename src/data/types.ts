@@ -136,9 +136,17 @@ export interface Personaje {
   esRuler?: boolean;
   /**
    * Columna opcional `Práctico offline`: si tiene algo escrito, la carta no es
-   * práctica en la mesa física y no entra en el reparto automático.
+   * práctica en la mesa física: no se ofrece en ningún selector de la mesa ni
+   * entra en el reparto automático (ver ./mazos.ts).
    */
   practicoOffline?: string | null;
+  /**
+   * Columna opcional `IMPRESO`: los jugadores que tienen esta carta impresa
+   * (separados por "," en el Excel), recortados y sin repetir (sin distinguir
+   * mayúsculas). Sin la clave si la celda está vacía: la carta sólo sale con el
+   * mazo "Todos". Ver ./mazos.ts.
+   */
+  impreso?: string[];
   servidor?: string | null;
   expansion?: string | null;
   version?: string | null;

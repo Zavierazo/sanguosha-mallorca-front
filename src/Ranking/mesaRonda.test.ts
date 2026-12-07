@@ -17,7 +17,7 @@ import { playerScoreVacio } from "./rawDataPantalla";
 import type { PlayerScore } from "./tipos";
 
 const guardada = (jugadores: string[]): MesaRondaGuardada => ({
-  id: "x", claveHost: "y", jugadores, nivel: 8, isRanked: true,
+  id: "x", claveHost: "y", jugadores, nivel: 8, isRanked: true, impreso: null,
 });
 
 describe("mesaVigente", () => {

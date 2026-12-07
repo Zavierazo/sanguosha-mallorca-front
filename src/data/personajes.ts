@@ -22,6 +22,24 @@ export function leerEsStealth(valor: unknown): boolean {
   );
 }
 
+/**
+ * La celda `IMPRESO` ("Arcan, Miquel"): los nombres recortados, sin vacíos y
+ * sin repetir sin distinguir mayúsculas (se queda la primera grafía). Vacía,
+ * sin la clave.
+ */
+function impresoDe(texto: string | null): { impreso?: string[] } {
+  if (!texto) return {};
+  const vistos = new Set<string>();
+  const impreso: string[] = [];
+  for (const trozo of texto.split(",")) {
+    const nombre = trozo.trim();
+    if (!nombre || vistos.has(nombre.toLowerCase())) continue;
+    vistos.add(nombre.toLowerCase());
+    impreso.push(nombre);
+  }
+  return impreso.length > 0 ? { impreso } : {};
+}
+
 /** El mayor `integer` de PostgreSQL: el tipo de `personajes.excel_id`. */
 const EXCEL_ID_MAXIMO = 2_147_483_647;
 
@@ -111,6 +129,8 @@ export async function parsearCatalogoPersonajes(
   // Sólo para el reparto automático de la Mesa (src/Mesa/reparto.ts).
   const columnaRuler = encabezados.indexOf("isRuler");
   const columnaPracticoOffline = encabezados.indexOf("Práctico offline");
+  // Quién tiene la carta impresa: el mazo de la mesa (./mazos.ts).
+  const columnaImpreso = encabezados.indexOf("IMPRESO");
   // El formato (negritas, colores) es decorativo: si no se puede leer (el
   // Excel guardado con otra herramienta, un XML que el lector no entiende),
   // las fichas salen en texto plano. Lo que no puede pasar es que tumbe el
@@ -254,6 +274,9 @@ export async function parsearCatalogoPersonajes(
       esRuler: columnaRuler >= 0 ? leerEsStealth(fila[columnaRuler]) : false,
       practicoOffline:
         columnaPracticoOffline >= 0 ? textoCelda(columnaPracticoOffline) : null,
+      // Sin la clave cuando está vacía: son ~1600 cartas y un `[]` en cada
+      // una engordaría la lista que se descarga.
+      ...impresoDe(columnaImpreso >= 0 ? textoCelda(columnaImpreso) : null),
       servidor: textoCelda(columnasFicha.servidor),
       expansion: textoCelda(columnasFicha.expansion),
       version: textoCelda(columnasFicha.version),

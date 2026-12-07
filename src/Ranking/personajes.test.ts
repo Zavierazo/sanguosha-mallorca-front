@@ -5,6 +5,7 @@ import {
   excelIdInicialPersonaje,
   excelIdPersonajePorNivel,
   grupoDelNivel,
+  opcionDelValor,
   reconciliarExcelIdPersonaje,
   sugerenciasPersonaje,
   sugerenciasPersonajeCompartidas,
@@ -235,5 +236,31 @@ describe("excelIdInicialPersonaje", () => {
   it("con catálogo, una carta que no casa se resuelve por nivel", () => {
     expect(excelIdInicialPersonaje(personajes, "Páng Tǒng", 999, 8)).toBe(801);
     expect(excelIdInicialPersonaje(personajes, "Páng Tǒng", undefined, 7)).toBe(701);
+  });
+});
+
+/*
+ * El selector ofrece sólo las cartas del mazo de la mesa, pero el valor que ya
+ * tiene el campo se resuelve contra el catálogo entero: una carta apuntada con
+ * otro mazo (o desde un Raw Data) es válida y no puede salir en rojo como "No
+ * está en el catálogo". Falla si opcionDelValor vuelve a mirar sólo las
+ * ofrecidas.
+ */
+describe("opcionDelValor", () => {
+  it("resuelve una carta del catálogo con su excelId, su nivel y su dinastía", () => {
+    const catalogoConDinastia = [...catalogo, { nombre: "Lu Bu", nivel: 9, excelId: 200, dinastia: " QUN " }];
+    expect(opcionDelValor(catalogoConDinastia, "Lu Bu", 200, 7)).toEqual({
+      nombre: "Lu Bu", nivel: 9, dinastia: "QUN", excelId: 200, delNivel: false,
+    });
+  });
+
+  it("sin excelId, o con uno de otro nombre, elige la carta del nombre por nivel", () => {
+    expect(opcionDelValor(catalogo, "Sūn Quán", null, 9).excelId).toBe(106);
+    expect(opcionDelValor(catalogo, "Sūn Quán", 107, 9).excelId).toBe(106);
+  });
+
+  it("un nombre que no está en el catálogo, o sin catálogo, queda sin excelId", () => {
+    expect(opcionDelValor(catalogo, "Nadie", 101, 7)).toMatchObject({ excelId: null, nivel: 7 });
+    expect(opcionDelValor(null, "Sūn Quán", 106, 7).excelId).toBeNull();
   });
 });

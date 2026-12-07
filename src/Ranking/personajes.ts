@@ -138,6 +138,43 @@ export function excelIdPersonajePorNivel(
 }
 
 /**
+ * La opción del valor que ya tiene el campo, resuelta contra el catálogo
+ * ENTERO (no contra las cartas que se ofrecen, que pueden ser sólo las de un
+ * mazo: ../data/mazos.ts). Una carta apuntada fuera del mazo (de un Raw Data,
+ * de otro mazo) es válida y tiene que verse como tal, no en rojo.
+ *
+ * La carta es la de `excelId` si casa con el nombre; si no, la del nombre por
+ * nivel. `excelId: null` sólo si el nombre no está en el catálogo (o no hay
+ * catálogo): eso es lo que el selector pinta en rojo.
+ */
+export function opcionDelValor(
+  catalogo: readonly PersonajeCatalogo[] | null,
+  valor: string,
+  excelId: number | null | undefined,
+  nivel: number
+): OpcionPersonaje {
+  const k = clave(valor);
+  const cartas = catalogo ?? [];
+  const porId =
+    typeof excelId === "number"
+      ? cartas.find((p) => p.excelId === excelId && clave(p.nombre) === k)
+      : undefined;
+  const carta =
+    porId ??
+    (() => {
+      const id = excelIdPersonajePorNivel(cartas, valor, nivel);
+      return id === null ? undefined : cartas.find((p) => p.excelId === id);
+    })();
+  return {
+    nombre: valor.trim(),
+    nivel: carta ? Number(carta.nivel) : nivel,
+    dinastia: carta?.dinastia?.trim() || null,
+    excelId: carta?.excelId ?? null,
+    delNivel: false,
+  };
+}
+
+/**
  * La carta con la que nace el campo Personaje del modal de ronda.
  *
  * `guardado` es la del borrador o la de la ronda ya enviada. Se respeta si

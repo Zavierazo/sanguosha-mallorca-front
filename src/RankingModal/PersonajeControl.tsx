@@ -19,8 +19,13 @@ import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
  * montar el campo, y el Autocomplete perdería el foco a mitad de escribir.
  */
 export interface ConfigPersonaje {
-  /** null: el catálogo no ha cargado (o falló). El campo se deshabilita. */
+  /**
+   * Las cartas que se ofrecen (las del mazo de la ronda). null: el catálogo
+   * no ha cargado (o falló). El campo se deshabilita.
+   */
   personajes: PersonajeCatalogo[] | null;
+  /** El catálogo entero: resuelve el valor ya apuntado (ver SelectorPersonaje). */
+  catalogo: PersonajeCatalogo[] | null;
   /** El nivel del desplegable de la partida. */
   nivel: number;
   /** `excelID` de la carta seleccionada para cada jugador. */
@@ -48,6 +53,7 @@ const PersonajeControlBase = ({
 }: ControlProps) => {
   const {
     personajes,
+    catalogo,
     nivel,
     excelIdsSeleccionados,
     onCambiarExcelIdSeleccionado,
@@ -59,6 +65,7 @@ const PersonajeControlBase = ({
   return (
     <SelectorPersonaje
       personajes={personajes ?? null}
+      catalogo={catalogo ?? null}
       nivel={nivel ?? 0}
       valor={typeof data === "string" ? data : null}
       excelId={excelIdsSeleccionados?.[jugador]}

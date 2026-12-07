@@ -43,7 +43,9 @@ const fila = (nombre: string, excelId: unknown): unknown[] => [
  */
 describe("columnas del catálogo", () => {
   it("lee cada campo de su columna, recortado y con las vacías a null", async () => {
-    const cabecera = [...CABECERA, "Name_Pinyin", "image", "isStealth", "isRuler", "Práctico offline"];
+    const cabecera = [
+      ...CABECERA, "Name_Pinyin", "image", "isStealth", "isRuler", "Práctico offline", "IMPRESO",
+    ];
     const valores: Record<string, unknown> = {
       code: " SHU 004 ",
       Name_EN: " Zhao Yun ",
@@ -64,6 +66,9 @@ describe("columnas del catálogo", () => {
       isStealth: true,
       isRuler: false,
       "Práctico offline": "No",
+      // El mazo: recortado, sin trozos vacíos y sin repetir sin distinguir
+      // mayúsculas (se queda la primera grafía).
+      IMPRESO: " Arcan , miquel,,arcan",
     };
     datos = [cabecera, cabecera.map((c) => valores[c] ?? null)];
     const { parsearCatalogoPersonajes } = await import("./personajes");
@@ -92,7 +97,16 @@ describe("columnas del catálogo", () => {
       esStealth: true,
       esRuler: false,
       practicoOffline: "No",
+      impreso: ["Arcan", "miquel"],
     });
+  });
+
+  // Sin la clave, no `[]`: es lo que mantiene ligera la lista descargada.
+  it("una celda IMPRESO vacía no deja la clave", async () => {
+    datos = [[...CABECERA, "IMPRESO"], [...fila("A", 10), " , "]];
+    const { parsearCatalogoPersonajes } = await import("./personajes");
+    const [p] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    expect("impreso" in p).toBe(false);
   });
 });
 

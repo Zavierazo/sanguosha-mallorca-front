@@ -58,6 +58,7 @@ import {
   reconciliarExcelIdPersonaje,
 } from "../Ranking/personajes";
 import type { Personaje } from "../data";
+import { cartasDelMazo, type MazoEfectivo } from "../data/mazos";
 import {
   PersonajeControl,
   personajeControlTester,
@@ -81,6 +82,12 @@ interface RankingModalProps {
   mesaRonda: MesaRondaGuardada | null;
   /** El catálogo, o null si no ha cargado: el campo sale deshabilitado. */
   personajes: Personaje[] | null;
+  /**
+   * El mazo de esta ronda (el de su mesa, o sin mesa el del desplegable del
+   * paso), ya comprobado contra el catálogo: el campo Personaje sólo ofrece
+   * sus cartas (../data/mazos.ts).
+   */
+  mazo: MazoEfectivo;
   /**
    * Con qué nivel y ranked nace la ronda: los suyos, los de la anterior o el
    * automático (ver `valoresInicialesRonda`). Se leen una vez, al montar.
@@ -118,6 +125,7 @@ interface RankingModalProps {
 const RankingModal = ({
   mesaRonda,
   personajes,
+  mazo,
   valoresIniciales,
   nivelAutomatico,
   avisoNivel,
@@ -397,16 +405,21 @@ const RankingModal = ({
   // El catálogo va tal cual, sin copiarlo: las sugerencias del selector se
   // guardan en caché por la identidad del array (sugerenciasPersonajeCompartidas),
   // y una copia por apertura del modal las volvía a ordenar cada vez.
+  //
+  // Se ofrecen las cartas del mazo de la ronda (las mismas que la mesa); el
+  // catálogo entero va aparte para que una carta ya apuntada fuera del mazo
+  // no salga en rojo. `cartasDelMazo` devuelve siempre el mismo array.
   const configJugadores = useMemo(
     () => ({
       generateId: true,
-      personajes,
+      personajes: personajes ? cartasDelMazo(personajes, mazo.mazo) : null,
+      catalogo: personajes,
       nivel,
       excelIdsSeleccionados: excelIdsPersonaje,
       onCambiarExcelIdSeleccionado: cambiarExcelIdPersonaje,
       jugadoresDesdeMesa,
     } satisfies ConfigPersonaje & { generateId: boolean }),
-    [personajes, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
+    [personajes, mazo.mazo, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
   );
   const [playersDataValid, setPlayersDataValid] = useState(true);
   const [dynamicData, setDynamicData] = useState<DatosAdicionales>(() => {
@@ -786,6 +799,13 @@ const RankingModal = ({
               </p>
             )}
           </div>
+        )}
+        {(mazo.mazo !== null || mazo.desconocido) && (
+          <p className="mt-2 text-sm text-gray-700">
+            {mazo.mazo !== null
+              ? `🃏 Personajes del mazo de ${mazo.mazo}.`
+              : "⚠️ El mazo de esta ronda ya no está en la lista de personajes: se ofrecen todos."}
+          </p>
         )}
         <JsonForms
           schema={playerRoleSchema}

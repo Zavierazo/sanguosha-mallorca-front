@@ -47,6 +47,7 @@ import Step from "@mui/material/Step";
 import StepButton from "@mui/material/StepButton";
 import StepContent from "@mui/material/StepContent";
 import MesaDeRonda from "./MesaDeRonda";
+import { mazoEfectivo } from "../data/mazos";
 import {
   esUltimaRonda,
   mesaVigente,
@@ -402,7 +403,19 @@ const Ranking = () => {
    * stealth sin revelar al cerrar la ronda. Se vacía al cambiar los jugadores;
    * si sólo cambia el orden, `mesaVigente` la deja de dar por buena.
    */
-  const [mesasRonda, setMesasRonda] = useLocalStorage<MesasPorRonda>("mesasRonda-v1", {});
+  const [mesasRonda, setMesasRonda] = useLocalStorage<MesasPorRonda>("mesasRonda-v2", {});
+
+  /**
+   * El mazo del desplegable del paso «Mesa de la ronda» (columna IMPRESO; null:
+   * "Todos"). Se recuerda en el navegador: el host suele usar su móvil, y la
+   * ronda siguiente (o la próxima sesión) propone el mismo. Sin mesa compartida
+   * es el que usa el modal de la ronda; con mesa, el de la mesa.
+   */
+  const [mazoGuardado, setMazoGuardado] = useLocalStorage<string | null>("mazoMesa-v1", null);
+  const mazoDesplegable = mazoEfectivo(
+    personajes,
+    typeof mazoGuardado === "string" ? mazoGuardado : null
+  );
 
   /**
    * La ronda con la que trabaja el asistente (pasos «Mesa de la ronda» y
@@ -1256,6 +1269,8 @@ const Ranking = () => {
                   }}
                   onCerrarRonda={() => setPaso(3)}
                   personajes={personajes}
+                  mazo={mazoDesplegable}
+                  onCambiarMazo={setMazoGuardado}
                 />
               </>
             )}
@@ -1329,6 +1344,13 @@ const Ranking = () => {
             key={currentRound}
             mesaRonda={mesaDeRonda(currentRound)}
             personajes={personajes}
+            // Con mesa compartida, el mazo de la mesa (las mismas cartas que
+            // ven los jugadores); sin ella, el del desplegable del paso.
+            mazo={
+              mesaDeRonda(currentRound)
+                ? mazoEfectivo(personajes, mesaDeRonda(currentRound)?.impreso ?? null)
+                : mazoDesplegable
+            }
             valoresIniciales={valoresInicialesRonda(
               gameScores,
               currentRound,

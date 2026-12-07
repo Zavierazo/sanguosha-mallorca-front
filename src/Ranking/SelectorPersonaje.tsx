@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import Autocomplete, { createFilterOptions } from "@mui/material/Autocomplete";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
@@ -6,8 +6,8 @@ import {
   GRUPO_OTROS,
   claveOpcionPersonaje,
   etiquetaOpcionPersonaje,
-  excelIdPersonajePorNivel,
   grupoDelNivel,
+  opcionDelValor,
   sugerenciasPersonajeCompartidas,
   type PersonajeCatalogo,
   type OpcionPersonaje,
@@ -17,8 +17,18 @@ const filtrarOpciones = createFilterOptions<OpcionPersonaje>({ limit: 100 });
 const opcionesVacias: OpcionPersonaje[] = [];
 
 export interface SelectorPersonajeProps {
-  /** null: el catálogo no ha cargado (o falló). El campo se deshabilita. */
+  /**
+   * Las cartas que se ofrecen (las del mazo de la mesa: ../data/mazos.ts).
+   * null: el catálogo no ha cargado (o falló). El campo se deshabilita.
+   * Tiene que ser siempre el mismo array para el mismo conjunto (la caché de
+   * sugerencias va por su identidad): `cartasDelMazo` ya lo es.
+   */
   personajes: PersonajeCatalogo[] | null;
+  /**
+   * El catálogo entero, para resolver el valor que ya tiene el campo: una
+   * carta apuntada fuera del mazo no sale en rojo. Por defecto, `personajes`.
+   */
+  catalogo?: PersonajeCatalogo[] | null;
   /** El nivel de la partida: decide el tramo sugerido. */
   nivel: number;
   /** Nombre del personaje elegido, o null. */
@@ -49,6 +59,7 @@ export interface SelectorPersonajeProps {
  */
 export function SelectorPersonaje({
   personajes,
+  catalogo: catalogoEntero,
   nivel,
   valor: valorCrudo,
   excelId,
@@ -61,44 +72,35 @@ export function SelectorPersonaje({
   const valor = valorCrudo?.trim() ? valorCrudo.trim() : null;
   const [catalogoAbierto, setCatalogoAbierto] = React.useState(false);
 
+  const catalogo = catalogoEntero === undefined ? personajes : catalogoEntero;
+
+  // El valor actual, resuelto contra el catálogo entero (ver opcionDelValor).
+  const delValor = useMemo(
+    () => (valor === null ? null : opcionDelValor(catalogo, valor, excelId, nivel)),
+    [catalogo, valor, excelId, nivel]
+  );
+  const esLaDelValor = useCallback(
+    (opcion: OpcionPersonaje): boolean =>
+      delValor !== null &&
+      (delValor.excelId !== null
+        ? opcion.excelId === delValor.excelId
+        : opcion.excelId === null && opcion.nombre.toLowerCase() === delValor.nombre.toLowerCase()),
+    [delValor]
+  );
+
   const opciones = useMemo<OpcionPersonaje[]>(() => {
     const base =
       catalogoAbierto && personajes
         ? sugerenciasPersonajeCompartidas(personajes, nivel)
         : opcionesVacias;
-    // Un valor que ya no está en el catálogo (se recargó después de apuntarlo)
-    // se enseña igual, para que se vea y se pueda cambiar.
-    if (valor && !base.some((o) => o.nombre.toLowerCase() === valor.toLowerCase())) {
-      const excelIdResuelto =
-        excelId ?? excelIdPersonajePorNivel(personajes ?? [], valor, nivel);
-      const personajeSeleccionado = personajes?.find(
-        (personaje) =>
-          personaje.excelId === excelIdResuelto &&
-          personaje.nombre.toLowerCase() === valor.toLowerCase()
-      );
-      return [...base, {
-        nombre: valor,
-        nivel: personajeSeleccionado?.nivel ?? nivel,
-        dinastia: personajeSeleccionado?.dinastia?.trim() || null,
-        excelId: personajeSeleccionado?.excelId ?? null,
-        delNivel: false,
-      }];
-    }
+    // El valor se enseña aunque no esté entre las ofrecidas: fuera del mazo,
+    // o fuera del catálogo (se recargó después de apuntarlo), y así se ve y
+    // se puede cambiar. Va con los "Otros niveles".
+    if (delValor && !base.some(esLaDelValor)) return [...base, delValor];
     return base;
-  }, [catalogoAbierto, personajes, nivel, valor, excelId]);
+  }, [catalogoAbierto, personajes, nivel, delValor, esLaDelValor]);
 
-  const seleccionada = (() => {
-    if (valor === null) return null;
-    const exacta = opciones.find(
-      (opcion) =>
-        opcion.excelId === excelId &&
-        opcion.nombre.toLowerCase() === valor.toLowerCase()
-    );
-    if (exacta) return exacta;
-    // Una sola vez, no una por opción: filtra y ordena el catálogo entero.
-    const porNivel = excelIdPersonajePorNivel(personajes ?? [], valor, nivel);
-    return opciones.find((opcion) => opcion.excelId === porNivel) ?? null;
-  })();
+  const seleccionada = opciones.find(esLaDelValor) ?? null;
 
   const sinCatalogo = personajes == null;
   const fueraDeCatalogo = seleccionada !== null && seleccionada.excelId === null;

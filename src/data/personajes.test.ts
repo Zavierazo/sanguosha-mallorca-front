@@ -67,11 +67,13 @@ describe("el Excel real (reglas, no contenido)", () => {
    *   - isStealth: los stealth se verían en cuanto se eligen en la Mesa;
    *   - isRuler: el rey de la mesa automática se quedaría sin cartas de rey;
    *   - Práctico offline: entrarían en el reparto cartas que no se juegan;
-   *   - Name_Pinyin / image: la Mesa sin nombres con tonos ni ilustraciones.
+   *   - Name_Pinyin / image: la Mesa sin nombres con tonos ni ilustraciones;
+   *   - IMPRESO: el desplegable "Mazo" de Ranking sólo tendría "Todos".
    * Por eso se exige que cada una aparezca en alguna carta.
    */
   it("las columnas opcionales que usa la Mesa llegan a alguna carta", () => {
     expect(cuantas((p) => p.esStealth)).toBeGreaterThan(0);
+    expect(cuantas((p) => p.impreso?.length)).toBeGreaterThan(0);
     expect(cuantas((p) => p.esRuler)).toBeGreaterThan(0);
     expect(cuantas((p) => p.practicoOffline)).toBeGreaterThan(0);
     // Y la mayoría sí se reparte: si "Práctico offline" leyera otra columna,

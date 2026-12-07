@@ -60,6 +60,12 @@ export interface MesaCompartida {
    * 33, que caducan hacia el 20-12-2026; desde entonces la BD siempre lo pone.
    */
   espias: number | null;
+  /**
+   * El mazo de la mesa (columna IMPRESO: qué cartas se ofrecen, ver
+   * ../data/mazos.ts), o null: "Todos". Null también en las mesas creadas
+   * antes del script 35.
+   */
+  impreso: string | null;
   expira: string;
   fase: FaseMesa;
   asientos: AsientoCompartido[];
@@ -142,6 +148,8 @@ export function parsearMesa(json: unknown): MesaCompartida | null {
     torneoId: entero(m.torneo_id),
     rey,
     espias: (entero(m.espias) ?? 0) > 0 ? (m.espias as number) : null,
+    // Otra cosa que un texto no vale la mesa entera: se toma por "Todos".
+    impreso: typeof m.impreso === "string" && m.impreso.trim() ? m.impreso.trim() : null,
     expira: typeof m.expira === "string" ? m.expira : "",
     fase: m.fase,
     asientos,

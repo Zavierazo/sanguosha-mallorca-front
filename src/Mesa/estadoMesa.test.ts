@@ -100,6 +100,16 @@ describe("parsearMesa", () => {
     expect(asientosParaPintar(m).map((a) => a.muerto)).toEqual([false, true, false, false, false]);
   });
 
+  // El mazo es opcional (mesas de antes del script 35, o "Todos"): un valor
+  // raro no puede dejar la mesa sin pintar, se toma por "Todos".
+  it("impreso: el mazo recortado, y null si falta o no es texto", () => {
+    const cinco = [0, 1, 2, 3, 4].map((p) => asiento(p));
+    expect(parsearMesa(respuesta(cinco, { impreso: " Arcan " }))?.impreso).toBe("Arcan");
+    expect(parsearMesa(respuesta(cinco))?.impreso).toBeNull();
+    expect(parsearMesa(respuesta(cinco, { impreso: 7 }))?.impreso).toBeNull();
+    expect(parsearMesa(respuesta(cinco, { impreso: "  " }))?.impreso).toBeNull();
+  });
+
   it("ignora una dinastía que no es de las cinco", () => {
     const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, { dinastia: "LE" }))));
     expect(m?.asientos.every((a) => a.dinastia === null)).toBe(true);

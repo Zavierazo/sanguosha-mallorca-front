@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cartasDelMazo } from "../data/mazos";
 import type { Personaje } from "../data/types";
 import {
   barajarPonderado,
@@ -138,7 +139,7 @@ describe("barajarPonderado", () => {
     const veces = new Map<string, number>();
     const tiradas = 4000;
     for (let i = 0; i < tiradas; i += 1) {
-      const { mazo: orden } = mazosParaMesa(mazo, 7, rng);
+      const { mazo: orden } = mazosParaMesa(mazo, 7, null, rng);
       const d = mazo.find((c) => c.excelId === orden[0])!.dinastia!;
       veces.set(d, (veces.get(d) ?? 0) + 1);
     }
@@ -166,7 +167,7 @@ describe("barajarPonderado", () => {
     let veces = 0;
     const tiradas = 6000;
     for (let i = 0; i < tiradas; i += 1) {
-      if (mazosParaMesa(mazo, 7, rng).mazo[0] === hibrida.excelId) veces += 1;
+      if (mazosParaMesa(mazo, 7, null, rng).mazo[0] === hibrida.excelId) veces += 1;
     }
     expect(Math.abs(veces / tiradas - 0.025)).toBeLessThan(0.01);
   });
@@ -183,7 +184,7 @@ describe("barajarPonderado", () => {
     let veces = 0;
     const tiradas = 4000;
     for (let i = 0; i < tiradas; i += 1) {
-      if (mazosParaMesa(mazo, 7, rng).mazo[0] === hibrida.excelId) veces += 1;
+      if (mazosParaMesa(mazo, 7, null, rng).mazo[0] === hibrida.excelId) veces += 1;
     }
     expect(Math.abs(veces / tiradas - 0.25)).toBeLessThan(0.03);
   });
@@ -203,12 +204,12 @@ describe("cartasElegibles y mazosParaMesa", () => {
       carta({ nivel: 10 }),
       carta({ nivel: 8, practicoOffline: "No" }),
     ];
-    expect(cartasElegibles(catalogo, 9).map((c) => c.nivel)).toEqual([7, 9]);
+    expect(cartasElegibles(catalogo, 9, null).map((c) => c.nivel)).toEqual([7, 9]);
   });
 
   it("el mazo de reyes sólo lleva isRuler, y también están en el general", () => {
     const catalogo = [...cartas(20, {}), ...cartas(6, { esRuler: true, dinastia: "LE" })];
-    const { mazo, mazoRey } = mazosParaMesa(catalogo, 7, semilla(3));
+    const { mazo, mazoRey } = mazosParaMesa(catalogo, 7, null, semilla(3));
     const reyes = new Set(catalogo.filter((c) => c.esRuler).map((c) => c.excelId));
     expect(mazoRey).toHaveLength(6);
     expect(mazoRey.every((id) => reyes.has(id))).toBe(true);
@@ -216,4 +217,36 @@ describe("cartasElegibles y mazosParaMesa", () => {
     expect(mazoRey.every((id) => mazo.includes(id))).toBe(true);
   });
 
+  /*
+   * Acoplamiento: el reparto y los dos selectores (modal de ronda y "Tu
+   * personaje") tienen que ofrecer las mismas cartas, salvo el tramo del nivel.
+   * Si alguien vuelve a filtrar aquí por su cuenta (p. ej. otra regla de
+   * "Práctico offline" o del mazo), un jugador podría recibir en la mano una
+   * carta que el selector no le dejaría apuntar, o al revés.
+   */
+  it("son las cartas de cartasDelMazo dentro del tramo del nivel", () => {
+    const catalogo = [
+      carta({ nivel: 7, impreso: ["Arcan"] }),
+      carta({ nivel: 9, impreso: ["Miquel", "arcan"] }),
+      carta({ nivel: 8, impreso: ["Miquel"] }),
+      carta({ nivel: 8, impreso: ["Arcan"], practicoOffline: "No" }),
+      carta({ nivel: 10, impreso: ["Arcan"] }),
+      carta({ nivel: 7 }),
+    ];
+    for (const mazo of [null, "Arcan", "MIQUEL"]) {
+      const tramo = cartasDelMazo(catalogo, mazo).filter((c) => c.nivel >= 7 && c.nivel <= 9);
+      expect(cartasElegibles(catalogo, 9, mazo)).toEqual(tramo);
+    }
+    expect(cartasElegibles(catalogo, 9, "Arcan").map((c) => c.nivel)).toEqual([7, 9]);
+  });
+
+  it("el mazo de reyes también sale sólo del mazo de la mesa", () => {
+    const catalogo = [
+      ...cartas(3, { esRuler: true, impreso: ["Arcan"] }),
+      ...cartas(4, { esRuler: true }),
+    ];
+    const { mazo, mazoRey } = mazosParaMesa(catalogo, 7, "Arcan", semilla(2));
+    expect(mazoRey).toHaveLength(3);
+    expect(mazo).toHaveLength(3);
+  });
 });

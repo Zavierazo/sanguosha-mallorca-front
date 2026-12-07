@@ -1,4 +1,5 @@
 import type { Personaje } from "../data/types";
+import { cartasDelMazo } from "../data/mazos";
 import { rangoSugerido } from "../Ranking/personajes";
 
 /*
@@ -9,8 +10,9 @@ import { rangoSugerido } from "../Ranking/personajes";
  * (BD/migration/pg/34_mesas_rol_offline.sql).
  *
  *   * Mazo general: las cartas del tramo del nivel de la partida (las mismas
- *     que el selector sugiere primero, `rangoSugerido`) sin nada en
- *     "Práctico offline", barajadas con el peso de dinastías.
+ *     que el selector sugiere primero, `rangoSugerido`) del mazo de la mesa
+ *     (IMPRESO) y sin nada en "Práctico offline" (../data/mazos.ts),
+ *     barajadas con el peso de dinastías.
  *   * Mazo de reyes: las de ese mismo conjunto con isRuler, barajadas sin
  *     peso (decisión del cliente). También están en el mazo general, como
  *     offline, donde cada carta de rey tiene una copia en cada mazo.
@@ -30,12 +32,17 @@ export type Aleatorio = () => number;
 const claveDinastia = (d: string | null | undefined): string => (d ?? "").trim().toUpperCase();
 
 /**
- * Las cartas que pueden salir en una partida de `nivel`: del tramo sugerido y
- * con "Práctico offline" vacío.
+ * Las cartas que pueden salir en una partida de `nivel` con el mazo `impreso`
+ * (null: "Todos"): las mismas que ofrecen los selectores de la mesa
+ * (`cartasDelMazo`: del mazo y prácticas offline), sólo las del tramo sugerido.
  */
-export function cartasElegibles(catalogo: readonly Personaje[], nivel: number): Personaje[] {
+export function cartasElegibles(
+  catalogo: readonly Personaje[],
+  nivel: number,
+  impreso: string | null
+): Personaje[] {
   const { desde, hasta } = rangoSugerido(nivel);
-  return catalogo.filter((p) => p.nivel >= desde && p.nivel <= hasta && !p.practicoOffline);
+  return cartasDelMazo(catalogo, impreso).filter((p) => p.nivel >= desde && p.nivel <= hasta);
 }
 
 /**
@@ -144,13 +151,17 @@ export interface MazosMesa {
   mazoRey: number[];
 }
 
-/** Los dos mazos de una mesa con reparto automático de `nivel`. */
+/**
+ * Los dos mazos de una mesa con reparto automático de `nivel` con las cartas
+ * impresas de `impreso` (null: "Todos").
+ */
 export function mazosParaMesa(
   catalogo: readonly Personaje[],
   nivel: number,
+  impreso: string | null,
   aleatorio: Aleatorio = Math.random
 ): MazosMesa {
-  const elegibles = cartasElegibles(catalogo, nivel);
+  const elegibles = cartasElegibles(catalogo, nivel, impreso);
   // Las híbridas ya asignadas a una de sus dos dinastías.
   const efectivas = resolverDinastias(elegibles, aleatorio);
   const conDinastia = elegibles.map((c, i) => ({ c, d: efectivas[i] }));

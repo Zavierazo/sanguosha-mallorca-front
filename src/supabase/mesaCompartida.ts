@@ -127,6 +127,11 @@ export interface DatosNuevaMesa {
    * reparto de menos espías (script 33).
    */
   espias?: number;
+  /**
+   * El mazo (columna IMPRESO), o null: "Todos". Se guarda en la mesa para que
+   * los móviles de los jugadores ofrezcan las mismas cartas (script 35).
+   */
+  impreso: string | null;
   /** excelID ya barajados, de arriba abajo (ver ../Mesa/reparto.ts). */
   mazo?: number[];
   mazoRey?: number[];
@@ -144,6 +149,7 @@ export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
           num_partida: datos.numPartida,
           torneo_id: datos.torneoId,
           ...(datos.espias !== undefined ? { espias: datos.espias } : {}),
+          ...(datos.impreso !== null ? { impreso: datos.impreso } : {}),
           ...(datos.modo === "automatico"
             ? { modo: datos.modo, mazo: datos.mazo ?? [], mazo_rey: datos.mazoRey ?? [] }
             : {}),
