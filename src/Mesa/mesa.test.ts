@@ -4,9 +4,11 @@ import {
   crearSearchFicha,
   FORMA_MESA_HORIZONTAL,
   FORMA_MESA_VERTICAL,
+  leerCarruselDeEstado,
   leerExcelIdFicha,
   posicionAsiento,
   quitarExcelIdFicha,
+  siguienteEnCarrusel,
   siguienteExcelIdFicha,
 } from "./mesa";
 
@@ -138,5 +140,40 @@ describe("siguienteExcelIdFicha (navegación circular entre personajes de la mes
     // no devolver la propia carta como si no hubiera a dónde ir.
     const siguiente = siguienteExcelIdFicha(mesa([20, 20, null, null, null]), 20);
     expect(siguiente).toBe(20);
+  });
+});
+
+/*
+ * "Siguiente" en una ficha abierta desde el carrusel de la mesa automática
+ * recorre esas cartas en bucle. La lista viaja en `history.state`, que
+ * sobrevive a recargas y puede venir de otra versión de la web: lo que no
+ * encaje debe dar null para que MesaPage vuelva a recorrer la mesa, y nunca
+ * un id que acabe en `?ficha=`.
+ */
+describe("siguiente carta del carrusel", () => {
+  it("avanza en el orden del carrusel y desde la última vuelve a la primera", () => {
+    expect(siguienteEnCarrusel([5, 8, 3], 5)).toBe(8);
+    expect(siguienteEnCarrusel([5, 8, 3], 3)).toBe(5);
+  });
+
+  it("con una sola carta no hay siguiente (no sale el botón)", () => {
+    expect(siguienteEnCarrusel([5], 5)).toBeNull();
+  });
+
+  it("con la carta abierta fuera de la lista, null: se recorre la mesa", () => {
+    expect(siguienteEnCarrusel([5, 8, 3], 9)).toBeNull();
+  });
+
+  it("lee la lista del estado de la navegación sin repetidos", () => {
+    expect(leerCarruselDeEstado({ desdeMesa: true, carrusel: [5, 8, 5, 3] })).toEqual([5, 8, 3]);
+  });
+
+  it("descarta un estado sin lista o con algo que no es un id", () => {
+    for (const estado of [null, "x", { desdeMesa: true }, { carrusel: "5,8" }, { carrusel: { 0: 5 } }]) {
+      expect(leerCarruselDeEstado(estado)).toBeNull();
+    }
+    for (const malo of ["7", 1.5, 0, -2, null]) {
+      expect(leerCarruselDeEstado({ carrusel: [5, malo] })).toBeNull();
+    }
   });
 });

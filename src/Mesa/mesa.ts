@@ -121,6 +121,32 @@ export function siguienteExcelIdFicha(
   return null;
 }
 
+/**
+ * Las cartas del carrusel (mesa automática) con las que se abrió la ficha,
+ * sacadas del estado de la navegación (`history.state.carrusel`), o null si no
+ * hay o no tienen la forma esperada. Ese estado sobrevive a una recarga y lo
+ * puede haber escrito otra versión de la web: ante cualquier duda, null, y
+ * "Siguiente" recorre la mesa como siempre. Sin repetidos, en su orden.
+ */
+export function leerCarruselDeEstado(estado: unknown): number[] | null {
+  if (typeof estado !== "object" || estado === null) return null;
+  const carrusel = (estado as Record<string, unknown>).carrusel;
+  if (!Array.isArray(carrusel)) return null;
+  if (!carrusel.every((id) => Number.isSafeInteger(id) && (id as number) > 0)) return null;
+  return Array.from(new Set(carrusel as number[]));
+}
+
+/**
+ * La carta que sigue a `excelIdActual` en el carrusel, en bucle (tras la
+ * última, la primera). Null si no hay otra a la que ir (una sola carta) o si
+ * la actual no está en la lista: entonces "Siguiente" recorre la mesa.
+ */
+export function siguienteEnCarrusel(ids: readonly number[], excelIdActual: number): number | null {
+  const indice = ids.indexOf(excelIdActual);
+  if (indice < 0 || ids.length < 2) return null;
+  return ids[(indice + 1) % ids.length];
+}
+
 export function quitarExcelIdFicha(search: string): string {
   const parametros = new URLSearchParams(search);
   parametros.delete("ficha");

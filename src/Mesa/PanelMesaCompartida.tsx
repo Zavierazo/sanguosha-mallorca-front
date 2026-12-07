@@ -50,8 +50,12 @@ interface Props {
   /** Id del fondo de este dispositivo (fondos.ts); null = sin fondo. */
   fondo: string | null;
   onCambiarFondo: (id: string | null) => void;
-  /** Abre la ficha de una carta (la propia, aunque los demás no la vean). */
-  abrirFicha: (excelId: number) => void;
+  /**
+   * Abre la ficha de una carta (la propia, aunque los demás no la vean).
+   * `carrusel`: si se abre desde el carrusel, sus cartas a la vista, que
+   * "Siguiente" recorre en vez de la mesa.
+   */
+  abrirFicha: (excelId: number, carrusel?: number[]) => void;
   /** El fallo de la última relectura, con la mesa ya cargada (null si fue bien). */
   errorLectura: string | null;
   /** Por qué no ha cargado la lista de personajes, o null (cargada o cargando). */
@@ -111,18 +115,25 @@ export default function PanelMesaCompartida({
   const [cartaCarrusel, setCartaCarrusel] = useState<number | null>(
     () => leerEstadoPanel(mesa.id)?.carta ?? null
   );
+  // Las cartas que he quitado del carrusel (sólo este móvil; ver cartasDelCarrusel).
+  const [ocultas, setOcultas] = useState<number[]>(() => leerEstadoPanel(mesa.id)?.ocultas ?? []);
   const [error, setError] = useState<string | null>(null);
   const setVista = (v: Vista) => {
     setVistaEstado(v);
     // El error era de lo que se hizo en la hoja anterior.
     setError(null);
-    guardarEstadoPanel({ mesaId: mesa.id, vista: v, carta: cartaCarrusel });
   };
+  // Lo que hay que recuperar al volver de una ficha (`mesaPanel-v2`), al día
+  // con cada cambio. `abrirFichaDesdeHoja` lo guarda además a mano: la ficha
+  // desmonta el panel antes de que este efecto vea la carta nueva.
+  useEffect(() => {
+    guardarEstadoPanel({ mesaId: mesa.id, vista, carta: cartaCarrusel, ocultas });
+  }, [mesa.id, vista, cartaCarrusel, ocultas]);
   /** Abre una ficha recordando que, al volver, la hoja debe seguir abierta. */
-  const abrirFichaDesdeHoja = (excelId: number) => {
+  const abrirFichaDesdeHoja = (excelId: number, carrusel?: number[]) => {
     setCartaCarrusel(excelId);
-    guardarEstadoPanel({ mesaId: mesa.id, vista, carta: excelId });
-    abrirFicha(excelId);
+    guardarEstadoPanel({ mesaId: mesa.id, vista, carta: excelId, ocultas });
+    abrirFicha(excelId, carrusel);
   };
   // Mesa automática: la mano propia (leer_mano). `errorMano`: el fallo de la
   // última lectura; `reintentoMano` la repite (Reintentar y 🔄) sin esperar a
@@ -180,7 +191,6 @@ export default function PanelMesaCompartida({
       guardarMiAsiento(mesa.id, nuevo);
       setMio(nuevo);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `setVista` y `olvidarRol` son nuevas en cada render: con ellas el efecto correría siempre; las que se usan son las del render en curso
   }, [mesa.id, mesa.version, mio, miAsiento]);
 
   // Mesa automática: la mano propia, releída con cada cambio de la mesa (al
@@ -188,6 +198,16 @@ export default function PanelMesaCompartida({
   // Sólo con el asiento reclamado: la BD no da la de un asiento libre.
   const miPosicion = mio?.posicion ?? null;
   const miExcelId = mio?.excelId ?? null;
+  // Las ocultas son de la mano de este asiento: al dejarlo ("No soy X", me
+  // liberan o el host reinicia la mesa) se vacían, para que una mano nueva no
+  // nazca con cartas ocultas. Al montar no se tocan (vienen de volver de una
+  // ficha).
+  const posicionDeOcultas = useRef(miPosicion);
+  useEffect(() => {
+    if (posicionDeOcultas.current === miPosicion) return;
+    posicionDeOcultas.current = miPosicion;
+    setOcultas([]);
+  }, [miPosicion]);
   const reclamado = miAsiento?.reclamado === true;
   const mesaRey = mesa.rey;
   const cartaDelRey = mesa.asientos.find((a) => a.posicion === mesa.rey)?.excelId ?? null;
@@ -634,8 +654,13 @@ export default function PanelMesaCompartida({
                             inicial={cartaCarrusel ?? mio.excelId}
                             bloqueo={textoBloqueo}
                             ocupado={ocupado}
+                            ocultas={ocultas}
                             onElegir={(excelId) => void elegirMiCarta(excelId)}
                             onAbrirFicha={abrirFichaDesdeHoja}
+                            onOcultar={(excelId) =>
+                              setOcultas((o) => (o.includes(excelId) ? o : [...o, excelId]))
+                            }
+                            onMostrarOcultas={() => setOcultas([])}
                           />
                         </>
                       )

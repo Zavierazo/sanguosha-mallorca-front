@@ -1461,8 +1461,25 @@
   font-size: 0.8rem;
 }
 
-.mesa-carrusel-carta .mesa-hoja-principal {
+/* "Ocultar" (si se puede) y "Elegir", en una fila; Elegir se lleva el resto. */
+.mesa-carrusel-botones {
+  display: flex;
+  gap: 0.4rem;
   margin-top: 0.4rem;
+}
+
+.mesa-carrusel-botones .mesa-hoja-secundario,
+.mesa-carrusel-botones .mesa-hoja-principal {
+  margin-top: 0;
+}
+
+.mesa-carrusel-botones .mesa-hoja-secundario {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+.mesa-carrusel-botones .mesa-hoja-principal {
+  flex: 1 1 auto;
 }
 
 .mesa-hoja-principal:disabled {

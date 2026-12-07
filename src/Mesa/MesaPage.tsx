@@ -10,11 +10,14 @@ import { cargarPersonajes } from "../data/catalogo";
 import { isSupabaseConfigured } from "../supabase/client";
 import {
   crearSearchFicha,
+  leerCarruselDeEstado,
   leerExcelIdFicha,
   quitarExcelIdFicha,
+  siguienteEnCarrusel,
   siguienteExcelIdFicha,
 } from "./mesa";
 import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
+import { guardarEstadoPanel, leerEstadoPanel } from "./estadoPanel";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
 import { buscarFondo, escribirFondo, leerFondo, urlFondo } from "./fondos";
@@ -113,24 +116,41 @@ export default function MesaPage() {
   const ficha = excelIdSeleccionado === null
     ? undefined
     : personajesPorExcelId.get(excelIdSeleccionado);
-  const excelIdSiguiente = useMemo(
-    () =>
-      asientos && excelIdSeleccionado !== null
-        ? siguienteExcelIdFicha(asientos, excelIdSeleccionado)
-        : null,
-    [asientos, excelIdSeleccionado]
-  );
+  /*
+   * "Siguiente". Con la ficha abierta desde el carrusel de la mesa automática
+   * (`carrusel` en el estado de la navegación, con la carta abierta dentro),
+   * recorre esas cartas en bucle; si no, los asientos de la mesa.
+   */
+  const carrusel = useMemo(() => leerCarruselDeEstado(estadoNavegacion), [estadoNavegacion]);
+  const siguiente = useMemo((): { excelId: number; porCarrusel: boolean } | null => {
+    if (excelIdSeleccionado === null) return null;
+    if (carrusel?.includes(excelIdSeleccionado)) {
+      const excelId = siguienteEnCarrusel(carrusel, excelIdSeleccionado);
+      return excelId === null ? null : { excelId, porCarrusel: true };
+    }
+    const excelId = asientos ? siguienteExcelIdFicha(asientos, excelIdSeleccionado) : null;
+    return excelId === null ? null : { excelId, porCarrusel: false };
+  }, [asientos, carrusel, excelIdSeleccionado]);
 
   const irAlSiguientePersonaje = useCallback(() => {
-    if (excelIdSiguiente === null) return;
+    if (siguiente === null) return;
+    if (siguiente.porCarrusel && idMesa) {
+      // Al volver, el carrusel se centra en la última carta vista. Se parte de
+      // lo que guardó el panel para no perder la hoja ni las ocultas.
+      const guardado = leerEstadoPanel(idMesa);
+      if (guardado) guardarEstadoPanel({ ...guardado, carta: siguiente.excelId });
+    }
     navigate(
       {
         pathname: location.pathname,
-        search: crearSearchFicha(location.search, excelIdSiguiente),
+        search: crearSearchFicha(location.search, siguiente.excelId),
       },
-      { replace: true, state: { desdeMesa: true } }
+      {
+        replace: true,
+        state: siguiente.porCarrusel ? { desdeMesa: true, carrusel } : { desdeMesa: true },
+      }
     );
-  }, [excelIdSiguiente, location.pathname, location.search, navigate]);
+  }, [carrusel, idMesa, siguiente, location.pathname, location.search, navigate]);
 
   const volverAMesa = useCallback(() => {
     setPanelFicha(null);
@@ -269,13 +289,13 @@ export default function MesaPage() {
           errorLectura={compartida.error}
           errorCatalogo={errorCarga || null}
           onReintentarCatalogo={reintentarCatalogo}
-          abrirFicha={(excelId) =>
+          abrirFicha={(excelId, carrusel) =>
             navigate(
               {
                 pathname: location.pathname,
                 search: crearSearchFicha(location.search, excelId),
               },
-              { state: { desdeMesa: true } }
+              { state: carrusel ? { desdeMesa: true, carrusel } : { desdeMesa: true } }
             )
           }
         />
@@ -315,7 +335,7 @@ export default function MesaPage() {
           setIlustracionAmpliada={setIlustracionAmpliada}
           indiceTamano={indiceTamano}
           setIndiceTamano={setIndiceTamano}
-          haySiguiente={excelIdSiguiente !== null}
+          haySiguiente={siguiente !== null}
           onSiguiente={irAlSiguientePersonaje}
         />
       )}
