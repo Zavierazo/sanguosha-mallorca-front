@@ -43,41 +43,51 @@ const Torneos = () => {
    */
   const [sinConfigurar, setSinConfigurar] = useState<boolean>(false);
 
+  /**
+   * Contador que sólo existe para relanzar los efectos sin cambiar la
+   * temporada. Es lo que hacen los botones de reintentar: repetir las mismas
+   * consultas (la clasificación y la lista de torneos completos).
+   */
+  const [recarga, setRecarga] = useState<number>(0);
+  /** Si la lista de torneos completos no se pudo leer, por qué. */
+  const [errorTorneos, setErrorTorneos] = useState<string | null>(null);
+
   // Lista de torneos completos: da a la vez las temporadas del selector y el
   // recuento que sirve de denominador del ponderado.
   //
   // Se traen las 50 filas y se agrupan aquí en lugar de pedir una vista
   // agregada: son pocas y crecen despacio (50 en once años), así que el corte
   // de PostgREST en 1000 filas queda muy lejos.
+  //
+  // Con el tope y el reintento de las demás lecturas: antes un fallo sólo iba
+  // a la consola, y el selector se quedaba con "Todas" y sin el recuento de
+  // torneos sin decir por qué. Si falla, se conserva la lista que hubiera.
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelado = false;
 
-    const cargarTorneos = async () => {
-      const { data, error: err } = await getSupabase()
-        .from("v_torneos_completos")
-        .select("torneo_id, fecha")
-        .order("fecha", { ascending: false });
+    leerConReintento("v_torneos_completos", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase()
+          .from("v_torneos_completos")
+          .select("torneo_id, fecha")
+          .order("fecha", { ascending: false })
+          .abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (cancelado) return;
+        setTorneos(data ?? []);
+        setErrorTorneos(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelado) setErrorTorneos(describeError(err));
+      });
 
-      if (cancelado) return;
-      if (err) {
-        console.error("Error leyendo los torneos completos:", err);
-        return;
-      }
-      setTorneos(data ?? []);
-    };
-
-    cargarTorneos();
     return () => {
       cancelado = true;
     };
-  }, []);
-
-  /**
-   * Contador que sólo existe para relanzar el efecto sin cambiar la temporada.
-   * Es lo que hace el botón de reintentar: repetir la misma consulta.
-   */
-  const [recarga, setRecarga] = useState<number>(0);
+  }, [recarga]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -193,6 +203,19 @@ const Torneos = () => {
               <span className="text-sm text-slate-500">
                 {torneosEnRango} torneos completos
                 {!cargando && !error && ` · ${filas.length} ganadores`}
+              </span>
+            )}
+
+            {errorTorneos && (
+              <span role="alert" className="text-sm text-amber-700" title={errorTorneos}>
+                ⚠️ No se ha podido leer la lista de temporadas.{" "}
+                <button
+                  type="button"
+                  className="font-semibold underline hover:text-amber-900"
+                  onClick={() => setRecarga((n) => n + 1)}
+                >
+                  Reintentar
+                </button>
               </span>
             )}
           </div>

@@ -2,20 +2,12 @@ import readXlsxFile from "read-excel-file/browser";
 import type { Personaje, PersonajeFragmentoTexto } from "./types";
 import { extraerFormatoTextoExcel } from "./excelRichText";
 
+/** Los niveles de una carta: los de una partida (ver BD/test/test_niveles_alineados.py). */
 const NIVELES_VALIDOS = new Set([
   ...Array.from({ length: 15 }, (_, indice) => indice + 1),
   6.5,
 ]);
-const NIVELES_REMAPEADOS = new Map([
-  [6.4, 6.5],
-  [7.4, 8],
-]);
 
-/**
- * Cabeceras de la hoja `Personajes` que se leen por nombre. Si se renombra una
- * columna del Excel hay que cambiarla aquí y en BD/migration/personajes/
- * generar_24.py (`CABECERAS`), que lee las mismas.
- */
 /**
  * Valor de la columna opcional `isStealth`. En el Excel son booleanos de
  * verdad, pero se aceptan también las formas que alguien podría teclear a mano
@@ -33,6 +25,11 @@ export function leerEsStealth(valor: unknown): boolean {
 /** El mayor `integer` de PostgreSQL: el tipo de `personajes.excel_id`. */
 const EXCEL_ID_MAXIMO = 2_147_483_647;
 
+/**
+ * Cabeceras de la hoja `Personajes` que se leen por nombre. Si se renombra una
+ * columna del Excel hay que cambiarla aquí y en BD/migration/personajes/
+ * generar_24.py (`CABECERAS`), que lee las mismas.
+ */
 const CABECERAS = {
   codigo: "code",
   nombre: "Name_EN",
@@ -46,14 +43,19 @@ const CABECERAS = {
   excelId: "excelID",
 } as const;
 
-/** Convierte la hoja `Personajes` del Excel público al catálogo del selector. */
+/**
+ * Convierte la hoja `Personajes` del Excel público al catálogo.
+ *
+ * Corre al compilar, en Node (plugins/catalogoPersonajes.ts), y en los tests:
+ * el navegador recibe ya la lista hecha (./catalogo.ts). Un error aquí impide
+ * compilar la web, y su mensaje dice la fila del Excel.
+ */
 export async function parsearCatalogoPersonajes(
   archivo: ArrayBuffer
 ): Promise<Personaje[]> {
   // readXlsxFile y no readSheet(archivo, "Personajes"): medido el 2026-12, leer
   // sólo esa hoja no ahorra tiempo (las demás son pequeñas; el coste es la
-  // propia hoja y sharedStrings) y readSheet arrastra el parser de esquemas de
-  // la biblioteca: +14 kB en el trozo del catálogo.
+  // propia hoja y sharedStrings).
   const hojas = await readXlsxFile(archivo);
   const hoja = hojas.find(({ sheet }) => sheet === "Personajes");
   if (!hoja) {
@@ -145,20 +147,18 @@ export async function parsearCatalogoPersonajes(
       continue;
     }
 
-    const nivelNumerico =
+    const nivel =
       typeof nivelCrudo === "number"
         ? nivelCrudo
         : typeof nivelCrudo === "string"
           ? Number(nivelCrudo.trim())
           : Number.NaN;
-    if (!Number.isFinite(nivelNumerico)) {
+    if (!Number.isFinite(nivel)) {
       throw new Error(`Nivel inválido en la fila ${indice + 2} de characters.xlsm.`);
     }
-
-    const nivel = NIVELES_REMAPEADOS.get(nivelNumerico) ?? nivelNumerico;
     if (!NIVELES_VALIDOS.has(nivel)) {
       throw new Error(
-        `Nivel ${nivelNumerico} no admitido en la fila ${indice + 2} de characters.xlsm.`
+        `Nivel ${nivel} no admitido en la fila ${indice + 2} de characters.xlsm.`
       );
     }
     const textoCelda = (columna: number): string | null => {
@@ -265,60 +265,4 @@ export async function parsearCatalogoPersonajes(
   }
 
   return personajes;
-}
-
-/**
- * El catálogo de esta pestaña, o null si aún no se ha pedido o la última vez
- * falló.
- *
- * Ranking, la Mesa y Estadísticas › Personajes lo piden al montarse, y antes
- * cada una lo volvía a descargar y parsear (cerca de un segundo de hilo
- * principal en un portátil, más en un móvil). El fichero es estático mientras
- * la pestaña está abierta: una web publicada después sólo se ve al recargar,
- * igual que el resto del bundle.
- */
-let catalogoEnCurso: Promise<Personaje[]> | null = null;
-
-export function cargarPersonajes(): Promise<Personaje[]> {
-  if (catalogoEnCurso === null) {
-    const promesa = descargarCatalogo();
-    catalogoEnCurso = promesa;
-    // Un fallo (red, Excel roto) no se queda guardado: el siguiente montaje
-    // vuelve a intentarlo, como hacía antes.
-    promesa.catch(() => {
-      if (catalogoEnCurso === promesa) catalogoEnCurso = null;
-    });
-  }
-  return catalogoEnCurso;
-}
-
-/**
- * Tope de la descarga del Excel (1,7 MB). Más largo que el de las lecturas de
- * la BD (10 s) porque es un fichero entero y se baja en el móvil; pero tiene
- * que haber uno: la promesa es compartida, y una descarga colgada dejaría sin
- * catálogo todas las pantallas hasta recargar, sin ningún error que lo diga.
- */
-const TIEMPO_MAXIMO_CATALOGO_MS = 30_000;
-
-async function descargarCatalogo(): Promise<Personaje[]> {
-  // La señal cubre también la lectura del cuerpo (arrayBuffer).
-  const signal = AbortSignal.timeout(TIEMPO_MAXIMO_CATALOGO_MS);
-  let archivo: ArrayBuffer;
-  try {
-    const respuesta = await fetch(`${import.meta.env.BASE_URL}characters.xlsm`, { signal });
-    if (!respuesta.ok) {
-      throw new Error(`No se pudo cargar characters.xlsm (HTTP ${respuesta.status}).`);
-    }
-    archivo = await respuesta.arrayBuffer();
-  } catch (error) {
-    // Se reconoce por la señal y no por el nombre del error (TimeoutError o
-    // AbortError según el navegador).
-    if (signal.aborted) {
-      throw new Error(
-        `characters.xlsm no ha llegado en ${TIEMPO_MAXIMO_CATALOGO_MS / 1000} s.`
-      );
-    }
-    throw error;
-  }
-  return parsearCatalogoPersonajes(archivo);
 }

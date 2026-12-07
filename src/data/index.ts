@@ -1,12 +1,9 @@
 /**
  * Acceso de lectura a los datos: Supabase y nada más.
  *
- * Aquí vivía la conmutación entre Supabase y una copia de los datos en una hoja
- * de Google, con vuelta atrás automática. Se ha retirado: la hoja llevaba tiempo
- * sin actualizarse y servir datos viejos sin que se note es peor que fallar a la
- * vista. Sobre todo en esta web, donde con esos datos se apuntan puntuaciones.
- *
- * Lo que la sustituye:
+ * No hay copia de respaldo: servir datos viejos sin que se note es peor que
+ * fallar a la vista, sobre todo en esta web, donde con esos datos se apuntan
+ * puntuaciones. En su lugar:
  *
  *   1. Un reintento automático de cada lectura, para lo que la biblioteca no
  *      reintenta ella sola (ver abajo).
@@ -32,10 +29,11 @@ export * from "./types";
  * Intentos por operación y espera antes del reintento.
  *
  * Dos intentos, no más, y esto es importante: **postgrest-js ya reintenta por su
- * cuenta** (2.112.0 lo hace hasta tres veces, con su propia espera creciente y
- * respetando `Retry-After`), pero sólo para errores de red y para los HTTP 503 y
- * 520. Encadenar aquí tres intentos más daría hasta nueve peticiones para un
- * corte de red, que es tiempo perdido delante de una pantalla parada.
+ * cuenta** (2.118.0 lo hace hasta tres veces, con su propia espera creciente y
+ * respetando `Retry-After`), pero sólo en GET y HEAD (las vistas; no las RPC,
+ * que van por POST) y sólo para errores de red y para los HTTP 503 y 520.
+ * Encadenar aquí tres intentos más daría hasta nueve peticiones para un corte
+ * de red, que es tiempo perdido delante de una pantalla parada.
  *
  * Este reintento existe para lo que la biblioteca deja pasar:
  *

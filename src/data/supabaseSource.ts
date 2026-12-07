@@ -10,7 +10,7 @@
  *   fallar: el ranking saldría mal y nadie vería una traza.
  *
  * Las vistas dejan cada consulta en 174 o 934 filas (ver
- * BD\migration\pg\09_vistas_web.sql). Aun así se pagina, porque 934 torneos
+ * BD\migration\pg\13_vistas_web.sql). Aun así se pagina, porque 934 torneos
  * crecen con cada partida y algún día pasarán de 1000. El día que pase, esto ya
  * está resuelto.
  */

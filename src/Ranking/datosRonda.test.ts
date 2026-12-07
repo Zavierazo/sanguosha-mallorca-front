@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calcularAvisoNivel,
+  indiceNiveles,
   listarNombres,
   nivelAutomaticoMesa,
   valoresInicialesRonda,
@@ -20,6 +21,7 @@ const juego = (parcial: Partial<GameScore> = {}): GameScore => ({
   spyRebelKilled: 0,
   spyFinalDuel: false,
   spyFinalTrio: false,
+  spyDeadFinalTrio: false,
   nivel: null,
   isRanked: null,
   ...parcial,
@@ -118,11 +120,14 @@ const nivel = (
   nombre: string,
   jugado: number | null,
   desbloqueado: number | null
-): [string, PlayerLevel] => [nombre, { nombre, nivel: jugado, nivelDesbloqueado: desbloqueado }];
+): PlayerLevel => ({ nombre, nivel: jugado, nivelDesbloqueado: desbloqueado });
+
+/** El índice como lo monta Ranking con lo que llega de la BD. */
+const mapa = (...niveles: PlayerLevel[]) => indiceNiveles(niveles);
 
 describe("nivelAutomaticoMesa", () => {
   it("el mínimo de la mesa, y quien no tiene nivel cuenta como 1", () => {
-    const m = new Map([nivel("A", 7, 7), nivel("B", 9, 9)]);
+    const m = mapa(nivel("A", 7, 7), nivel("B", 9, 9));
     expect(nivelAutomaticoMesa(["A", "B"], m)).toBe(7);
     expect(nivelAutomaticoMesa(["A", "B", "Nuevo"], m)).toBe(1);
   });
@@ -130,11 +135,19 @@ describe("nivelAutomaticoMesa", () => {
   it("null mientras no han llegado los niveles", () => {
     expect(nivelAutomaticoMesa(["A"], new Map())).toBeNull();
   });
+
+  // En la BD el nombre es citext: "arcan" ES Arcan (no sale como jugador
+  // nuevo al guardar). Si aquí se buscara tal cual, contaría como nivel 1 y
+  // bajaría el nivel de toda la mesa.
+  it("encuentra al jugador aunque esté escrito con otras mayúsculas o espacios", () => {
+    const m = mapa(nivel("Arcan", 9, 9), nivel("Miquel", 8, 8));
+    expect(nivelAutomaticoMesa([" arcan ", "MIQUEL"], m)).toBe(8);
+  });
 });
 
 describe("calcularAvisoNivel", () => {
   it("avisa si el que marca el nivel ya ha desbloqueado el siguiente", () => {
-    const m = new Map([nivel("A", 7, 9), nivel("B", 9, 9)]);
+    const m = mapa(nivel("A", 7, 9), nivel("B", 9, 9));
     expect(calcularAvisoNivel(["A", "B"], m)).toEqual({
       jugadores: ["A"],
       nivelMesa: 7,
@@ -144,18 +157,28 @@ describe("calcularAvisoNivel", () => {
   });
 
   it("no avisa si otro empatado en el mínimo no está listo", () => {
-    const m = new Map([nivel("A", 7, 9), nivel("B", 7, 7)]);
+    const m = mapa(nivel("A", 7, 9), nivel("B", 7, 7));
     expect(calcularAvisoNivel(["A", "B"], m)).toBeNull();
   });
 
   it("desde el 6.5 propone el 7, no el 7.5", () => {
-    const m = new Map([nivel("A", 6.5, 10)]);
+    const m = mapa(nivel("A", 6.5, 10));
     expect(calcularAvisoNivel(["A"], m)?.siguiente).toBe(7);
   });
 
   it("con datos null no afirma nada", () => {
-    expect(calcularAvisoNivel(["A"], new Map([nivel("A", null, 5)]))).toBeNull();
-    expect(calcularAvisoNivel(["A"], new Map([nivel("A", 5, null)]))).toBeNull();
+    expect(calcularAvisoNivel(["A"], mapa(nivel("A", null, 5)))).toBeNull();
+    expect(calcularAvisoNivel(["A"], mapa(nivel("A", 5, null)))).toBeNull();
+  });
+
+  it("sin distinguir mayúsculas, y nombra al jugador como está en la mesa", () => {
+    const m = mapa(nivel("Arcan", 7, 9), nivel("Miquel", 9, 9));
+    expect(calcularAvisoNivel(["arcan", "miquel"], m)).toEqual({
+      jugadores: ["arcan"],
+      nivelMesa: 7,
+      desbloqueado: 9,
+      siguiente: 8,
+    });
   });
 });
 

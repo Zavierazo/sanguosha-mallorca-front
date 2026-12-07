@@ -29,16 +29,14 @@ export interface DatosAdicionales {
   spyFinalTrio: boolean;
   /**
    * Con dos espías y victoria del espía: si el espía muerto llegó al trío
-   * final (rey + espía + espía). Opcional al leer: las rondas y borradores
-   * guardados antes de existir no lo traen, y undefined cuenta como no.
+   * final (rey + espía + espía).
    */
-  spyDeadFinalTrio?: boolean;
+  spyDeadFinalTrio: boolean;
   /*
    * Con dos espías y victoria del Rey o de los rebeldes, los bonus de cada
    * espía (sustituyen a `spyFinalDuel`, `spyFinalTrio` y `spyRebelKilled`, que
-   * son de la mesa). Por nombre del espía. Opcionales por lo mismo que el de
-   * arriba: lo guardado antes no los trae, y entonces la ronda vuelve a
-   * preguntar.
+   * son de la mesa). Por nombre del espía. Opcionales porque sólo existen con
+   * dos espías marcados: los completa `datosConEspias` (./formularioRonda.ts).
    */
   /** El nombre del espía que llegó al duelo final, o `SIN_ESPIA`. Sólo cabe uno. */
   espiaDueloFinal?: string | null;
@@ -78,19 +76,21 @@ export const ROL_DE_ABREVIATURA: Record<string, string> = {
  * Lo que cobra el espía que no gana en una victoria del espía.
  *
  * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
- * siempre llevan dos (es el único reparto de `role_distributions`) y las de 8 y
- * 9 pueden llevarlos. Cuando gana uno, el otro (el muerto) cobra una base por
+ * siempre llevan dos (es el único reparto de `role_distributions`) y las de 6,
+ * 8 y 9 pueden llevarlos (la de 9, sólo en el modal: la BD no la admite). Cuando gana uno, el otro (el muerto) cobra una base por
  * tamaño de mesa, más `trio` si llegó al trío final rey + espía + espía
  * (decisión del cliente, 2026-12-06; antes eran 48 fijos).
  */
 export const ESPIA_NO_GANADOR: Readonly<Record<number, { base: number; trio: number }>> = {
+  // 6 con dos espías: decisión del cliente, 2026-12-08.
+  6: { base: 4, trio: 14 },
   8: { base: 19, trio: 15 },
   9: { base: 24, trio: 15 },
   10: { base: 28, trio: 16 },
 };
 
-/** Los puntos del espía muerto cuando gana el otro espía. 0 fuera de 8 a 10. */
-export function puntosEspiaNoGanador(numJugadores: number, trio: boolean | undefined): number {
+/** Los puntos del espía muerto cuando gana el otro espía. 0 en las mesas sin fila. */
+export function puntosEspiaNoGanador(numJugadores: number, trio: boolean): number {
   const fila = ESPIA_NO_GANADOR[numJugadores];
   if (!fila) return 0;
   return fila.base + (trio ? fila.trio : 0);
@@ -234,7 +234,9 @@ export function validarRonda(
   if (d.king === 0) errors.push("King must be selected");
   if (d.spy === 0) errors.push("Spy must be selected");
   if (d.rebel === 0) errors.push("Rebel must be selected");
-  if (d.loyalist === 0) errors.push("Loyalist must be selected");
+  // Sin "Loyalist must be selected": `loyalist` incluye al Rey, así que sólo
+  // era 0 sin Rey (ya lo dice "King must be selected"), y la falta de leales
+  // la cubre "Loyalist must be between..." de más abajo.
   if (d.king > 1) errors.push("Only one king allowed");
 
   // Los datos adicionales sólo se comprueban si se preguntan (los pide el
@@ -290,7 +292,7 @@ export function validarRonda(
     errors.push(`Spy must be between ${tabla.minSpy} and ${tabla.maxSpy}`);
   }
   if (d.loyalistAlive === 0 && d.rebelAlive === 0 && d.spyAlive === 0) {
-    errors.push("Atleast one player must be alive");
+    errors.push("At least one player must be alive");
   }
   if (ganador === "King") {
     if (d.kingAlive === 0) errors.push("If King is the winner, he must be alive");
@@ -300,6 +302,18 @@ export function validarRonda(
   }
   if (ganador === "Rebel" && d.kingAlive > 0) {
     errors.push("If Rebel is the winner, no king must be alive");
+  }
+  // El Rey muerto y un espía como único vivo es victoria del espía: la misma
+  // regla con la que datosFinalesDesdeMesa (../Ranking/mesaRonda.ts) deduce
+  // el ganador de la mesa. `loyalistAlive` incluye al Rey.
+  if (
+    ganador === "Rebel" &&
+    d.kingAlive === 0 &&
+    d.spyAlive === 1 &&
+    d.rebelAlive === 0 &&
+    d.loyalistAlive === 0
+  ) {
+    errors.push("If the spy is the only one alive, the Spy is the winner");
   }
   if (ganador === "Spy") {
     // Con dos espías gana sólo el que queda vivo (ver puntuarRonda).

@@ -6,6 +6,7 @@ import {
   muertosDeFilas,
   personajesSinResolver,
 } from "./crearTorneo";
+import { playerScoreVacio } from "../Ranking/rawDataPantalla";
 import type { PlayerScore } from "../Ranking/tipos";
 import type { Personaje } from "../data/types";
 
@@ -26,10 +27,8 @@ import type { Personaje } from "../data/types";
 
 /** Una puntuación con los valores mínimos, para no repetir el objeto entero. */
 const puntuacion = (parcial: Partial<PlayerScore> = {}): PlayerScore => ({
+  ...playerScoreVacio(),
   role: "V",
-  score: 0,
-  alive: true,
-  winner: false,
   ...parcial,
 });
 
@@ -339,22 +338,6 @@ describe("personaje: viaja con su jugador hasta el payload", () => {
     // Y buildFilas no se inventa nada: null, que GuardarPartida no deja enviar.
     expect(buildFilas(rondas, ["A", "B", "C"], null).map((f) => f.personaje)).toEqual([
       null, null, null,
-    ]);
-  });
-
-  it("los datos viejos de localStorage, sin el campo, dan null", () => {
-    // Un PlayerScore guardado antes de que existiera `personaje`.
-    const viejo = { role: "R", score: 3, alive: true, winner: true } as PlayerScore;
-
-    expect(buildFilas([[viejo]], ["Arcan"], null)).toEqual([
-      {
-        num_partida: 1,
-        jugador: "Arcan",
-        rol: "R",
-        puntos: 3,
-        ganada: true,
-        personaje: null,
-      },
     ]);
   });
 });

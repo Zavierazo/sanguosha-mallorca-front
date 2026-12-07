@@ -13,10 +13,10 @@ const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 /**
  * ¿Está Supabase configurado en este despliegue?
  *
- * Ya no hay lectura alternativa (la copia en la hoja de Google se retiró), así
- * que sin esto los informes no tienen nada que enseñar y lo dicen. Lo que sí
- * sigue funcionando es el generador de puntuaciones: se puede apuntar la partida
- * y copiar el bloque de SQL para pegarlo a mano.
+ * No hay lectura alternativa, así que sin esto los informes no tienen nada que
+ * enseñar y lo dicen. Lo que sí sigue funcionando es el generador de
+ * puntuaciones: se puede apuntar la partida y copiar el Raw Data para que la
+ * guarde un organizador.
  *
  * Por eso este módulo NO puede lanzar al importarse: un throw en el import
  * tumbaría toda la aplicación, incluidas las partes que funcionan sin base de

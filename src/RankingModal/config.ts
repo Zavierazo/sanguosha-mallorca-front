@@ -16,7 +16,6 @@ export interface PointsData {
   spyRebelKilled: number; // Number of Rebel killed by Spy
   spyFinalDuel: boolean; // Whether the reach the final duel
   spyFinalTrio: boolean; // Whether the reach the final trio(king + spy + rebel)
-  spyDeadFinalTrio?: boolean; // Two spies, spy wins: whether the dead spy reached the final trio (king + spy + spy). See puntos.ts
 }
 
 export interface IPointsMap {
@@ -93,12 +92,15 @@ export const pointByNumberPlayers: IPointsMap = {
     },
   },
   6: {
-    minRebel: 3,
+    // Con dos espías, 2 rebeldes (role_distributions admite 6 = 1+1+3+1 y
+    // 6 = 1+1+2+2). Las fórmulas son las de un espía; el espía muerto que no
+    // gana cobra ESPIA_NO_GANADOR de puntos.ts.
+    minRebel: 2,
     maxRebel: 3,
     minLoyal: 1,
     maxLoyal: 1,
     minSpy: 1,
-    maxSpy: 1,
+    maxSpy: 2,
     king: {
       king: {
         points: ({ loyalistAlive }: PointsData) =>

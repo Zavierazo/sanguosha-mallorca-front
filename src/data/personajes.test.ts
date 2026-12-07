@@ -1,97 +1,50 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { parsearCatalogoPersonajes } from "./personajes";
-import { extraerFormatoTextoExcel } from "./excelRichText";
+import type { Personaje, PersonajeFragmentoTexto } from "./types";
 
-const arrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+/*
+ * El Excel real de public/characters.xlsm, leído con el mismo lector con que
+ * se genera la lista de personajes al compilar (plugins/catalogoPersonajes.ts).
+ *
+ * Estos tests comprueban REGLAS que cumple cualquier Excel bueno, no su
+ * contenido: añadir o quitar cartas, columnas que la web no lee o cambiar
+ * textos no los hace fallar. Lo que sí los hace fallar es lo que rompería la
+ * web sin que nadie lo viera: una columna renombrada (todas las cartas sin
+ * ese dato), el formato desalineado de sus filas, una clave repetida... El
+ * qué columna va a qué campo se prueba con datos inventados en
+ * ./personajes.excelId.test.ts.
+ */
+
+let personajes: Personaje[];
+
+beforeAll(async () => {
+  const bytes = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
   const copia = new Uint8Array(bytes.byteLength);
   copia.set(bytes);
-  return copia.buffer;
-};
+  personajes = await parsearCatalogoPersonajes(copia.buffer);
+});
 
-describe("parsearCatalogoPersonajes", () => {
-  it("lee el catálogo real de characters.xlsm con el número y niveles esperados", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
+const cuantas = (condicion: (p: Personaje) => unknown) =>
+  personajes.filter((p) => Boolean(condicion(p))).length;
 
-    expect(personajes).toHaveLength(1606);
-    expect(personajes).toContainEqual(expect.objectContaining({
-      nombre: "Cao Rui",
-      nivel: 13,
-      excelId: expect.any(Number),
-    }));
-    expect(personajes).toContainEqual(expect.objectContaining({
-      nombre: "Ma Yunlu",
-      nivel: 6.5,
-      excelId: expect.any(Number),
-    }));
-    expect(personajes).toContainEqual(expect.objectContaining({
-      nombre: "Lu Xun",
-      dinastia: "WU",
-    }));
-  });
+const CAMPOS_CON_FORMATO = [
+  "skillsRichText",
+  "additionalSkillsRichText",
+  "faqRichText",
+  "loreRichText",
+] as const;
 
-  it("lee los campos de la ficha por cabecera y conserva los saltos de línea", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
-    const personaje = personajes.find((item) => item.excelId === 610);
+const fragmentos = (): PersonajeFragmentoTexto[] =>
+  personajes.flatMap((p) => CAMPOS_CON_FORMATO.flatMap((campo) => p[campo] ?? []));
 
-    expect(personaje).toMatchObject({
-      nombre: "Ji Miao & Ji Mu",
-      nombreDorso: "吉邈吉穆",
-      hp: "5",
-      skills: expect.stringContaining("\n"),
-      faq: "Flanking Attack: X stacks.",
-      lore: expect.stringContaining("Cao Cao"),
-      servidor: "HL",
-      expansion: "芝兰玉树",
-      version: "2025-12-25",
-      codigo: expect.any(String),
-    });
-    expect(personaje?.shield).toBeNull();
-    expect(personaje?.charges).toBeNull();
-    expect(personaje?.additionalSkills).toBeNull();
-  });
-
-  // Name_Pinyin e image son sólo para la Mesa. `nombre` tiene que seguir siendo
-  // Name_EN: entra en la clave de la carta en la BD, y si cambiara, cada carta
-  // ya jugada se guardaría como una fila nueva de `personajes`.
-  it("lee Name_Pinyin e image sin tocar el nombre de la clave (Name_EN)", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
-
-    expect(personajes).toContainEqual(expect.objectContaining({
-      nombre: "Sima Yi",
-      nombrePinyin: "Sīmǎ Yì",
-      imagen: "jin_simayi.jpg",
-    }));
-  });
-
-  // La Mesa oculta a los stealth hasta que su dueño los revela. Si la columna
-  // isStealth se renombra o cambia de formato, todos pasarían a false sin
-  // avisar y los stealth se verían en cuanto se eligen.
-  it("lee isStealth del Excel (booleanos reales)", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
-    const stealth = personajes.filter((p) => p.esStealth);
-
-    expect(stealth.length).toBeGreaterThan(0);
-    expect(stealth).toContainEqual(expect.objectContaining({ nombre: "Sima Yi", excelId: 4 }));
-    expect(personajes.find((p) => p.excelId === 610)?.esStealth).toBe(false);
-  });
-
-  // El reparto automático de la Mesa (src/Mesa/reparto.ts) saca de aquí el
-  // mazo de reyes y descarta las cartas con algo en "Práctico offline". Si
-  // alguna de las dos columnas se renombra, el rey se quedaría sin cartas de
-  // rey o entrarían cartas que no se pueden jugar offline, sin avisar.
-  it("lee isRuler y Práctico offline del Excel", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
-
-    expect(personajes.filter((p) => p.esRuler).length).toBeGreaterThan(50);
-    expect(personajes.filter((p) => p.practicoOffline).length).toBeGreaterThan(10);
-    expect(personajes.filter((p) => !p.practicoOffline).length).toBeGreaterThan(1000);
-    expect(personajes.every((p) => p.practicoOffline !== "")).toBe(true);
+describe("el Excel real (reglas, no contenido)", () => {
+  // El lector ya se niega a cargar con un excelID vacío o repetido, un nivel
+  // que no existe o la hoja sin sus columnas. Si esto falla, la web tampoco
+  // se puede compilar: el error dice la fila.
+  it("se lee entero y trae el catálogo", () => {
+    expect(personajes.length).toBeGreaterThan(1000);
+    expect(new Set(personajes.map((p) => p.excelId)).size).toBe(personajes.length);
   });
 
   // personajes_clave_key (BD/migration/pg/28) es única sobre estos cinco campos,
@@ -99,55 +52,71 @@ describe("parsearCatalogoPersonajes", () => {
   // repite una combinación (p. ej. la misma carta en dos niveles), dos filas
   // distintas del selector se guardarían como la misma carta. generar_28.py
   // aborta en ese caso; esto avisa desde la web.
-  it("no repite la clave de la carta (codigo, servidor, expansion, version, nombre)", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const personajes = await parsearCatalogoPersonajes(arrayBuffer(archivo));
+  it("no repite la clave de la carta (codigo, servidor, expansion, version, nombre)", () => {
     const claves = personajes.map((p) =>
       JSON.stringify([p.codigo, p.servidor, p.expansion, p.version, p.nombre.toLowerCase()])
     );
     const repetidas = claves.filter((clave, i) => claves.indexOf(clave) !== i);
     expect(repetidas).toEqual([]);
-    expect(personajes.every((p) => p.codigo !== "")).toBe(true);
   });
 
-  it("preserva los fragmentos y estilos de Skills, AdditionalSkills y FAQ", async () => {
-    const archivo = readFileSync(new URL("../../public/characters.xlsm", import.meta.url));
-    const buffer = arrayBuffer(archivo);
-    const { default: readXlsxFile } = await import("read-excel-file/browser");
-    const workbook = await readXlsxFile(buffer);
-    const encabezados = workbook.find(({ sheet }) => sheet === "Personajes")?.data[0] ?? [];
-    const formatos = extraerFormatoTextoExcel(buffer, encabezados);
-    expect(formatos.size).toBeGreaterThan(0);
-    const personajes = await parsearCatalogoPersonajes(buffer);
-    const skillsRich = personajes.find((personaje) => personaje.skillsRichText?.length);
-    const additionalSkillsRich = personajes.find(
-      (personaje) => personaje.additionalSkillsRichText?.length
-    );
-    const faqRich = personajes.find((personaje) => personaje.faqRichText?.length);
+  /*
+   * Las columnas opcionales se buscan por cabecera y su ausencia no da error
+   * (a propósito: no tumban el catálogo). La contrapartida es que renombrar
+   * una deja a TODAS las cartas sin ese dato y nada avisa:
+   *   - isStealth: los stealth se verían en cuanto se eligen en la Mesa;
+   *   - isRuler: el rey de la mesa automática se quedaría sin cartas de rey;
+   *   - Práctico offline: entrarían en el reparto cartas que no se juegan;
+   *   - Name_Pinyin / image: la Mesa sin nombres con tonos ni ilustraciones.
+   * Por eso se exige que cada una aparezca en alguna carta.
+   */
+  it("las columnas opcionales que usa la Mesa llegan a alguna carta", () => {
+    expect(cuantas((p) => p.esStealth)).toBeGreaterThan(0);
+    expect(cuantas((p) => p.esRuler)).toBeGreaterThan(0);
+    expect(cuantas((p) => p.practicoOffline)).toBeGreaterThan(0);
+    // Y la mayoría sí se reparte: si "Práctico offline" leyera otra columna,
+    // dejaría el reparto casi vacío.
+    expect(cuantas((p) => !p.practicoOffline)).toBeGreaterThan(personajes.length / 2);
+    expect(cuantas((p) => p.nombrePinyin)).toBeGreaterThan(personajes.length / 2);
+    expect(cuantas((p) => p.imagen)).toBeGreaterThan(personajes.length / 2);
+  });
 
-    expect(skillsRich?.skillsRichText?.map((fragmento) => fragmento.texto).join("")).toBe(
-      skillsRich?.skills
-    );
-    expect(skillsRich?.skillsRichText?.some((fragmento) => fragmento.subrayado)).toBe(true);
-    // No se fija en un personaje concreto: el orden del Excel cambia.
-    expect(additionalSkillsRich).toBeDefined();
-    const fragmentosAdicionales = personajes.flatMap(
-      (personaje) => personaje.additionalSkillsRichText ?? []
-    );
-    expect(fragmentosAdicionales.some((fragmento) => fragmento.negrita)).toBe(true);
-    expect(fragmentosAdicionales.some((fragmento) => fragmento.cursiva)).toBe(true);
-    expect(faqRich?.faqRichText?.some((fragmento) => fragmento.subrayado)).toBe(true);
-    expect(personajes.find((personaje) => personaje.excelId === 610)?.loreRichText).toBeNull();
+  // La ficha pinta las habilidades con sus saltos de línea: si el lector los
+  // perdiera, cada ficha saldría en un solo párrafo.
+  it("conserva los saltos de línea de las celdas", () => {
+    expect(cuantas((p) => p.skills?.includes("\n"))).toBeGreaterThan(0);
+  });
 
-    const skillsJiMiao = personajes.find((personaje) => personaje.excelId === 610)
-      ?.skillsRichText;
-    expect(skillsJiMiao?.[0]).toMatchObject({
-      texto: "Discuss and Plan",
-      subrayado: "single",
-      tamanoFuentePuntos: 11,
-    });
-    expect(skillsJiMiao?.[1]?.tamanoFuentePuntos).toBe(
-      skillsJiMiao?.[0]?.tamanoFuentePuntos
-    );
+  /*
+   * El formato (negritas, colores...) lo lee otro lector (./excelRichText.ts),
+   * por número de fila, y se descarta en las celdas donde no casa con el texto.
+   * Si las filas se desalinearan (una fila de más, otra hoja), se perdería en
+   * casi todas las cartas y la web lo enseñaría en texto plano sin avisar.
+   */
+  it("el formato casa con el texto en la mayoría de las cartas", () => {
+    const conSkills = cuantas((p) => p.skills);
+    expect(cuantas((p) => p.skillsRichText)).toBeGreaterThan(conSkills / 2);
+  });
+
+  it("el formato trae negritas, cursivas, subrayados y tamaños razonables", () => {
+    const todos = fragmentos();
+    expect(todos.some((f) => f.negrita)).toBe(true);
+    expect(todos.some((f) => f.cursiva)).toBe(true);
+    expect(todos.some((f) => f.subrayado)).toBe(true);
+    const tamanos = todos
+      .map((f) => f.tamanoFuentePuntos)
+      .filter((t): t is number => t !== undefined);
+    expect(tamanos.length).toBeGreaterThan(0);
+    expect(tamanos.every((t) => t > 0 && t < 100)).toBe(true);
+  });
+
+  /*
+   * El catálogo viaja al navegador como JSON (plugins/catalogoPersonajes.ts lo
+   * genera al compilar). Un campo que no sobreviva a JSON (un Map, una Date,
+   * un NaN) llegaría distinto de lo que se probó aquí: en el navegador no se
+   * vuelve a leer el Excel. Falla si alguien añade un campo así a Personaje.
+   */
+  it("sobrevive tal cual a JSON", () => {
+    expect(JSON.parse(JSON.stringify(personajes))).toEqual(personajes);
   });
 });

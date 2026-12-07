@@ -10,6 +10,7 @@ import {
   rondaAReabrir,
   sinBorrador,
 } from "./borrador";
+import { gameScoreVacio, playerScoreVacio } from "../Ranking/rawDataPantalla";
 import type { PlayerScore } from "../Ranking/tipos";
 
 /**
@@ -29,6 +30,8 @@ const datos = {
   jugadores: { Arcan_personaje: "Cáo Cāo" },
   excelIdsPersonaje: { Arcan: 107 },
   dinamicos: {},
+  ronda: { nivel: 7, isRanked: true, nivelTocado: false, rankedTocado: false },
+  finalAplicado: false,
 };
 
 const conUno = () => conBorrador(null, MESA, 2, { base: BASE_VACIA, ...datos }, T0);
@@ -59,14 +62,14 @@ describe("borradorDeRonda: cuándo se aplica", () => {
   });
 
   it("la ronda cambió por debajo (Continue Tournament / importar): no se aplica", () => {
-    const fila = (role: string): PlayerScore => ({ role, score: 5, alive: true, winner: false });
+    const fila = (role: string): PlayerScore => ({ ...playerScoreVacio(), role, score: 5 });
     const nueva = baseDeRonda(mesa, mesa.map(() => fila("V")), undefined);
     expect(borradorDeRonda(conUno(), MESA, 2, nueva, T0)).toBeNull();
   });
 
   it("reordenar las columnas no cambia la base", () => {
     const filas: PlayerScore[] = mesa.map((_, i) => ({
-      role: i === 0 ? "R" : "V", score: i, alive: true, winner: false,
+      ...playerScoreVacio(), role: i === 0 ? "R" : "V", score: i,
     }));
     const orden = [4, 3, 2, 1, 0];
     expect(baseDeRonda(orden.map((i) => mesa[i]), orden.map((i) => filas[i]), undefined))
@@ -111,24 +114,36 @@ describe("ciclo de vida", () => {
     });
   });
 
-  it("sigue leyendo borradores antiguos sin fila de variante", () => {
-    const estadoAntiguo = conUno();
-    delete estadoAntiguo.rondas["2"].excelIdsPersonaje;
-    const e = parsearEstado(JSON.stringify(estadoAntiguo));
-    expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.excelIdsPersonaje).toBeUndefined();
+  // parsearEstado copia campo a campo: si se olvida éste, al reabrir el modal
+  // los roles de la mesa se volverían a aplicar encima de lo corregido a mano.
+  it("conserva la marca de roles ya aplicados desde la mesa", () => {
+    const e = conBorrador(null, MESA, 2, { base: BASE_VACIA, ...datos, finalAplicado: true }, T0);
+    const leido = borradorDeRonda(parsearEstado(JSON.stringify(e)), MESA, 2, BASE_VACIA, T0);
+    expect(leido?.finalAplicado).toBe(true);
+    expect(borradorDeRonda(parsearEstado(JSON.stringify(conUno())), MESA, 2, BASE_VACIA, T0)?.finalAplicado)
+      .toBe(false);
   });
 });
 
 describe("parsearEstado: un borrador dudoso se tira", () => {
   it("JSON roto, otra versión o vacío dan null", () => {
     expect(parsearEstado("{roto")).toBeNull();
-    // La v1 es la de antes de que el nivel fuera de cada ronda: no se convierte.
-    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 1 }))).toBeNull();
-    // La v2 usaba el número de fila del Excel como identidad del personaje.
-    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 2 }))).toBeNull();
-    expect(parsearEstado(JSON.stringify({ ...conUno(), version: 4 }))).toBeNull();
+    expect(parsearEstado(JSON.stringify({ ...conUno(), version: conUno().version - 1 }))).toBeNull();
+    expect(parsearEstado(JSON.stringify({ ...conUno(), version: conUno().version + 1 }))).toBeNull();
     expect(parsearEstado(null)).toBeNull();
     expect(parsearEstado("[]")).toBeNull();
+  });
+
+  // El modal escribe siempre todas las partes: una ronda a la que le falta
+  // una no es de esta web y no se aplica a medias.
+  it("una ronda sin alguna de sus partes se descarta, y las demás no", () => {
+    for (const parte of ["excelIdsPersonaje", "ronda", "finalAplicado"]) {
+      const estado = conBorrador(conUno(), MESA, 3, { base: BASE_VACIA, ...datos }, T0);
+      delete (estado.rondas["2"] as unknown as Record<string, unknown>)[parte];
+      const leido = parsearEstado(JSON.stringify(estado));
+      expect(borradorDeRonda(leido, MESA, 2, BASE_VACIA, T0)).toBeNull();
+      expect(borradorDeRonda(leido, MESA, 3, BASE_VACIA, T0)).not.toBeNull();
+    }
   });
 });
 
@@ -147,7 +162,7 @@ describe("nivel y ranked de la ronda en el borrador", () => {
     expect(borradorDeRonda(e, MESA, 2, BASE_VACIA, T0)?.ronda).toEqual(ronda);
   });
 
-  it("con mala forma se descartan, pero el resto del borrador se conserva", () => {
+  it("con mala forma, la ronda del borrador no se aplica", () => {
     for (const malo of [
       { nivel: "8", isRanked: false, nivelTocado: true, rankedTocado: true },
       { nivel: 8, isRanked: null, nivelTocado: true, rankedTocado: true },
@@ -164,9 +179,7 @@ describe("nivel y ranked de la ronda en el borrador", () => {
         BASE_VACIA,
         T0
       );
-      expect(b).not.toBeNull();
-      expect(b?.ronda).toBeUndefined();
-      expect(b?.jugadores).toEqual(datos.jugadores);
+      expect(b).toBeNull();
     }
   });
 
@@ -174,11 +187,8 @@ describe("nivel y ranked de la ronda en el borrador", () => {
     // La base incluye el GameScore entero, también nivel e isRanked: si la
     // ronda se reimporta con otro nivel, el borrador ya no es de esta ronda.
     const juego = (nivel: number) => ({
+      ...gameScoreVacio(),
       winner: "King",
-      loyalDeathOnLastRebelDeath: 0,
-      spyRebelKilled: 0,
-      spyFinalDuel: false,
-      spyFinalTrio: false,
       nivel,
       isRanked: true,
     });

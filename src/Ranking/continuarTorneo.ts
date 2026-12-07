@@ -48,7 +48,10 @@ export function rondasDeTorneo(
             score: playerData.score,
             alive: true, // Por defecto, asumimos que están vivos
             winner: playerData.winner,
-            imported: true // Ya está en la base de datos: no reenviarla
+            imported: true, // Ya está en la base de datos: no reenviarla
+            // El personaje ya está guardado y no se reenvía (v_games no lo trae).
+            personaje: null,
+            excelIdPersonaje: null,
           };
         }
         // Marcar como no importado

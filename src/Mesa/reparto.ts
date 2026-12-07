@@ -3,9 +3,10 @@ import { rangoSugerido } from "../Ranking/personajes";
 
 /*
  * Los mazos de la mesa con reparto automático. Los baraja el navegador del
- * host al crear la mesa (la base de datos no tiene el catálogo del Excel) y
- * la base de datos reparte desde arriba, bajo el bloqueo de la mesa, a medida
- * que cada jugador se identifica (BD/migration/pg/29_mesas_reparto.sql).
+ * host al crear la mesa (y al reiniciarla), porque la base de datos no tiene
+ * el catálogo del Excel. La base de datos reparte desde arriba, bajo el
+ * bloqueo de la mesa: al rey al identificarse y al resto al poner su rol
+ * (BD/migration/pg/34_mesas_rol_offline.sql).
  *
  *   * Mazo general: las cartas del tramo del nivel de la partida (las mismas
  *     que el selector sugiere primero, `rangoSugerido`) sin nada en
@@ -29,18 +30,12 @@ export type Aleatorio = () => number;
 const claveDinastia = (d: string | null | undefined): string => (d ?? "").trim().toUpperCase();
 
 /**
- * Las cartas que pueden salir en una partida de `nivel`: del tramo sugerido,
- * con excelID y con "Práctico offline" vacío.
+ * Las cartas que pueden salir en una partida de `nivel`: del tramo sugerido y
+ * con "Práctico offline" vacío.
  */
 export function cartasElegibles(catalogo: readonly Personaje[], nivel: number): Personaje[] {
   const { desde, hasta } = rangoSugerido(nivel);
-  return catalogo.filter(
-    (p) =>
-      typeof p.excelId === "number" &&
-      p.nivel >= desde &&
-      p.nivel <= hasta &&
-      !p.practicoOffline
-  );
+  return catalogo.filter((p) => p.nivel >= desde && p.nivel <= hasta && !p.practicoOffline);
 }
 
 /**
@@ -168,10 +163,10 @@ export function mazosParaMesa(
     conDinastia,
     ({ d }) => (probabilidades.get(d) ?? 0) / (cuenta.get(d) ?? 1),
     aleatorio
-  ).map(({ c }) => c.excelId as number);
+  ).map(({ c }) => c.excelId);
   const mazoRey = barajar(
     elegibles.filter((c) => c.esRuler),
     aleatorio
-  ).map((c) => c.excelId as number);
+  ).map((c) => c.excelId);
   return { mazo, mazoRey };
 }

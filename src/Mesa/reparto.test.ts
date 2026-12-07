@@ -195,14 +195,13 @@ describe("barajarPonderado", () => {
 });
 
 describe("cartasElegibles y mazosParaMesa", () => {
-  it("sólo el tramo del nivel, con excelID y sin nada en Práctico offline", () => {
+  it("sólo el tramo del nivel y sin nada en Práctico offline", () => {
     const catalogo = [
       carta({ nivel: 6.5 }),
       carta({ nivel: 7 }),
       carta({ nivel: 9 }),
       carta({ nivel: 10 }),
       carta({ nivel: 8, practicoOffline: "No" }),
-      { ...carta({ nivel: 8 }), excelId: undefined },
     ];
     expect(cartasElegibles(catalogo, 9).map((c) => c.nivel)).toEqual([7, 9]);
   });

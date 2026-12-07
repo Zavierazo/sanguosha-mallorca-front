@@ -134,36 +134,44 @@ const Estadisticas = () => {
    */
   const [sinConfigurar, setSinConfigurar] = useState<boolean>(false);
 
-  // Temporadas disponibles. Se leen una sola vez.
+  /**
+   * Contador que sólo existe para relanzar los efectos sin cambiar la
+   * temporada. Es lo que hacen los botones de reintentar: repetir las mismas
+   * consultas (la clasificación y la lista de temporadas).
+   */
+  const [recarga, setRecarga] = useState<number>(0);
+  /** Si la lista de temporadas no se pudo leer, por qué. */
+  const [errorTemporadas, setErrorTemporadas] = useState<string | null>(null);
+
+  // Temporadas disponibles. Con el tope y el reintento de las demás lecturas:
+  // antes un fallo sólo iba a la consola y el selector se quedaba con el año
+  // en curso sin decir por qué. Si falla, se conserva la lista que hubiera.
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let cancelado = false;
 
-    const cargarTemporadas = async () => {
-      const { data, error: err } = await getSupabase()
-        .from("v_temporadas")
-        .select("temporada, partidas, jugadores")
-        .order("temporada", { ascending: false });
+    leerConReintento("v_temporadas", () =>
+      llamarRpcConTope((signal) =>
+        getSupabase()
+          .from("v_temporadas")
+          .select("temporada, partidas, jugadores")
+          .order("temporada", { ascending: false })
+          .abortSignal(signal)
+      )
+    )
+      .then((data) => {
+        if (cancelado) return;
+        setTemporadas(data ?? []);
+        setErrorTemporadas(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelado) setErrorTemporadas(describeError(err));
+      });
 
-      if (cancelado) return;
-      if (err) {
-        console.error("Error leyendo las temporadas:", err);
-        return;
-      }
-      setTemporadas(data ?? []);
-    };
-
-    cargarTemporadas();
     return () => {
       cancelado = true;
     };
-  }, []);
-
-  /**
-   * Contador que sólo existe para relanzar el efecto sin cambiar la temporada.
-   * Es lo que hace el botón de reintentar: repetir la misma consulta.
-   */
-  const [recarga, setRecarga] = useState<number>(0);
+  }, [recarga]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -305,6 +313,19 @@ const Estadisticas = () => {
               <span className="text-sm text-slate-500">
                 {resumen.partidas} partidas registradas · {resumen.jugadores}{" "}
                 jugadores
+              </span>
+            )}
+
+            {errorTemporadas && (
+              <span role="alert" className="text-sm text-amber-700" title={errorTemporadas}>
+                ⚠️ No se ha podido leer la lista de temporadas.{" "}
+                <button
+                  type="button"
+                  className="font-semibold underline hover:text-amber-900"
+                  onClick={() => setRecarga((n) => n + 1)}
+                >
+                  Reintentar
+                </button>
               </span>
             )}
           </div>

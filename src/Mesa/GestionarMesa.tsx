@@ -1,33 +1,27 @@
 import React, { useMemo, useState } from "react";
 import type { Personaje } from "../data";
-import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
-import type { PersonajeCatalogo } from "../Ranking/personajes";
-import {
-  elegirDinastia,
-  elegirPersonaje,
-  liberarAsiento,
-  revelarPersonaje,
-} from "../supabase/mesaCompartida";
+import { liberarAsiento, marcarMuerto } from "../supabase/mesaCompartida";
 import type { MesaCompartida } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
-import { cartaDe } from "./cartaMesa";
-import SelectorDinastia from "./SelectorDinastia";
 
 /**
- * Asignar, cambiar o liberar el asiento de cualquiera: para quien no tiene
- * móvil o se ha equivocado. No enseña qué ha elegido cada uno antes de la
- * revelación (sólo si está listo), para no romper el secreto.
+ * Lo que cualquiera puede tocar en cualquier asiento: marcar muertos y liberar
+ * un jugador. No asigna ni cambia cartas, dinastías ni revela stealth
+ * (decisión del cliente): en la mesa automática permitía saltarse la mano, y
+ * revelar a otro destapaba su stealth. Para elegir por alguien que no usa la
+ * web, se entra como él en "¿Quién eres?" y luego "No soy X".
+ *
+ * No enseña qué ha elegido cada uno antes de la revelación (sólo si está
+ * listo), para no romper el secreto.
  */
 export default function GestionarMesa({
   mesa,
   personajes,
-  catalogo,
   ocupado,
   ejecutar,
 }: {
   mesa: MesaCompartida;
   personajes: Personaje[] | null;
-  catalogo: PersonajeCatalogo[] | null;
   ocupado: boolean;
   /**
    * El `ejecutar` del panel, el mismo para todas las acciones: además de
@@ -38,8 +32,6 @@ export default function GestionarMesa({
   ejecutar: (accion: () => Promise<number | null>) => Promise<void>;
 }) {
   const [abierto, setAbierto] = useState<number | null>(null);
-  // Lo que se acaba de asignar desde aquí, para saber si pedir dinastía.
-  const [asignados, setAsignados] = useState<Record<number, number | null>>({});
   const porExcelId = useMemo(
     () => new Map(personajes?.map((p) => [p.excelId, p]) ?? []),
     [personajes]
@@ -49,11 +41,6 @@ export default function GestionarMesa({
     <ul className="mesa-gestion">
       {mesa.asientos.map((a) => {
         const visible = a.excelId !== null ? porExcelId.get(a.excelId) : undefined;
-        // Lo que enseña la mesa manda: el jugador puede haber cambiado de carta
-        // desde su móvil después. Lo asignado desde aquí sólo cubre lo que la
-        // mesa aún no enseña (antes de la revelación).
-        const asignado = a.excelId ?? asignados[a.posicion] ?? null;
-        const cartaAsignada = cartaDe(personajes, asignado ?? null);
         const estado = a.oculto
           ? "Stealth"
           : visible
@@ -65,6 +52,7 @@ export default function GestionarMesa({
           <li key={a.posicion}>
             <div className="mesa-gestion-fila">
               <span>
+                {a.muerto ? "💀 " : ""}
                 {a.posicion === mesa.rey ? "👑 " : ""}
                 <strong>{a.jugador}</strong>
                 {a.reclamado ? " · conectado" : ""}
@@ -72,70 +60,42 @@ export default function GestionarMesa({
               <span className="mesa-gestion-estado">
                 {estado}
                 {a.dinastia ? ` · ${a.dinastia}` : ""}
+                {/* Sólo si tiene rol, nunca cuál: así se ve quién no lo ha
+                    puesto y, al cerrar la ronda, por qué le falta alguno. */}
+                {!a.rolPuesto ? " · sin rol" : ""}
               </span>
+              {/* Fuera de "Más": durante la partida es lo que más se toca. */}
+              <button
+                type="button"
+                disabled={ocupado}
+                aria-pressed={a.muerto}
+                onClick={() => void ejecutar(() => marcarMuerto(mesa.id, a.posicion, !a.muerto))}
+              >
+                {a.muerto ? "Revivir" : "💀 Muerto"}
+              </button>
               <button
                 type="button"
                 aria-expanded={abierto === a.posicion}
                 onClick={() => setAbierto(abierto === a.posicion ? null : a.posicion)}
               >
-                {abierto === a.posicion ? "Cerrar" : "Cambiar"}
+                {abierto === a.posicion ? "Cerrar" : "Más"}
               </button>
             </div>
             {abierto === a.posicion && (
               <div className="mesa-gestion-detalle">
-                <SelectorPersonaje
-                  personajes={catalogo}
-                  nivel={mesa.nivel}
-                  valor={cartaAsignada?.personaje.nombre ?? null}
-                  excelId={asignado ?? null}
-                  disabled={ocupado}
-                  ariaLabel={`Personaje de ${a.jugador}`}
-                  onChange={(excelId) =>
-                    void ejecutar(async () => {
-                      const carta = cartaDe(personajes, excelId);
-                      const version = await elegirPersonaje(
-                        mesa.id,
-                        a.posicion,
-                        carta && excelId !== null
-                          ? { excelId, esStealth: carta.esStealth, esLe: carta.esLe }
-                          : null
-                      );
-                      setAsignados((prev) => ({ ...prev, [a.posicion]: carta ? excelId : null }));
-                      return version;
-                    })
-                  }
-                />
-                {cartaAsignada?.esLe && (
-                  <SelectorDinastia
-                    nivel={mesa.nivel}
-                    valor={a.dinastia}
-                    deshabilitado={ocupado}
-                    onElegir={(d) => void ejecutar(() => elegirDinastia(mesa.id, a.posicion, d))}
-                  />
-                )}
                 <div className="mesa-hoja-acciones">
-                  {a.oculto && (
-                    <button
-                      type="button"
-                      disabled={ocupado}
-                      onClick={() => void ejecutar(() => revelarPersonaje(mesa.id, a.posicion))}
-                    >
-                      Revelar
-                    </button>
-                  )}
-                  {a.reclamado && (
+                  {/* El rol, la mano y la carta se quedan en el asiento: quien
+                      vuelva a entrar como este jugador los recupera. */}
+                  {a.reclamado ? (
                     <button
                       type="button"
                       disabled={ocupado}
                       onClick={() => void ejecutar(() => liberarAsiento(mesa.id, a.posicion))}
-                      title={
-                        mesa.modo === "automatico"
-                          ? "Quien vuelva a entrar como este jugador ya no verá su rol ni su mano"
-                          : undefined
-                      }
                     >
-                      {mesa.modo === "automatico" ? "Liberar jugador (oculta su rol)" : "Liberar jugador"}
+                      Liberar jugador
                     </button>
+                  ) : (
+                    <p className="mesa-hoja-estado">Nadie ha entrado como {a.jugador}.</p>
                   )}
                 </div>
               </div>

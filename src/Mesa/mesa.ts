@@ -12,8 +12,11 @@ export interface AsientoMesa {
   /** Dinastía elegida por un personaje LE, ya visible para todos. */
   dinastia: DinastiaLE | null;
   esRey: boolean;
-  /** Posición en la mesa guardada (antes de rotar por el rey). */
-  posicion: number;
+  /**
+   * Marcado como muerto: se pinta apagado, pero sigue abriendo la ficha y
+   * contando para "Siguiente".
+   */
+  muerto: boolean;
 }
 
 /**

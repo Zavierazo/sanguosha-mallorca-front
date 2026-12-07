@@ -13,7 +13,6 @@
     "@mui/x-charts": "8.29.3",
     "@mui/x-date-pickers": "^8.29.3",
     "@supabase/supabase-js": "^2.117.2",
-    "ajv": "^8.20.0",
     "dayjs": "^1.11.23",
     "fflate": "^0.8.3",
     "react": "^19.3.0",
@@ -34,8 +33,7 @@
     "typecheck": "tsc --noEmit",
     "build:cloudflare": "npm run typecheck && npm test && npm run build",
     "wrangler:deploy": "npm run build:cloudflare && wrangler deploy",
-    "wrangler:dev": "wrangler dev",
-    "wrangler:start": "wrangler dev"
+    "wrangler:dev": "wrangler dev"
   },
   "overrides-comment": "minimatch ^11.0.3 cierra GHSA-g3hv-75wg-m249 (DoS moderado). Lo arrastran eslint/typescript-eslint/eslint-plugin-react (solo devDeps, no llega al bundle: `npm audit --omit=dev` da 0). Esos paquetes aun declaran minimatch ^3/^10 y no hay major que acepte >=11.0.1 en rango. La API de minimatch es estable desde la v3; comprobado: npm audit 0, lint/test/build/tsc OK. Quitar cuando los consumidores suban su rango.",
   "overrides": {

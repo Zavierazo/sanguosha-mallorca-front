@@ -49,6 +49,8 @@ describe("rondasDeTorneo", () => {
       alive: true,
       winner: true,
       imported: true,
+      personaje: null,
+      excelIdPersonaje: null,
     });
   });
 

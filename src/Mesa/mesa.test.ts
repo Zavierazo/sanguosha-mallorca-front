@@ -105,7 +105,7 @@ describe("siguienteExcelIdFicha (navegación circular entre personajes de la mes
       estado: excelIdPersonaje === null ? "pendiente" : "carta",
       dinastia: null,
       esRey: indice === 0,
-      posicion: indice,
+      muerto: false,
     }));
 
   it("avanza al asiento siguiente en el orden de la mesa", () => {

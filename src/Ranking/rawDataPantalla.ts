@@ -36,7 +36,25 @@ export const playerScoreVacio = (): PlayerScore => ({
   alive: true,
   winner: false,
   imported: false,
+  personaje: null,
+  excelIdPersonaje: null,
 });
+
+/**
+ * Si la ronda ya está guardada en la base de datos: alguna celda `imported`.
+ * Las marcan Continue Tournament (`rondasDeTorneo`) y Guardar
+ * (`marcarGuardadas`), siempre la ronda entera; las celdas vacías de los
+ * jugadores que no estaban en esa ronda van sin la marca.
+ *
+ * Es la misma marca con la que `emparejarFilas` deja de enviar una celda. Una
+ * ronda guardada no se puede volver a apuntar: Submit pone `imported: false`
+ * (`filasEnviadas`), se volvería a enviar y la base de datos rechazaría el
+ * guardado entero ("ya tiene registrada la partida N"). Por eso la tabla no
+ * deja abrirla, y lo vigila rawDataPantalla.test.ts.
+ */
+export const rondaGuardada = (
+  ronda: readonly (PlayerScore | null | undefined)[] | null | undefined
+): boolean => (ronda ?? []).some((p) => p?.imported === true);
 
 /**
  * Vacía las rondas que vinieron de un torneo ya guardado (Continue Tournament).
@@ -56,7 +74,7 @@ export function limpiarImportadas(
   playerScores: PlayerScore[][],
   gameScores: GameScore[]
 ): { playerScores: PlayerScore[][]; gameScores: GameScore[]; habiaImportadas: boolean } {
-  const importada = playerScores.map((ronda) => (ronda ?? []).some((p) => p?.imported));
+  const importada = playerScores.map(rondaGuardada);
   return {
     playerScores: playerScores.map((ronda, i) =>
       importada[i] ? ronda.map(playerScoreVacio) : ronda
@@ -148,17 +166,11 @@ export function puntuacionesDesdeRawData(
   const vacia = playerScoreVacio;
 
   const nombres = new Map<number, string>();
-  for (const p of catalogo ?? []) {
-    if (typeof p.excelId === "number") nombres.set(p.excelId, p.nombre);
-  }
+  for (const p of catalogo ?? []) nombres.set(p.excelId, p.nombre);
 
-  // La tabla pinta tantas rondas como jugadores; si el texto trae más (no
-  // debería), no se pierden.
-  const numRondas = partida.filas.reduce(
-    (max, fila) => Math.max(max, fila.numPartida),
-    jugadores.length
-  );
-  const playerScores: PlayerScore[][] = Array.from({ length: numRondas }, () =>
+  // Tantas rondas como jugadores, como la tabla: `parseRawData` ya rechaza
+  // una partida mayor.
+  const playerScores: PlayerScore[][] = Array.from({ length: jugadores.length }, () =>
     jugadores.map(vacia)
   );
 

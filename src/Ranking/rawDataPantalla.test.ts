@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Personaje } from "../data/types";
+import type { Personaje, RoundEntry, TournamentRounds } from "../data/types";
+import { filasEnviadas } from "../RankingModal/formularioRonda";
 import { buildFilas, emparejarFilas, personajesSinResolver } from "../supabase/crearTorneo";
+import { rondasDeTorneo } from "./continuarTorneo";
 import { formatRawData, parseRawData, type RawDataPartida } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
 import type { PlayerScore } from "./tipos";
@@ -9,7 +11,9 @@ import {
   gameScoreVacio,
   limpiarImportadas,
   marcarGuardadas,
+  playerScoreVacio,
   puntuacionesDesdeRawData,
+  rondaGuardada,
 } from "./rawDataPantalla";
 
 /**
@@ -33,10 +37,7 @@ const CATALOGO: Personaje[] = [
 ];
 
 const ps = (parcial: Partial<PlayerScore>): PlayerScore => ({
-  role: null,
-  score: 0,
-  alive: true,
-  winner: false,
+  ...playerScoreVacio(),
   ...parcial,
 });
 
@@ -66,7 +67,7 @@ function ciclo(playerScores: PlayerScore[][], catalogoImportador: Personaje[] | 
     excelIdsValidos:
       catalogoImportador === null
         ? null
-        : new Set(catalogoImportador.map((p) => p.excelId as number)),
+        : new Set(catalogoImportador.map((p) => p.excelId)),
   });
   if (!leido.ok) throw new Error(leido.errores.join(" "));
   return {
@@ -179,5 +180,71 @@ describe("marcarGuardadas", () => {
     );
     // Lo guardado se sigue viendo en la tabla, con sus puntos.
     expect(marcadas[0][0]).toMatchObject({ role: "R", score: 5, imported: true });
+  });
+});
+
+/*
+ * Lo que se protege: que la tabla de Ranking no deje volver a abrir una ronda
+ * que ya está en la base de datos (su «+» sale deshabilitado). `rondaGuardada`
+ * y `emparejarFilas` (../supabase/crearTorneo.ts) tienen que leer la misma
+ * marca: si una cambiara sin la otra, la tabla bloquearía rondas que sí hay
+ * que enviar, o dejaría reapuntar las que ya no se envían. Y Submit
+ * (`filasEnviadas`, ../RankingModal/formularioRonda.ts) deja la ronda SIN la
+ * marca: reapuntar una guardada la volvería a enviar y la base de datos
+ * rechazaría el guardado entero ("ya tiene registrada la partida N").
+ */
+describe("rondaGuardada", () => {
+  const partidasEnviadas = (scores: PlayerScore[][]) =>
+    new Set(buildFilas(scores, JUGADORES, CATALOGO).map((f) => f.num_partida));
+
+  it("tras guardar (marcarGuardadas) está guardada y no se vuelve a enviar", () => {
+    const marcadas = marcarGuardadas([RONDA, RONDA], [1]);
+    expect(rondaGuardada(marcadas[0])).toBe(true);
+    expect(rondaGuardada(marcadas[1])).toBe(false);
+    expect(partidasEnviadas(marcadas)).toEqual(new Set([2]));
+  });
+
+  it("las de Continue Tournament (rondasDeTorneo) están guardadas, aunque falte un jugador", () => {
+    const celda = (role: string): RoundEntry => ({
+      role,
+      score: 9,
+      winner: role === "R" || role === "L",
+      nivel: 7,
+      isRanked: true,
+    });
+    // Han Jin no jugó esa ronda: su celda sale vacía y sin la marca.
+    const datos: TournamentRounds = new Map([
+      [
+        1,
+        new Map([
+          ["Arcan", celda("R")],
+          ["Miquel", celda("L")],
+          ["AliG", celda("V")],
+          ["Zatara", celda("A")],
+        ]),
+      ],
+    ]);
+    const { playerScores } = rondasDeTorneo(datos, JUGADORES);
+    expect(playerScores[0][4].imported).toBe(false);
+    expect(rondaGuardada(playerScores[0])).toBe(true);
+    expect(partidasEnviadas(playerScores)).toEqual(new Set());
+  });
+
+  it("Submit (filasEnviadas) deja la ronda sin la marca, y se envía", () => {
+    const roles = ["King", "Loyalist", "Rebel", "Rebel", "Spy"];
+    const apuntada = filasEnviadas(
+      JUGADORES,
+      {},
+      JUGADORES.map((nombre, i) => ({ rol: roles[i], vivo: true, nombre })),
+      ["R", "L", "V", "V", "A"].map((rol) => ({ rol, puntos: 1, ganador: false })),
+      {}
+    );
+    expect(rondaGuardada(apuntada)).toBe(false);
+    expect(partidasEnviadas([apuntada])).toEqual(new Set([1]));
+  });
+
+  it("una ronda vacía, o que aún no existe, no está guardada", () => {
+    expect(rondaGuardada(JUGADORES.map(() => ps({})))).toBe(false);
+    expect(rondaGuardada(undefined)).toBe(false);
   });
 });

@@ -13,13 +13,14 @@ import {
 } from "../supabase/crearTorneo";
 import type { Personaje } from "../data/types";
 import { etiquetaRonda } from "./formatoRawData";
+import { mismoDestino, type DestinoGuardado } from "./torneosDeMesa";
 
 interface GuardarPartidaProps {
   /**
    * El estado de sesión, elevado a Ranking para que haya una sola instancia de
-   * useAuth() compartida con la cabecera (SesionOrganizador) y el modal de
-   * ronda. La UI de login ya no vive aquí; este componente sólo consume la
-   * sesión para decidir si puede guardar.
+   * useAuth() compartida con la cabecera (SesionOrganizador) y el paso de la
+   * mesa (MesaDeRonda). Este componente sólo la consume para decidir si puede
+   * guardar.
    */
   auth: AuthState;
   /** Las filas ya emparejadas jugador-puntuación. */
@@ -42,11 +43,11 @@ interface GuardarPartidaProps {
    * "sin personaje".
    */
   personajesSinResolver: PersonajeSinResolver[];
-  /** false mientras characters.xlsm no ha cargado (o si ha fallado). */
-  catalogoCargado: boolean;
   /**
-   * El catálogo, sólo para enseñar el nivel de cada carta en el resumen: la
-   * carta que se envía ya no lo lleva (BD/migration/pg/28).
+   * El catálogo, o null mientras no ha llegado (o si ha fallado). Sirve para
+   * enseñar el nivel de cada carta en el resumen (la carta que se envía no lo
+   * lleva: BD/migration/pg/28) y para explicar por qué no se resuelve un
+   * personaje.
    */
   catalogo: readonly Personaje[] | null;
   /** Los jugadores de la mesa, para avisar de nombres no registrados. */
@@ -58,11 +59,19 @@ interface GuardarPartidaProps {
   scoringSystem: string;
   /**
    * Se llama tras un alta correcta (también si era `repetido`), para fijar la
-   * continuación del torneo. `sinCambios`: lo que hay en pantalla es lo que se
-   * acaba de guardar (nadie tocó nada mientras se enviaba), así que Ranking
-   * puede marcar esas rondas como ya guardadas.
+   * continuación del torneo.
+   *
+   * - `mismoDestino`: la pantalla sigue en la mesa y el torneo a los que se
+   *   mandó (ver `mismoDestino` en ./torneosDeMesa.ts). Si no, Ranking no
+   *   apunta nada: el torneo devuelto es el de otra mesa.
+   * - `sinCambios`: lo que hay en pantalla es lo que se acaba de guardar
+   *   (nadie tocó nada mientras se enviaba), así que Ranking puede marcar esas
+   *   rondas como ya guardadas.
    */
-  onGuardado: (resultado: CrearTorneoResultado, sinCambios: boolean) => void;
+  onGuardado: (
+    resultado: CrearTorneoResultado,
+    info: { sinCambios: boolean; mismoDestino: boolean }
+  ) => void;
 }
 
 /**
@@ -74,6 +83,12 @@ interface UltimoGuardado {
   resultado: CrearTorneoResultado;
   /** Se cambió algo mientras se enviaba: lo de la pantalla no es lo guardado. */
   conCambios: boolean;
+  /**
+   * Se cambió la mesa o el torneo de destino mientras se enviaba: Ranking no
+   * ha apuntado el torneo. El recuadro se enseña igual (si no, parecería que
+   * no se ha guardado nada) hasta el siguiente cambio.
+   */
+  fueraDeMesa: boolean;
 }
 
 /**
@@ -111,7 +126,6 @@ const GuardarPartida = ({
   partidas,
   rondasIncompletas,
   personajesSinResolver,
-  catalogoCargado,
   catalogo,
   jugadores,
   torneoId,
@@ -141,12 +155,7 @@ const GuardarPartida = ({
   const conPersonaje = filas.filter((f) => f.personaje).length;
   const datosRonda = new Map(partidas.map((p) => [p.num_partida, p]));
   const nivelPorExcelId = useMemo(
-    () =>
-      new Map(
-        (catalogo ?? [])
-          .filter((p) => typeof p.excelId === "number")
-          .map((p) => [p.excelId as number, p.nivel])
-      ),
+    () => new Map((catalogo ?? []).map((p) => [p.excelId, p.nivel])),
     [catalogo]
   );
 
@@ -173,6 +182,11 @@ const GuardarPartida = ({
    */
   const firmaActual = useRef(firma);
   const enviando = useRef(false);
+  /** La mesa y el torneo de ahora, para compararlos con los del envío al volver. */
+  const destinoActual = useRef<DestinoGuardado>({ jugadores, torneoId });
+  useEffect(() => {
+    destinoActual.current = { jugadores, torneoId };
+  }, [jugadores, torneoId]);
 
   const clavejugadores = useMemo(() => jugadores.join("\u0000"), [jugadores]);
 
@@ -232,6 +246,14 @@ const GuardarPartida = ({
     setSinRespuesta(false);
   }, [firma]);
 
+  // El recuadro de un guardado que volvió con la mesa ya cambiada es de ese
+  // momento: con el siguiente cambio de datos, de mesa o de torneo, sobra.
+  // (Al llegar la respuesta no cambia ninguna de las tres: Ranking no apunta
+  // nada en ese caso.)
+  useEffect(() => {
+    setUltimoGuardado((u) => (u?.fueraDeMesa ? null : u));
+  }, [firma, clavejugadores, torneoId]);
+
   /*
    * El último guardado se enseña mientras la pantalla siga en ese torneo. Al
    * guardar, Ranking apunta su número en "Continuación de torneo" y marca las
@@ -240,15 +262,18 @@ const GuardarPartida = ({
    * orden, el número cambia o se vacía y el recuadro desaparece solo.
    */
   const resultado =
-    ultimoGuardado !== null && ultimoGuardado.resultado.torneo_id === torneoId
+    ultimoGuardado !== null &&
+    (ultimoGuardado.fueraDeMesa || ultimoGuardado.resultado.torneo_id === torneoId)
       ? ultimoGuardado.resultado
       : null;
-  const conCambios = resultado !== null && ultimoGuardado?.conCambios === true;
+  const fueraDeMesa = resultado !== null && ultimoGuardado?.fueraDeMesa === true;
+  const conCambios = resultado !== null && !fueraDeMesa && ultimoGuardado?.conCambios === true;
 
   const handleGuardar = useCallback(async () => {
     if (enviando.current) return;
     enviando.current = true;
     const firmaEnviada = firma;
+    const destinoEnviado: DestinoGuardado = { jugadores, torneoId };
     setEstado("enviando");
     setMensaje(null);
     setSinRespuesta(false);
@@ -275,10 +300,11 @@ const GuardarPartida = ({
       }
 
       const sinCambios = firmaActual.current === firmaEnviada;
-      setUltimoGuardado({ resultado: r, conCambios: !sinCambios });
-      setEstado(sinCambios ? "ok" : "idle");
+      const mismo = mismoDestino(destinoEnviado, destinoActual.current);
+      setUltimoGuardado({ resultado: r, conCambios: !sinCambios, fueraDeMesa: !mismo });
+      setEstado(sinCambios && mismo ? "ok" : "idle");
       setConfirmadosClave(null);
-      onGuardado(r, sinCambios);
+      onGuardado(r, { sinCambios, mismoDestino: mismo });
 
       // El aviso va DESPUÉS y en su propio try: lo que se guarda ya está
       // guardado, y un fallo al avisar no puede tocar el estado de guardado.
@@ -302,6 +328,7 @@ const GuardarPartida = ({
     fecha,
     filas,
     firma,
+    jugadores,
     muertos,
     partidas,
     onGuardado,
@@ -338,9 +365,8 @@ const GuardarPartida = ({
       <h3 className="text-lg font-medium">Guardar en la base de datos</h3>
 
       {/*
-        La sesión (entrar con Google, quién soy, salir, permisos) vive ahora en
-        SesionOrganizador, arriba en la cabecera de Ranking, para que al abrir
-        el modal de ronda el usuario ya pueda estar identificado. Aquí sólo se
+        La sesión (entrar con Google, quién soy, salir, permisos) vive en
+        SesionOrganizador, arriba en la cabecera de Ranking. Aquí sólo se
         consume `auth` para saber si se puede guardar.
       */}
       {!auth.ready && (
@@ -465,22 +491,22 @@ const GuardarPartida = ({
               {rondasIncompletas.length === 1 ? "La partida " : "Las partidas "}
               {rondasIncompletas.join(", ")}{" "}
               {rondasIncompletas.length === 1 ? "no tiene" : "no tienen"} nivel
-              o ranked apuntados. Ábrela con el botón + de la tabla y dale a
-              Submit.
+              o ranked apuntados. Ábrela con el botón + de la tabla y pulsa
+              «Siguiente ronda» o «Guardar sesión».
             </p>
           )}
 
           {personajesSinResolver.length > 0 && (
             <p role="alert" className="mt-2 text-sm text-red-700">
-              {catalogoCargado
+              {catalogo !== null
                 ? "No se encuentra en el catálogo la carta de: "
                 : "La lista de personajes no ha cargado, así que no se puede guardar la carta de: "}
               {personajesSinResolver
                 .map((p) => `${p.jugador} (partida ${p.num_partida}, ${p.personaje})`)
                 .join(", ")}
               .{" "}
-              {catalogoCargado
-                ? "Abre esa partida con el botón + de la tabla, vuelve a elegir el personaje y dale a Submit."
+              {catalogo !== null
+                ? "Abre esa partida con el botón + de la tabla, vuelve a elegir el personaje y pulsa «Siguiente ronda» o «Guardar sesión»."
                 : "Recarga la página cuando haya conexión."}
             </p>
           )}
@@ -549,6 +575,13 @@ const GuardarPartida = ({
                 {resultado.partidas.join(", ")}.
               </p>
             )}
+            {fueraDeMesa && (
+              <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
+                ⚠️ La mesa ha cambiado mientras se guardaba: el torneo{" "}
+                <strong>{resultado.torneo_id}</strong> no se ha apuntado como
+                continuación de la mesa que ves ahora.
+              </p>
+            )}
             {conCambios && (
               <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
                 ⚠️ Se ha guardado lo que había al pulsar el botón, pero has cambiado
@@ -575,9 +608,15 @@ const GuardarPartida = ({
             )}
             {aviso === "error" && (
               <p className="mt-1 rounded bg-yellow-100 p-2 text-yellow-900">
+                {/*
+                  No se manda al Raw Data: tras guardar, sus rondas quedan
+                  marcadas como guardadas y el Raw Data sale vacío.
+                */}
                 ⚠️ La partida está guardada, pero <strong>no</strong> se ha podido
-                avisar al grupo de Telegram. Mándales el Raw Data (botón
-                <strong> 📋 Raw Data</strong> de este paso) si quieres que se enteren.
+                avisar al grupo de Telegram. Avísales tú: se ha guardado el torneo{" "}
+                <strong>{resultado.torneo_id}</strong> (
+                {resultado.partidas.length === 1 ? "partida " : "partidas "}
+                {resultado.partidas.join(", ")}).
                 {avisoMensaje && (
                   <span className="mt-1 block text-xs opacity-75">
                     Detalle: {avisoMensaje}

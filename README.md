@@ -11,8 +11,30 @@ La web del grupo de Sanguosha de Mallorca, publicada en
   `/estadisticas/…`).
 
 React 19, Vite, MUI 7, Tailwind 4 y TypeScript. Los datos están en Supabase;
-el catálogo de personajes es el Excel `public/characters.xlsm`, que la web
-descarga y lee en el navegador.
+el catálogo de personajes es el Excel `public/characters.xlsm` (ver abajo).
+
+## El catálogo de personajes
+
+El catálogo se edita en `public/characters.xlsm` (hoja "Personajes"). El
+navegador no lee el Excel: al compilar, `plugins/catalogoPersonajes.ts` lo
+convierte en una lista JSON (`build/assets/personajes-<hash>.json`, con el
+formato de las fichas) y la web descarga esa lista. No hay que hacer nada a
+mano:
+
+- **Al publicar**, la conversión va dentro de la compilación. Si el Excel
+  tiene un error (un `excelID` vacío o repetido, un nivel que no existe, una
+  columna obligatoria renombrada), la compilación falla con el error y la fila,
+  y sigue publicada la versión anterior.
+- **Con `npm start`**, la lista se rehace al guardar el Excel y la página se
+  recarga. Si el Excel no se puede leer (roto, o abierto en Excel), se sigue
+  con la última lista buena y lo dice la consola.
+
+Añadir cartas o columnas que la web no usa, o cambiar textos, no rompe nada:
+los tests comprueban reglas, no el contenido.
+
+El Excel se sigue publicando en `/characters.xlsm` a propósito, aunque la web
+ya no lo lea: hay quien lo descarga, y los scripts del repositorio `BD` lo
+leen de `public/`. No lo muevas ni lo quites.
 
 ## Arrancar en local
 
@@ -61,10 +83,11 @@ Workers Builds no lee el `build.command` de `wrangler.jsonc`: los dos comandos
 se configuran en el panel de Cloudflare (Workers & Pages >
 sanguosha-mallorca-front > Settings > Build).
 
-`public/_headers` fija la caché: los ficheros de `/assets/` llevan un hash en
-el nombre y se guardan un año; el resto (`index.html`, `characters.xlsm`, los
-PDF) se revalida en cada visita, para que una publicación se vea al recargar.
-No pongas una caché larga a ficheros sin hash.
+`public/_headers` fija la caché: los ficheros de `/assets/` (también la lista
+de personajes) llevan un hash en el nombre y se guardan un año; el resto
+(`index.html`, `characters.xlsm`, los PDF) se revalida en cada visita, para que
+una publicación se vea al recargar. No pongas una caché larga a ficheros sin
+hash.
 
 ## Base de datos
 

@@ -6,8 +6,8 @@
  * Viven aquí y no en Ranking.tsx para que la lógica que los usa (crearTorneo,
  * borrador, rawDataPantalla, datosRonda, mesaRonda...) no dependa de un
  * fichero de componente. Se guardan tal cual en localStorage
- * (`playerScore-v4`, `gameScore-v4`): cambiar su forma obliga a subir la
- * versión de las dos claves a la vez (ver Ranking.tsx).
+ * (`playerScore-v5`, `gameScore-v5`): cambiar su forma obliga a subir la
+ * versión de las claves de la partida en curso a la vez (ver Ranking.tsx).
  */
 
 export interface PlayerScore {
@@ -16,31 +16,27 @@ export interface PlayerScore {
   alive: boolean;
   winner: boolean;
   /**
-   * La fila viene de un torneo ya guardado, no de esta sesión.
-   *
-   * `buildFilas` las excluye del envío, y sólo 🏆 Continue Tournament las marca.
-   * De ahí que continuar un torneo tenga que pasar por ese botón.
+   * La fila ya está en la base de datos: la trajo 🏆 Continue Tournament o se
+   * acaba de guardar (`marcarGuardadas`). `buildFilas` y el Raw Data la
+   * excluyen, así que el siguiente guardado lleva sólo las rondas nuevas.
    */
-  imported?: boolean;
+  imported: boolean;
   /**
-   * Personaje que llevaba en esta ronda, o null/ausente si no se apuntó.
+   * Nombre del personaje que llevaba en esta ronda, o null si no se apuntó.
+   * Las filas importadas de un torneo ya guardado no lo traen: su personaje ya
+   * está en la base de datos y no se reenvía.
    *
-   * Opcional en el tipo porque `playerScores` se guarda en localStorage y lo que
-   * hubiera guardado antes de existir el campo no lo trae. Las filas importadas
-   * de un torneo ya guardado tampoco: su personaje ya está en la base de datos y
-   * no se reenvía.
-   *
-   * Sólo para mostrar: lo que se guarda es `excelIdPersonaje`.
+   * Sólo para mostrar, pero hace falta para guardar: `emparejarFilas` descarta
+   * `excelIdPersonaje` si la fila no tiene también el nombre.
    */
-  personaje?: string | null;
+  personaje: string | null;
   /**
-   * `excelID` de characters.xlsm (`Personaje.excelId`) del personaje elegido.
-   * Al guardar, `buildFilas` la traduce con el catálogo cargado a los seis
-   * campos de la carta (codigo, servidor, expansion, version, nombre, nivel).
-   * Sin comprobar el nombre, a propósito: el Excel no cambia entre elegir y
-   * guardar. Si cambiara, se guardaría la carta que ahora ocupa esa fila.
+   * `excelID` de characters.xlsm (`Personaje.excelId`) del personaje elegido,
+   * o null. Al guardar, `buildFilas` lo traduce con el catálogo cargado a la
+   * carta: los cinco campos de su clave (codigo, servidor, expansion, version,
+   * nombre) y el `excel_id`.
    */
-  excelIdPersonaje?: number | null;
+  excelIdPersonaje: number | null;
 }
 export interface GameScore {
   winner: string | null;
@@ -50,24 +46,23 @@ export interface GameScore {
   spyFinalTrio: boolean;
   /**
    * Con dos espías y victoria del espía, si el espía muerto llegó al trío
-   * final (rey + espía + espía): le suma puntos (ver puntos.ts). Opcional
-   * porque las rondas guardadas antes (`gameScore-v4`) no lo traen; undefined
-   * es no. No viaja en el Raw Data (decisión del cliente).
+   * final (rey + espía + espía): le suma puntos (ver puntos.ts). No viaja en
+   * el Raw Data (decisión del cliente).
    */
-  spyDeadFinalTrio?: boolean;
+  spyDeadFinalTrio: boolean;
   /*
    * Con dos espías y victoria del Rey o de los rebeldes, los bonus de cada
    * espía (ver `DatosAdicionales` en ../RankingModal/puntos.ts): quién llegó al
    * duelo final, quién al trío final y cuántos rebeldes mató cada uno.
-   * Opcionales por lo mismo que `spyDeadFinalTrio`: sin ellos, reabrir la
-   * ronda vuelve a preguntar. Tampoco viajan en el Raw Data.
+   * Opcionales porque sólo existen en las rondas con dos espías (los completa
+   * `datosConEspias`). Tampoco viajan en el Raw Data.
    */
   espiaDueloFinal?: string | null;
   trioFinalPorEspia?: Record<string, boolean>;
   rebeldesMatadosPorEspia?: Record<string, number>;
   /**
    * `partidas.nivel` de esta ronda: lo elige el modal y va tal cual a la base
-   * de datos. Null mientras la ronda no se ha enviado con Submit. Es de cada
+   * de datos. Null mientras la ronda no está apuntada. Es de cada
    * ronda y no de la sesión: alguien puede subir de nivel a mitad del torneo.
    */
   nivel: number | null;

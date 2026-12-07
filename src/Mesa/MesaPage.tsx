@@ -6,6 +6,7 @@ import React, {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { Personaje } from "../data";
+import { cargarPersonajes } from "../data/catalogo";
 import { isSupabaseConfigured } from "../supabase/client";
 import {
   crearSearchFicha,
@@ -13,18 +14,12 @@ import {
   quitarExcelIdFicha,
   siguienteExcelIdFicha,
 } from "./mesa";
-import {
-  asientosParaPintar,
-  conYo,
-  leerIdMesa,
-  leerYoDeUrl,
-  type MiAsiento,
-} from "./estadoMesa";
+import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
-import type { MiRolMesa } from "./RepartoAutomatico";
 import { buscarFondo, escribirFondo, leerFondo, urlFondo } from "./fondos";
 import { useHorizontal } from "./useHorizontal";
+import { usePantallaCompleta } from "./usePantallaCompleta";
 import { escribirIndiceTamano, leerIndiceTamano } from "./tamanoFicha";
 import TableroMesa from "./TableroMesa";
 import FichaPersonaje, { type PanelFicha } from "./FichaPersonaje";
@@ -39,10 +34,13 @@ export default function MesaPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const horizontal = useHorizontal();
+  // Aquí y no en TableroMesa: abrir una ficha desmonta el tablero y no debe
+  // sacar de la pantalla completa (ver usePantallaCompleta.ts).
+  const pantallaCompleta = usePantallaCompleta();
   /*
    * `/mesa` sólo funciona con `?m=<uuid>`: la Mesa compartida, guardada en la
    * BD y al día en vivo (estadoMesa.ts, BD/migration/pg/27), que se crea en el
-   * paso 3 de Ranking. Además puede llevar `?ficha=<excelId>`, la ficha
+   * paso «Mesa de la ronda» de Ranking. Además puede llevar `?ficha=<excelId>`, la ficha
    * abierta, para que atrás/adelante del navegador funcionen.
    */
   const idMesa = leerIdMesa(location.search);
@@ -73,39 +71,24 @@ export default function MesaPage() {
   const [indiceTamano, setIndiceTamano] = useState(leerIndiceTamano);
   const [ilustracionAmpliada, setIlustracionAmpliada] = useState(false);
   const [fondoId, setFondoId] = useState(leerFondo);
-  // Mesa automática: mi rol, que conoce PanelMesaCompartida, para pintarlo en
-  // mi asiento. Se conserva mientras la ficha desmonta el panel: al volver, el
-  // panel lo relee y lo vuelve a fijar.
-  const [miRol, setMiRol] = useState<MiRolMesa | null>(null);
   const cambiarFondo = useCallback((id: string | null) => {
     setFondoId(id);
     escribirFondo(id);
   }, []);
-  /*
-   * La identidad del jugador viaja también en la URL (`yo`, ver estadoMesa.ts)
-   * para que "Abrir en el navegador" desde Telegram la conserve. Se reescribe
-   * con `replace` y conservando el estado de navegación: no es una página
-   * nueva en el historial.
-   */
-  const yoUrl = leerYoDeUrl(location.search);
-  const modoMesa = compartida.mesa?.modo ?? null;
-  const cambiarYo = useCallback(
-    (mio: MiAsiento | null) => {
-      if (modoMesa === null) return;
-      const search = conYo(location.search, mio, modoMesa);
-      if (search === location.search) return;
-      navigate(
-        { pathname: location.pathname, search },
-        { replace: true, state: location.state }
-      );
-    },
-    [location.pathname, location.search, location.state, modoMesa, navigate]
-  );
 
+  /*
+   * El catálogo. Si falla (sin red, el tope de 30 s), `cargarPersonajes` no se
+   * queda con el fallo, así que Reintentar (aquí arriba o en el carrusel de la
+   * mesa automática) lo vuelve a pedir sin recargar la página.
+   */
+  const [intentoCatalogo, setIntentoCatalogo] = useState(0);
+  const reintentarCatalogo = useCallback(() => {
+    setErrorCarga("");
+    setIntentoCatalogo((n) => n + 1);
+  }, []);
   useEffect(() => {
     let activa = true;
-    import("../data/personajes")
-      .then(({ cargarPersonajes }) => cargarPersonajes())
+    cargarPersonajes()
       .then((catalogo) => {
         if (activa) setPersonajes(catalogo);
       })
@@ -121,7 +104,7 @@ export default function MesaPage() {
     return () => {
       activa = false;
     };
-  }, []);
+  }, [intentoCatalogo]);
 
   const personajesPorExcelId = useMemo(
     () => new Map(personajes?.map((personaje) => [personaje.excelId, personaje]) ?? []),
@@ -269,7 +252,10 @@ export default function MesaPage() {
     >
       {errorCarga && (
         <p className="mesa-error" role="alert">
-          No se pudo cargar el catálogo de personajes: {errorCarga}
+          No se pudo cargar el catálogo de personajes: {errorCarga}{" "}
+          <button type="button" onClick={reintentarCatalogo}>
+            Reintentar
+          </button>
         </p>
       )}
       {excelIdSeleccionado === null && compartida.mesa && (
@@ -280,10 +266,9 @@ export default function MesaPage() {
           recargar={compartida.recargar}
           fondo={fondoId}
           onCambiarFondo={cambiarFondo}
-          onMiRol={setMiRol}
           errorLectura={compartida.error}
-          yoUrl={yoUrl}
-          onCambiarYo={cambiarYo}
+          errorCatalogo={errorCarga || null}
+          onReintentarCatalogo={reintentarCatalogo}
           abrirFicha={(excelId) =>
             navigate(
               {
@@ -306,8 +291,7 @@ export default function MesaPage() {
           setJugadorPerspectiva={setJugadorPerspectiva}
           selectorPerspectivaAbierto={selectorPerspectivaAbierto}
           setSelectorPerspectivaAbierto={setSelectorPerspectivaAbierto}
-          miRol={miRol}
-          fase={compartida.mesa ? compartida.mesa.fase : null}
+          pantallaCompleta={pantallaCompleta}
           onAbrirFicha={(excelId) => {
             navigate(
               {

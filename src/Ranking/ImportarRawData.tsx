@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Personaje } from "../data/types";
 import {
   etiquetaRonda,
@@ -30,8 +30,13 @@ export interface ImportarRawDataProps {
   /**
    * El catálogo de characters.xlsm, o null si no ha cargado. Los `#excelID`
    * del texto se validan contra él; los que no están se importan sin personaje.
+   * Si el texto trae personajes y aún no ha cargado, se espera a que llegue.
    */
   personajes: readonly Personaje[] | null;
+  /** La última descarga del catálogo falló: se deja de esperar. */
+  catalogoFallido: boolean;
+  /** Vuelve a pedir el catálogo (🔄 Reintentar la lista). */
+  onReintentarCatalogo: () => void;
   /** Si hay algo en pantalla que se perdería al cargar. */
   hayDatos: boolean;
   /**
@@ -47,17 +52,33 @@ export interface ImportarRawDataProps {
   onSeguir: () => void;
 }
 
+type ResultadoOk = Extract<ResultadoParseo, { ok: true }>;
+
 const ImportarRawData = ({
   sistemaEsperado,
   nivelesValidos,
   personajes,
+  catalogoFallido,
+  onReintentarCatalogo,
   hayDatos,
   onImportar,
   onSeguir,
 }: ImportarRawDataProps) => {
   const [abierto, setAbierto] = useState<boolean>(false);
   const [texto, setTexto] = useState<string>("");
-  const [cargado, setCargado] = useState<RawDataPartida | null>(null);
+  /**
+   * Lo que se ha cargado en la página con el texto de ahora, o null. El
+   * resumen y los avisos salen de aquí y no de volver a leer el texto: si la
+   * lista de personajes llegara después, la nueva lectura contaría personajes
+   * que la tabla no tiene, y sus avisos desaparecerían.
+   */
+  const [cargado, setCargado] = useState<ResultadoOk | null>(null);
+  /**
+   * Se ha pedido cargar un texto con personajes antes de que llegue la lista:
+   * sin ella sus `#excelID` no se pueden validar y entrarían sin personaje. Se
+   * carga solo en cuanto llegue la lista (efecto de abajo).
+   */
+  const [esperando, setEsperando] = useState<boolean>(false);
 
   const opciones = useMemo<OpcionesParseo>(
     () => ({
@@ -80,20 +101,44 @@ const ImportarRawData = ({
     [opciones, texto]
   );
 
+  /** Lo que se enseña: lo cargado si se ha cargado; si no, la lectura del texto. */
+  const mostrado: ResultadoParseo | null = cargado ?? resultado;
+
   const personajesCargados = useMemo(
     () =>
-      resultado !== null && resultado.ok
-        ? resultado.partida.filas.filter((f) => f.excelIdPersonaje !== null).length
+      mostrado !== null && mostrado.ok
+        ? mostrado.partida.filas.filter((f) => f.excelIdPersonaje !== null).length
         : 0,
-    [resultado]
+    [mostrado]
   );
 
   const aplicar = useCallback(
-    (partida: RawDataPartida, avisos: readonly string[]) => {
-      if (onImportar(partida, avisos)) setCargado(partida);
+    (leido: ResultadoOk) => {
+      setEsperando(false);
+      if (onImportar(leido.partida, leido.avisos)) setCargado(leido);
     },
     [onImportar]
   );
+
+  /**
+   * Carga la partida o, si el texto trae personajes y la lista aún no ha
+   * llegado (`personajesSinCatalogo`), espera a la lista.
+   */
+  const intentarCargar = useCallback(
+    (leido: ResultadoOk) => {
+      if (leido.personajesSinCatalogo > 0) setEsperando(true);
+      else aplicar(leido);
+    },
+    [aplicar]
+  );
+
+  // Llega la lista mientras se espera: el texto se ha vuelto a leer con ella
+  // (`opciones` cambia), así que se carga ya con los personajes.
+  useEffect(() => {
+    if (!esperando || personajes === null || resultado === null) return;
+    if (resultado.ok) aplicar(resultado);
+    else setEsperando(false);
+  }, [aplicar, esperando, personajes, resultado]);
 
   /**
    * Pegar carga la partida directamente, que es el gesto que se espera.
@@ -113,19 +158,36 @@ const ImportarRawData = ({
       evento.preventDefault();
       setTexto(pegado);
       setCargado(null);
+      setEsperando(false);
 
       const leido = parseRawData(pegado, opciones);
-      if (leido.ok) aplicar(leido.partida, leido.avisos);
+      if (leido.ok) intentarCargar(leido);
     },
-    [aplicar, opciones]
+    [intentarCargar, opciones]
   );
 
+  /** Los personajes del texto que esperan a la lista (0 si no se espera). */
+  const personajesEnEspera =
+    esperando && resultado !== null && resultado.ok ? resultado.personajesSinCatalogo : 0;
+  /**
+   * Se cargó sin personajes porque la lista no estaba, y ya ha llegado: se
+   * puede volver a cargar el mismo texto con ellos.
+   */
+  const recargableConPersonajes =
+    cargado !== null &&
+    cargado.personajesSinCatalogo > 0 &&
+    resultado !== null &&
+    resultado.ok &&
+    resultado.personajesSinCatalogo === 0
+      ? resultado
+      : null;
+
   const rondas = useMemo(() => {
-    if (resultado === null || !resultado.ok) return [];
+    if (mostrado === null || !mostrado.ok) return [];
     return Array.from(
-      new Set(resultado.partida.filas.map((fila) => fila.numPartida))
+      new Set(mostrado.partida.filas.map((fila) => fila.numPartida))
     ).sort((a, b) => a - b);
-  }, [resultado]);
+  }, [mostrado]);
 
   if (!abierto) {
     return (
@@ -151,7 +213,11 @@ const ImportarRawData = ({
         <button
           type="button"
           className="px-2 py-1 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 focus:ring-4 focus:outline-none focus:ring-gray-300"
-          onClick={() => setAbierto(false)}
+          onClick={() => {
+            setAbierto(false);
+            // Cerrar es "ya no lo quiero": no se carga después a escondidas.
+            setEsperando(false);
+          }}
         >
           Cerrar
         </button>
@@ -180,6 +246,7 @@ const ImportarRawData = ({
         onChange={(e) => {
           setTexto(e.target.value);
           setCargado(null);
+          setEsperando(false);
         }}
         onPaste={handlePegar}
         rows={8}
@@ -203,28 +270,72 @@ const ImportarRawData = ({
           </div>
         )}
 
-        {resultado !== null && resultado.avisos.length > 0 && (
+        {/*
+          Esperando a la lista de personajes. Sin los avisos ni el resumen de
+          la lectura sin lista: dirían que entra sin personajes, y no es lo que
+          va a pasar.
+        */}
+        {esperando && !catalogoFallido && (
+          <p className="mt-2 rounded border border-gray-300 bg-gray-100 p-2 text-sm text-gray-700">
+            ⏳ Esperando la lista de personajes: el texto trae {personajesEnEspera}{" "}
+            {personajesEnEspera === 1 ? "personaje" : "personajes"}, y sin la lista no
+            entrarían. La partida se carga sola en cuanto llegue.
+          </p>
+        )}
+
+        {esperando && catalogoFallido && resultado !== null && resultado.ok && (
+          <div
+            role="alert"
+            className="mt-2 rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-900"
+          >
+            <p className="font-medium">
+              ⚠️ No se ha podido cargar la lista de personajes.
+            </p>
+            <p className="mt-1">
+              Sin ella, {personajesEnEspera === 1 ? "el personaje" : `los ${personajesEnEspera} personajes`}{" "}
+              del texto no {personajesEnEspera === 1 ? "entra" : "entran"} en la tabla.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button
+                type="button"
+                className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                onClick={onReintentarCatalogo}
+              >
+                🔄 Reintentar la lista
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300"
+                onClick={() => aplicar(resultado)}
+              >
+                Cargar sin personajes
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!esperando && mostrado !== null && mostrado.avisos.length > 0 && (
           <div className="mt-2 rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-900">
             <p className="font-medium">Revisa esto antes de guardar:</p>
             <ul className="mt-1 list-disc pl-5">
-              {resultado.avisos.map((avisoTexto, indice) => (
+              {mostrado.avisos.map((avisoTexto, indice) => (
                 <li key={indice}>{avisoTexto}</li>
               ))}
             </ul>
           </div>
         )}
 
-        {resultado !== null && resultado.ok && (
+        {!esperando && mostrado !== null && mostrado.ok && (
           <>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm text-gray-700">
               <dt className="font-medium">Jugadores</dt>
-              <dd>{resultado.partida.jugadores.join(", ")}</dd>
+              <dd>{mostrado.partida.jugadores.join(", ")}</dd>
 
               <dt className="font-medium">Partidas</dt>
               <dd>
-                {rondas.join(", ")} ({resultado.partida.filas.length} filas)
+                {rondas.join(", ")} ({mostrado.partida.filas.length} filas)
                 <ul className="mt-1">
-                  {resultado.partida.rondas.map((r) => (
+                  {mostrado.partida.rondas.map((r) => (
                     <li key={r.numPartida}>{etiquetaRonda(r.numPartida, r)}</li>
                   ))}
                 </ul>
@@ -232,22 +343,22 @@ const ImportarRawData = ({
 
               <dt className="font-medium">Personajes</dt>
               <dd>
-                {personajesCargados} de {resultado.partida.filas.length} filas
+                {personajesCargados} de {mostrado.partida.filas.length} filas
               </dd>
 
               <dt className="font-medium">Fecha</dt>
-              <dd>{resultado.partida.fecha}</dd>
+              <dd>{mostrado.partida.fecha}</dd>
 
               <dt className="font-medium">Torneo</dt>
               <dd>
-                {resultado.partida.torneoId === null
+                {mostrado.partida.torneoId === null
                   ? "nuevo"
-                  : `continuación del ${resultado.partida.torneoId}`}
+                  : `continuación del ${mostrado.partida.torneoId}`}
               </dd>
 
               <dt className="font-medium">Descripción</dt>
               <dd>
-                {resultado.partida.descripcion || <em>sin descripción</em>}
+                {mostrado.partida.descripcion || <em>sin descripción</em>}
               </dd>
             </dl>
 
@@ -260,13 +371,13 @@ const ImportarRawData = ({
             <button
               type="button"
               className="mt-2 px-4 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800 focus:ring-4 focus:outline-none focus:ring-green-300 disabled:bg-gray-400 disabled:cursor-not-allowed"
-              onClick={() => aplicar(resultado.partida, resultado.avisos)}
+              onClick={() => intentarCargar(mostrado)}
               disabled={cargado !== null}
             >
               {cargado !== null ? "Cargado" : "Cargar en la página"}
             </button>
 
-            {cargado !== null && resultado.avisos.length === 0 && (
+            {cargado !== null && cargado.avisos.length === 0 && (
               <p className="mt-2 text-sm text-green-700">
                 ✅ Cargado. Comprueba la tabla y guarda con{" "}
                 <strong>Insertar partidas en la BD</strong>.
@@ -278,18 +389,45 @@ const ImportarRawData = ({
               éste, el panel se desmontaría con los avisos sin que nadie los
               leyera. Se sigue a mano, después de leerlos.
             */}
-            {cargado !== null && resultado.avisos.length > 0 && (
+            {cargado !== null && cargado.avisos.length > 0 && (
               <div className="mt-2 text-sm text-green-700">
                 <p>
                   ✅ Cargado, pero revisa los avisos de arriba antes de guardar.
                 </p>
-                <button
-                  type="button"
-                  className="mt-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
-                  onClick={onSeguir}
-                >
-                  Seguir →
-                </button>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {/*
+                    Se cargó sin personajes porque la lista no estaba: aquí se
+                    puede volver a pedir (ir al paso «Jugadores y orden» a por
+                    🔄 Actualizar jugadores desmontaría este panel) y, cuando llega, volver
+                    a cargar el texto con ellos.
+                  */}
+                  {cargado.personajesSinCatalogo > 0 && recargableConPersonajes === null && (
+                    <button
+                      type="button"
+                      className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 disabled:opacity-60"
+                      onClick={onReintentarCatalogo}
+                      disabled={!catalogoFallido}
+                    >
+                      {catalogoFallido ? "🔄 Reintentar la lista" : "Cargando la lista…"}
+                    </button>
+                  )}
+                  {recargableConPersonajes !== null && (
+                    <button
+                      type="button"
+                      className="px-4 py-2 text-sm font-medium text-white bg-green-700 rounded-lg hover:bg-green-800"
+                      onClick={() => aplicar(recargableConPersonajes)}
+                    >
+                      Volver a cargar con los personajes
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                    onClick={onSeguir}
+                  >
+                    Seguir →
+                  </button>
+                </div>
               </div>
             )}
           </>

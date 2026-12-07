@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import catalogoPersonajes from "./plugins/catalogoPersonajes";
 
 /**
  * Configuración de los tests.
@@ -15,6 +16,9 @@ import { defineConfig } from "vitest/config";
  * prueba se compila igual que lo que se despliega.
  */
 export default defineConfig({
+  // Sólo para que se resuelva `virtual:catalogo-personajes` (lo importa
+  // src/data/catalogo.ts). Sin servidor: los tests no leen el Excel por ahí.
+  plugins: [catalogoPersonajes({ servidor: false })],
   test: {
     // No hay tests de componentes, así que no hace falta jsdom. Si algún día se
     // añaden, esto pasa a "jsdom" y hay que instalar `jsdom` y

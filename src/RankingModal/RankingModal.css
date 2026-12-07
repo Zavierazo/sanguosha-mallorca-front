@@ -5,7 +5,7 @@
  * - Móvil (< 640px, el `sm` de Tailwind): pantalla completa.
  * - Escritorio: recuadro centrado.
  * - En los dos: cabecera y pie fijos, y sólo el cuerpo hace scroll, para que
- *   Submit/Cancel y los errores de validación estén siempre a la vista.
+ *   los botones del pie y los errores de validación estén siempre a la vista.
  *
  * Las clases de react-modal se pasan desde Ranking.tsx (className y
  * overlayClassName). Al pasarlas, react-modal deja de poner sus estilos en

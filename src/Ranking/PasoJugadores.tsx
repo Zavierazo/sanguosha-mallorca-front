@@ -30,6 +30,8 @@ interface PasoJugadoresProps {
   onContinuarTorneo: () => void;
   /** Se están leyendo las rondas del torneo: el botón espera. */
   cargandoTorneo: boolean;
+  /** La última lectura de las rondas del torneo falló (se vuelve a pulsar 🏆). */
+  errorTorneo: { torneoId: string; detalle: string } | null;
   hayJugadores: boolean;
   onSiguiente: () => void;
 }
@@ -56,6 +58,7 @@ const PasoJugadores = ({
   torneoActivo,
   onContinuarTorneo,
   cargandoTorneo,
+  errorTorneo,
   hayJugadores,
   onSiguiente,
 }: PasoJugadoresProps) => (
@@ -185,6 +188,17 @@ const PasoJugadores = ({
           </button>
         )}
       </>
+    )}
+    {errorTorneo && (
+      <div role="alert" className="mt-2 text-sm text-red-700">
+        <p>
+          No se han podido leer las rondas del torneo {errorTorneo.torneoId}. Vuelve a
+          pulsar <strong>🏆 Continue Tournament</strong>.
+        </p>
+        {errorTorneo.detalle && (
+          <p className="mt-1 text-xs opacity-75">Detalle: {errorTorneo.detalle}</p>
+        )}
+      </div>
     )}
     <div className="mt-3">
       <button

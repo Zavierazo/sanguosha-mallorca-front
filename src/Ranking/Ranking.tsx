@@ -17,10 +17,12 @@ import {
   marcarGuardadas,
   playerScoreVacio,
   puntuacionesDesdeRawData,
+  rondaGuardada,
 } from "./rawDataPantalla";
 import { NIVELES_PARTIDA } from "./niveles";
 import {
   calcularAvisoNivel,
+  indiceNiveles,
   nivelAutomaticoMesa,
   valoresInicialesRonda,
 } from "./datosRonda";
@@ -61,6 +63,7 @@ import {
   type Personaje,
   type PlayerLevel,
 } from "../data";
+import { cargarPersonajes } from "../data/catalogo";
 import type { GameScore, PlayerScore, TournamentData } from "./tipos";
 import {
   escribirCacheJugadores,
@@ -89,19 +92,13 @@ const SCORING_SYSTEM = "2024-01-01";
  * por el mismo índice). Se escriben siempre con `guardarJuntas`, nunca con un
  * setter suelto: así, si el navegador no deja guardar, no queda una a medias.
  *
- * `-v2` desde que el nivel y el ranked son de cada ronda (van en GameScore).
- * Lo guardado con `-v1` se abandona sin convertir: el cambio se desplegó con
- * la web en mantenimiento y todo el mundo empezó de cero. Por lo mismo ya no
- * se usan `gameLevel-v1`, `gameLevelElegidoAMano-v1` ni `isRanked-v1`.
- *
- * `-v3` desde que el personaje se guarda por carta (PlayerScore.excelIdPersonaje,
- * BD/migration/pg/24), y `-v4` desde que es por `excelId`. Las dos claves de
- * puntuaciones cambian siempre juntas de versión, para que playerScores y
- * gameScores no se desalineen.
+ * Las tres cambian juntas de versión cuando cambia la forma de lo guardado
+ * (./tipos.ts). Lo de una versión anterior se abandona sin convertir: se
+ * publica con la web en mantenimiento, sin partidas a medias.
  */
-const CLAVE_JUGADORES = "playerChoice-v1";
-const CLAVE_PUNTUACIONES = "playerScore-v4";
-const CLAVE_RONDAS = "gameScore-v4";
+const CLAVE_JUGADORES = "playerChoice-v2";
+const CLAVE_PUNTUACIONES = "playerScore-v5";
+const CLAVE_RONDAS = "gameScore-v5";
 
 const MENSAJE_SIN_ALMACENAMIENTO =
   "No se ha podido guardar en este navegador (almacenamiento lleno o bloqueado): la pantalla no ha cambiado.";
@@ -139,9 +136,10 @@ const Ranking = () => {
   /*
    * Una única instancia de useAuth() para toda la pantalla. La comparten la
    * cabecera (SesionOrganizador), el bloque de guardar (GuardarPartida) y el
-   * modal de ronda (su botón de Telegram). Elevarla aquí evita dos
-   * suscripciones a la sesión y dos llamadas a soy_organizador(); no se usa un
-   * contexto porque los consumidores son hijos directos.
+   * paso de la mesa (MesaDeRonda, que la publica en Telegram). Elevarla aquí
+   * evita varias suscripciones a la sesión y varias llamadas a
+   * soy_organizador(); no se usa un contexto porque los consumidores son
+   * hijos directos.
    */
   const auth = useAuth();
 
@@ -198,19 +196,10 @@ const Ranking = () => {
    */
   const [errorDatos, setErrorDatos] = useState<string | null>(null);
   /**
-   * Recarga jugadores, niveles y torneos.
+   * El catálogo de personajes (de characters.xlsm, convertido al compilar: ver
+   * ../data/catalogo.ts), o null mientras no haya llegado.
    *
-   * Las tres consultas son independientes, así que van en paralelo. Cada una
-   * reintenta por su cuenta (ver src/data/index.ts); si alguna acaba fallando,
-   * `Promise.all` rechaza y se enseña el aviso con el botón de reintentar. No se
-   * aplican resultados parciales a propósito: media pantalla con datos nuevos y
-   * media con los viejos es difícil de interpretar cuando lo que se va a hacer
-   * con ellos es guardar puntuaciones.
-   */
-  /**
-   * El catálogo de characters.xlsm, o null mientras no haya llegado.
-   *
-   * Va aparte del `Promise.all` de abajo a propósito: es un dato opcional (el
+   * Va aparte del `Promise.all` de `refrescarDatos` a propósito: es un dato opcional (el
    * personaje se puede dejar en blanco), y si su lectura falla no tiene que
    * tumbar niveles y torneos, que sí son necesarios para guardar. Sin catálogo
    * el campo del modal sale deshabilitado y lo dice.
@@ -221,6 +210,13 @@ const Ranking = () => {
    * devuelve el de la pestaña.
    */
   const [personajes, setPersonajes] = useState<Personaje[] | null>(null);
+  /**
+   * La última descarga del catálogo falló (y no hay otra en curso). Lo usa el
+   * panel de importar Raw Data, que espera a la lista para no perder los
+   * personajes del texto: así sabe cuándo dejar de esperar y ofrecer
+   * reintentar o cargar sin ellos.
+   */
+  const [catalogoFallido, setCatalogoFallido] = useState<boolean>(false);
   const montado = useRef(false);
   useEffect(() => {
     montado.current = true;
@@ -229,13 +225,14 @@ const Ranking = () => {
     };
   }, []);
   const cargarCatalogo = useCallback(() => {
-    import("../data/personajes")
-      .then(({ cargarPersonajes }) => cargarPersonajes())
+    setCatalogoFallido(false);
+    cargarPersonajes()
       .then((lista) => {
         if (montado.current) setPersonajes(lista);
       })
       .catch((error) => {
         console.error("No se ha podido cargar el catálogo de personajes:", error);
+        if (montado.current) setCatalogoFallido(true);
       });
   }, []);
 
@@ -253,6 +250,16 @@ const Ranking = () => {
   }, []);
   useEffect(() => cancelarTemporizadorHecho, [cancelarTemporizadorHecho]);
 
+  /**
+   * Recarga jugadores, niveles y torneos (y reintenta el catálogo).
+   *
+   * Las tres consultas son independientes, así que van en paralelo. Cada una
+   * reintenta por su cuenta (ver src/data/index.ts); si alguna acaba fallando,
+   * `Promise.all` rechaza y se enseña el aviso con el botón de reintentar. No se
+   * aplican resultados parciales a propósito: media pantalla con datos nuevos y
+   * media con los viejos es difícil de interpretar cuando lo que se va a hacer
+   * con ellos es guardar puntuaciones.
+   */
   const refrescarDatos = useCallback(async () => {
     cancelarTemporizadorHecho();
     setUpdateStatus("updating");
@@ -277,7 +284,8 @@ const Ranking = () => {
         setCacheJugadores(cache);
       }
 
-      setPlayerLevels(new Map(niveles.map((nivel) => [nivel.nombre, nivel])));
+      // Por nombre sin mayúsculas, como el citext de la BD (ver indiceNiveles).
+      setPlayerLevels(indiceNiveles(niveles));
       setTournamentsData(torneos);
 
       setErrorDatos(null);
@@ -389,7 +397,7 @@ const Ranking = () => {
       : null;
 
   /**
-   * La Mesa compartida de cada ronda (paso 3), por número de ronda. Guardada
+   * La Mesa compartida de cada ronda (paso «Mesa de la ronda»), por número de ronda. Guardada
    * en el navegador porque lleva la `claveHost`, lo único que deja leer los
    * stealth sin revelar al cerrar la ronda. Se vacía al cambiar los jugadores;
    * si sólo cambia el orden, `mesaVigente` la deja de dar por buena.
@@ -397,7 +405,8 @@ const Ranking = () => {
   const [mesasRonda, setMesasRonda] = useLocalStorage<MesasPorRonda>("mesasRonda-v1", {});
 
   /**
-   * La ronda con la que trabaja el asistente (pasos 3 y 4): siempre la
+   * La ronda con la que trabaja el asistente (pasos «Mesa de la ronda» y
+   * «Cerrar la ronda»): siempre la
    * siguiente a la última con puntuación. Derivada y no estado, para que ningún
    * camino (nueva partida, importar, Continue Tournament, Submit) tenga que
    * acordarse de ponerla. null: ya están todas apuntadas.
@@ -468,20 +477,17 @@ const Ranking = () => {
   /**
    * Trae las partidas ya jugadas de un torneo, para pintarlas y continuarlo.
    *
-   * Devuelve null si no se pudo leer. La pantalla lo trata como "no hay nada
-   * que importar" y sigue funcionando en modo manual, que es el comportamiento
-   * que ya tenía.
+   * `rondas` es null si no se pudo leer, y entonces `error` dice por qué. La
+   * pantalla no cambia y el fallo sale junto al botón (`errorTorneo`), no en
+   * el aviso rojo general: ése habla de jugadores, niveles y torneos, y su
+   * Reintentar no repite esta lectura.
    */
   const fetchTournamentData = useCallback(async (torneoId: string) => {
     try {
-      return await datos.fetchTournamentRounds(torneoId);
+      return { rondas: await datos.fetchTournamentRounds(torneoId), error: null };
     } catch (error) {
       console.error("No se han podido leer las partidas del torneo:", error);
-      // Antes esto sólo iba a la consola y el botón morado no hacía nada
-      // visible. Ahora sale el aviso: importar las rondas ya jugadas y no
-      // conseguirlo cambia lo que hay que hacer después.
-      setErrorDatos(describeError(error));
-      return null;
+      return { rondas: null, error: describeError(error) };
     }
   }, []);
 
@@ -494,9 +500,18 @@ const Ranking = () => {
    */
   const peticionTorneo = useRef(0);
   const [cargandoTorneo, setCargandoTorneo] = useState<boolean>(false);
+  /**
+   * La última lectura de Continue Tournament falló: lo pinta una línea roja
+   * bajo el botón (decisión del cliente: sin botón propio, se vuelve a pulsar
+   * el mismo). Se borra al volver a pulsarlo y al cambiar la mesa.
+   */
+  const [errorTorneo, setErrorTorneo] = useState<{ torneoId: string; detalle: string } | null>(
+    null
+  );
   const cancelarContinuarTorneo = useCallback(() => {
     peticionTorneo.current += 1;
     setCargandoTorneo(false);
+    setErrorTorneo(null);
   }, []);
 
   function handleTournamentOrder() {
@@ -508,6 +523,24 @@ const Ranking = () => {
       return;
     }
 
+    // Las rondas del torneo sustituyen a las de la pantalla. Las ya guardadas o
+    // importadas (`imported`) no se pierden, pero las apuntadas sin guardar sí:
+    // como al cambiar los jugadores, se pregunta antes. Si se cancela no se lee
+    // nada ni cambia nada.
+    const sinGuardar = playerScores.filter((r) => r?.some((p) => p?.role && !p.imported)).length;
+    if (
+      sinGuardar > 0 &&
+      !window.confirm(
+        `Continuar el torneo ${activeTournament.torneoId} sustituye ${
+          sinGuardar === 1
+            ? "la ronda apuntada sin guardar"
+            : `las ${sinGuardar} rondas apuntadas sin guardar`
+        } por las del torneo. Si no la${sinGuardar === 1 ? "" : "s"} has guardado, copia antes el Raw Data (paso Guardar). ¿Seguir?`
+      )
+    ) {
+      return;
+    }
+
     // El orden del torneo con la grafía de la mesa: la mesa casa con el torneo
     // sin mayúsculas (claveDeMesa), y un `includes` exacto dejaría fuera a quien
     // esté escrito de otra forma.
@@ -515,14 +548,18 @@ const Ranking = () => {
     const tournamentOrder = ordenDelTorneo(activeTournament.jugadoresOrdenOriginal, playerChoice);
     const mia = ++peticionTorneo.current;
     setCargandoTorneo(true);
+    setErrorTorneo(null);
 
     // Nada cambia hasta que llegan las rondas (ver ./continuarTorneo.ts): si la
-    // lectura falla, sale el aviso y la pantalla sigue como estaba, sin el
-    // torneo apuntado; basta con volver a pulsar.
-    void fetchTournamentData(torneoId).then((tournamentData) => {
+    // lectura falla, sale la línea roja bajo el botón y la pantalla sigue como
+    // estaba, sin el torneo apuntado; basta con volver a pulsar.
+    void fetchTournamentData(torneoId).then(({ rondas: tournamentData, error }) => {
       if (mia !== peticionTorneo.current) return;
       setCargandoTorneo(false);
-      if (tournamentData === null) return;
+      if (tournamentData === null) {
+        setErrorTorneo({ torneoId, detalle: error ?? "" });
+        return;
+      }
 
       const importadas =
         tournamentData.size > 0 ? rondasDeTorneo(tournamentData, tournamentOrder) : null;
@@ -669,8 +706,8 @@ const Ranking = () => {
       setMesasRonda({});
       // Un Raw Data trae las rondas ya jugadas: lo normal es revisar y guardar.
       // Si quedan rondas por jugar, se sigue desde la mesa de la siguiente.
-      // Con avisos, el asistente se queda aquí: el paso 0 se desmonta al
-      // plegarse y nadie vería que, p. ej., los personajes no han entrado.
+      // Con avisos, el asistente se queda aquí: el paso «Empezar» se desmonta
+      // al plegarse y nadie vería que, p. ej., los personajes no han entrado.
       // ImportarRawData ofrece entonces "Seguir →" (`seguirTrasImportar`).
       if (avisos.length === 0) setPaso(pasoTrasImportar(scores));
       return true;
@@ -687,7 +724,15 @@ const Ranking = () => {
   );
 
   const handleGuardado = useCallback(
-    (resultado: CrearTorneoResultado, sinCambios: boolean) => {
+    (
+      resultado: CrearTorneoResultado,
+      { sinCambios, mismoDestino }: { sinCambios: boolean; mismoDestino: boolean }
+    ) => {
+      // Si mientras se guardaba se cambió la mesa o el torneo de destino (otros
+      // jugadores, otro Raw Data), ese torneo es de la mesa de antes: apuntarlo
+      // mandaría las rondas de ésta como su continuación. GuardarPartida lo
+      // avisa en amarillo.
+      if (!mismoDestino) return;
       // Apuntar el torneo recién creado para que las rondas siguientes se
       // añadan a él en lugar de abrir otro. Es lo que antes había que copiar a
       // mano en "Continuación de torneo".
@@ -720,21 +765,34 @@ const Ranking = () => {
       (r) => baseDeRonda(playerChoice, playerScores[r - 1], gameScores[r - 1]),
       new Date()
     );
-    if (ronda !== null && ronda >= 1 && ronda <= playerChoice.length) {
+    if (
+      ronda !== null &&
+      ronda >= 1 &&
+      ronda <= playerChoice.length &&
+      !rondaGuardada(playerScores[ronda - 1])
+    ) {
       setCurrentRound(ronda);
       setIsOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sólo al montar (ver arriba): con dependencias, cada cambio de la mesa reabriría el modal
   }, []);
 
+  /**
+   * Una ronda ya guardada en la base de datos no se abre: reapuntarla la
+   * volvería a enviar (Submit le quita la marca) y la base de datos rechazaría
+   * el guardado entero. La tabla ya deshabilita su «+»; esto cubre cualquier
+   * otro camino.
+   */
   function openModal(round: number) {
+    if (rondaGuardada(playerScores[round - 1])) return;
     setCurrentRound(round);
     setIsOpen(true);
   }
 
   function closeModal() {
-    // Cancel y clic fuera: el borrador de la ronda se conserva (reabrirla lo
-    // recupera), pero ya no se reabre solo al recargar.
+    // Save & Close, clic fuera, Escape y, tras apuntar la ronda, Submit. El
+    // borrador de la ronda se conserva (reabrirla lo recupera; Submit lo borra
+    // después por su cuenta), pero ya no se reabre solo al recargar.
     escribirBorradores(cerrado(leerBorradores()));
     setCurrentRound(0);
     setIsOpen(false);
@@ -764,9 +822,9 @@ const Ranking = () => {
         newPlayerScores.push(player.map(() => playerScoreVacio()));
       }
     }
-    // gameScores puede ser más corto que playerScores (datos de antes, o una
-    // importación): se alarga por separado para que el ganador, el nivel y el
-    // ranked de esta ronda no se pierdan.
+    // gameScores se alarga por su cuenta y no según la longitud de
+    // playerScores: si alguna vez no midieran lo mismo, el ganador, el nivel y
+    // el ranked de esta ronda no se perderían.
     while (newGameScores.length < currentRound) {
       newGameScores.push(gameScoreVacio());
     }
@@ -856,8 +914,11 @@ const Ranking = () => {
     );
   }
 
+  /** Las rondas con algo apuntado (guardadas o no). */
+  const rondasApuntadas = () => playerScores.filter((r) => r?.some((p) => p?.role)).length;
+
   /**
-   * El selector de jugadores ha cambiado (paso 1): es otra mesa, así que se
+   * El selector de jugadores ha cambiado (paso «Jugadores y orden»): es otra mesa, así que se
    * vacían las rondas y se olvida todo lo que era de la anterior.
    */
   function cambiarJugadores(selectedValues: string[]) {
@@ -865,7 +926,7 @@ const Ranking = () => {
     // rondas sin preguntar (con el asistente se vuelve a menudo a este paso).
     // Si se cancela no cambia nada: el selector es controlado y vuelve solo a
     // la mesa de antes.
-    const apuntadas = playerScores.filter((r) => r?.some((p) => p?.role)).length;
+    const apuntadas = rondasApuntadas();
     if (
       apuntadas > 0 &&
       !window.confirm(
@@ -876,7 +937,59 @@ const Ranking = () => {
     ) {
       return;
     }
+    ponerJugadores(selectedValues);
+  }
 
+  /**
+   * «🆕 Nueva partida»: empezar de cero, también sin jugadores (decisión del
+   * cliente). Antes sólo pasaba al paso siguiente, y con los mismos jugadores
+   * de la semana anterior lo nuevo se guardaba como continuación del torneo
+   * viejo, con su descripción.
+   *
+   * Pregunta si hay algo que perder. Vacía también los borradores del modal:
+   * con la misma mesa, el borrador a medias de una ronda reaparecería en la
+   * misma ronda de la partida nueva.
+   */
+  function empezarNuevaPartida() {
+    const apuntadas = rondasApuntadas();
+    const sinGuardar = playerScores.filter((r) => r?.some((p) => p?.role && !p.imported)).length;
+    const hayAlgo =
+      playerChoice.length > 0 ||
+      apuntadas > 0 ||
+      String(lastTorneoId ?? "").trim() !== "" ||
+      String(gameDescription ?? "").trim() !== "";
+    if (
+      hayAlgo &&
+      !window.confirm(
+        `¿Empezar una partida nueva? Se vacían los jugadores, la tabla${
+          apuntadas === 0
+            ? ""
+            : apuntadas === 1
+              ? " (1 ronda apuntada)"
+              : ` (${apuntadas} rondas apuntadas)`
+        }, «Continuación de torneo», la descripción y las mesas de las rondas.${
+          sinGuardar === 0
+            ? ""
+            : sinGuardar === 1
+              ? " Hay 1 ronda sin guardar: si la quieres, copia antes el Raw Data (paso Guardar)."
+              : ` Hay ${sinGuardar} rondas sin guardar: si las quieres, copia antes el Raw Data (paso Guardar).`
+        }`
+      )
+    ) {
+      return;
+    }
+    if (!ponerJugadores([])) return;
+    setGameDescription("");
+    escribirBorradores(null);
+    setPaso(1);
+  }
+
+  /**
+   * Pone otra mesa de jugadores, con las rondas vacías, y olvida lo que era de
+   * la anterior. Sin preguntar: eso lo hace quien la llama. Devuelve si se ha
+   * podido guardar; si no, no cambia nada.
+   */
+  function ponerJugadores(selectedValues: string[]): boolean {
     if (
       !guardarPartidaEnCurso({
         jugadores: selectedValues,
@@ -886,7 +999,7 @@ const Ranking = () => {
         rondas: Array.from({ length: selectedValues.length }, gameScoreVacio),
       })
     ) {
-      return;
+      return false;
     }
     // Una lectura de Continue Tournament en vuelo era para la mesa de antes.
     cancelarContinuarTorneo();
@@ -917,6 +1030,7 @@ const Ranking = () => {
     setLastTorneoId("");
     // Las mesas compartidas eran de otra mesa de jugadores.
     setMesasRonda({});
+    return true;
   }
 
   const hayJugadores = playerChoice.length >= 5 && playerChoice.length <= 10;
@@ -935,8 +1049,8 @@ const Ranking = () => {
   const todasApuntadas = hayJugadores && rondaPendiente === null && (
     <div className="text-sm text-gray-700">
       <p className="mb-2">
-        Todas las rondas están apuntadas. Para corregir una, usa el «+» de su fila
-        en la tabla.
+        Todas las rondas están apuntadas. Para corregir una que aún no esté
+        guardada, usa el «+» de su fila en la tabla.
       </p>
       <button
         type="button"
@@ -1006,7 +1120,6 @@ const Ranking = () => {
           partidas={datosPartidas.partidas}
           rondasIncompletas={datosPartidas.incompletas}
           personajesSinResolver={sinResolver}
-          catalogoCargado={personajes !== null}
           catalogo={personajes}
           onGuardado={handleGuardado}
         />
@@ -1047,13 +1160,14 @@ const Ranking = () => {
           <StepButton onClick={() => setPaso(0)}>Empezar: nueva partida o importar</StepButton>
           <StepContent>
             <p className="mb-2 text-sm text-gray-700">
-              Una partida nueva se monta eligiendo los jugadores. Si alguien te ha
-              pasado el Raw Data de una partida, impórtalo y revisa la tabla.
+              🆕 Nueva partida vacía la mesa y pasa a elegir los jugadores. Si
+              alguien te ha pasado el Raw Data de una partida, impórtalo y revisa
+              la tabla.
             </p>
             <button
               type="button"
               className="mb-2 px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
-              onClick={() => setPaso(1)}
+              onClick={empezarNuevaPartida}
             >
               🆕 Nueva partida
             </button>
@@ -1066,6 +1180,8 @@ const Ranking = () => {
               sistemaEsperado={SCORING_SYSTEM}
               nivelesValidos={NIVELES_PARTIDA}
               personajes={personajes}
+              catalogoFallido={catalogoFallido}
+              onReintentarCatalogo={cargarCatalogo}
               hayDatos={filasParaBD.length > 0}
               onImportar={importarRawData}
               onSeguir={() => setPaso(pasoTrasImportar(playerScores))}
@@ -1092,6 +1208,7 @@ const Ranking = () => {
               torneoActivo={activeTournament}
               onContinuarTorneo={handleTournamentOrder}
               cargandoTorneo={cargandoTorneo}
+              errorTorneo={errorTorneo}
               hayJugadores={hayJugadores}
               onSiguiente={() => setPaso(2)}
             />
@@ -1158,7 +1275,7 @@ const Ranking = () => {
                   Al acabar la partida, marca el rol de cada jugador, quién sigue vivo
                   y el bando ganador.
                   {mesaDeLaRonda
-                    ? " Los personajes y el rey vienen de la mesa compartida."
+                    ? " El rey, los personajes y quién murió vienen de la mesa compartida, y al terminar la partida también los roles y el ganador."
                     : " Esta ronda no tiene mesa compartida: los personajes se apuntan en el formulario."}
                 </p>
                 <button

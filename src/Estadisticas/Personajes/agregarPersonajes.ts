@@ -206,7 +206,7 @@ export function indexarCatalogo(catalogo: readonly Personaje[]): IndiceCatalogo 
   const porExcelId = new Map<number, Personaje>();
   const porNombre = new Map<string, Personaje>();
   for (const p of catalogo) {
-    if (p.excelId !== undefined) porExcelId.set(p.excelId, p);
+    porExcelId.set(p.excelId, p);
     const clave = p.nombre.trim().toLowerCase();
     if (!porNombre.has(clave)) porNombre.set(clave, p);
   }

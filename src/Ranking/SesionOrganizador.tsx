@@ -8,14 +8,13 @@ interface SesionOrganizadorProps {
 /**
  * La sesión de organizador, en la cabecera de Ranking.
  *
- * Antes esta UI vivía dentro de GuardarPartida, al final de la página: no se
- * entraba con Google hasta llegar a "Guardar en la base de datos". Se ha subido
- * aquí para que el usuario pueda estar ya identificado cuando abre el modal de
- * ronda, donde el botón de Telegram publica directamente si es organizador.
+ * Está arriba, y no junto a "Guardar en la base de datos", para que el usuario
+ * pueda estar ya identificado al crear la mesa de la ronda (MesaDeRonda), que
+ * la publica en el grupo de Telegram si es organizador.
  *
  * No tiene estado propio: `auth` lo mantiene una única instancia de useAuth()
- * en Ranking, que se comparte con GuardarPartida y el modal. Así hay una sola
- * suscripción a la sesión y una sola llamada a soy_organizador().
+ * en Ranking, que se comparte con GuardarPartida y MesaDeRonda. Así hay una
+ * sola suscripción a la sesión y una sola llamada a soy_organizador().
  *
  * Si Supabase no está configurado en el despliegue no se pinta nada: el aviso de
  * que faltan las variables lo da GuardarPartida, junto al bloque de guardar, que

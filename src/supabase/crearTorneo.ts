@@ -1,6 +1,8 @@
 import { getSupabase } from "./client";
 import type { PlayerScore } from "../Ranking/tipos";
 import type { Personaje } from "../data/types";
+import { leerConReintento } from "../data";
+import { fetchAllPages } from "../data/supabaseSource";
 
 /**
  * La carta de personaje tal como la identifica la base de datos: los cinco
@@ -81,9 +83,9 @@ export interface CrearTorneoResultado {
    * true si este mismo envío ya se había guardado antes (la respuesta de aquel
    * intento no llegó): no se ha insertado nada y `torneo_id` es el de
    * entonces. Huella del envío: torneos nuevos desde BD/migration/pg/31 y
-   * continuaciones desde el 32. Ausente con una base de datos anterior al 31.
+   * continuaciones desde el 32.
    */
-  repetido?: boolean;
+  repetido: boolean;
 }
 
 /** Lo que se espera a crear_torneo antes de dar el envío por perdido. */
@@ -208,19 +210,16 @@ export function emparejarFilas(
         rol: score.role as string,
         puntos: score.score,
         ganada: Boolean(score.winner),
-        // `?.trim() || null`: los datos guardados en localStorage antes de que
-        // existiera el campo no lo traen, y una cadena vacía es "sin apuntar".
+        // Una cadena vacía es "sin apuntar", y sin nombre no se guarda la carta.
         personaje: score.personaje?.trim() || null,
-        excelIdPersonaje: score.personaje?.trim() ? score.excelIdPersonaje ?? null : null,
+        excelIdPersonaje: score.personaje?.trim() ? score.excelIdPersonaje : null,
         vive: score.alive !== false,
       }))
   );
 }
 
-type PersonajeConExcelId = Personaje & { excelId: number };
-
 /** La carta de una fila del catálogo: los cinco campos de la clave y su excelID. */
-function cartaDe(personaje: PersonajeConExcelId): CartaPersonaje {
+function cartaDe(personaje: Personaje): CartaPersonaje {
   return {
     codigo: personaje.codigo ?? null,
     servidor: personaje.servidor ?? null,
@@ -231,12 +230,8 @@ function cartaDe(personaje: PersonajeConExcelId): CartaPersonaje {
   };
 }
 
-function porExcelId(catalogo: readonly Personaje[] | null): Map<number, PersonajeConExcelId> {
-  return new Map(
-    (catalogo ?? [])
-      .filter((p): p is PersonajeConExcelId => typeof p.excelId === "number")
-      .map((p) => [p.excelId, p])
-  );
+function porExcelId(catalogo: readonly Personaje[] | null): Map<number, Personaje> {
+  return new Map((catalogo ?? []).map((p) => [p.excelId, p]));
 }
 
 /**
@@ -325,14 +320,23 @@ export async function jugadoresDesconocidos(
 
   if (buscados.length === 0) return [];
 
-  const { data, error } = await getSupabase()
-    .from("v_jugadores")
-    .select("nombre");
-
-  if (error) throw new Error(error.message);
+  // Con el tope de 10 s y el reintento de las demás lecturas: sin tope, con
+  // mala red la petición podía no volver nunca, y GuardarPartida se quedaba
+  // en "Comprobando los nombres…" sin dejar guardar. Por páginas, por el
+  // corte de 1000 filas de PostgREST (hoy son ~180).
+  const filas = await leerConReintento("jugadoresDesconocidos", () =>
+    fetchAllPages((desde, hasta, signal) =>
+      getSupabase()
+        .from("v_jugadores")
+        .select("nombre")
+        .order("id", { ascending: true })
+        .range(desde, hasta)
+        .abortSignal(signal)
+    )
+  );
 
   const conocidos = new Set(
-    (data ?? [])
+    filas
       .map((row) => row.nombre)
       .filter((n): n is string => Boolean(n))
       .map((n) => n.trim().toLocaleLowerCase())
@@ -373,7 +377,7 @@ export interface MuertoAviso {
 export async function avisarPartida(
   torneoId: number,
   partidas: number[],
-  muertos: MuertoAviso[] = []
+  muertos: MuertoAviso[]
 ): Promise<void> {
   const { error } = await getSupabase().functions.invoke("avisar-partida", {
     body: { torneo_id: torneoId, partidas, muertos },

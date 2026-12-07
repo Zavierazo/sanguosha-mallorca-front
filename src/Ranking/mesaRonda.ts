@@ -1,12 +1,15 @@
 /**
  * La Mesa compartida de cada ronda, vista desde Ranking (lógica pura).
  *
- * El host crea una mesa por ronda (paso 3 del asistente) con el rey, el nivel
- * y el ranked; los jugadores eligen allí su personaje; y al cerrar la ronda
- * (paso 4) el modal toma de la mesa el rey, el nivel, el ranked y los
- * personajes. Ver ../Mesa/estadoMesa.ts y BD/migration/pg/27_mesas.sql.
+ * El host crea una mesa por ronda (paso «Mesa de la ronda» del asistente) con
+ * el rey, el nivel y el ranked; los jugadores ponen allí su rol y su
+ * personaje; y al cerrar la ronda (paso «Cerrar la ronda») el modal toma de la
+ * mesa el rey, el nivel, el ranked, los personajes, quién murió y, con la
+ * partida terminada, los roles y el ganador. Ver ../Mesa/estadoMesa.ts y
+ * BD/migration/pg/27_mesas.sql, 33_mesas_final.sql y 34_mesas_rol_offline.sql.
  */
-import type { MesaCompartida, ModoMesa } from "../Mesa/estadoMesa";
+import type { FinalMesa, MesaCompartida } from "../Mesa/estadoMesa";
+import { ROL_DE_ABREVIATURA } from "../RankingModal/puntos";
 import type { PlayerScore } from "./tipos";
 
 /** Lo que Ranking guarda de la mesa de una ronda (`mesasRonda-v1`). */
@@ -14,15 +17,14 @@ export interface MesaRondaGuardada {
   id: string;
   /** Sólo la tiene este navegador: deja leer los stealth sin revelar. */
   claveHost: string;
-  canal: string;
   /** La mesa en el orden de asiento con que se creó. */
   jugadores: string[];
-  /** Con qué se creó: el modal de la ronda nace con ellos. */
+  /**
+   * Con qué se creó: el modal de la ronda nace con ellos. El resto (modo,
+   * espías, canal) se lee de la propia mesa, en vivo.
+   */
   nivel: number;
   isRanked: boolean;
-  creada: string;
-  /** Sin modo (guardadas antes del reparto automático): la compartida. */
-  modo?: ModoMesa;
 }
 
 export type MesasPorRonda = Record<string, MesaRondaGuardada>;
@@ -57,7 +59,9 @@ export function reyPorDefecto(ronda: number, numJugadores: number): number {
  *
  * No es "la primera vacía": un Raw Data de continuación que sólo trae la ronda
  * 2 deja la 1 vacía a propósito (ver importarRawData), y lo que toca es la 3.
- * Para corregir una ronda ya apuntada está el "+" de su fila en la tabla.
+ * Para corregir una ronda ya apuntada está el "+" de su fila en la tabla,
+ * salvo si ya está guardada en la base de datos (`rondaGuardada`): ésa no se
+ * puede corregir desde la web.
  */
 export function siguienteRondaSinEnviar(
   playerScores: readonly (PlayerScore[] | undefined)[],
@@ -87,9 +91,22 @@ export function esUltimaRonda(
   return Math.max(ultimaApuntada, ronda) >= numJugadores;
 }
 
+/**
+ * Cuántos espías se pueden elegir al crear la mesa, o null si el tamaño sólo
+ * tiene un reparto. Son los tamaños con dos filas en `role_distributions` de
+ * la BD (6 y 8); con 9 sólo cabe 1 y con 10 sólo 2. El primero es el de por
+ * defecto. Lo que se elija tiene que poder puntuarse en el modal (`minSpy` /
+ * `maxSpy` de config.ts): lo vigila un test.
+ */
+export function opcionesEspias(numJugadores: number): readonly number[] | null {
+  return numJugadores === 6 || numJugadores === 8 ? [1, 2] : null;
+}
+
 export interface DatosDesdeMesa {
   /** La carta elegida en la mesa, por jugador (sólo los que tienen). */
   excelIds: Record<string, number>;
+  /** Si sigue vivo según la mesa (script 33), por jugador: todos los que están en ella. */
+  vivos: Record<string, boolean>;
   /** El rey de la mesa. */
   rey: string | null;
   /** Jugadores sin carta en la mesa. */
@@ -109,10 +126,12 @@ export function datosDesdeMesa(
 ): DatosDesdeMesa {
   const porNombre = new Map(mesa.asientos.map((a) => [normalizar(a.jugador), a]));
   const excelIds: Record<string, number> = {};
+  const vivos: Record<string, boolean> = {};
   const sinPersonaje: string[] = [];
   const sinDinastia: string[] = [];
   for (const jugador of jugadores) {
     const a = porNombre.get(normalizar(jugador));
+    if (a) vivos[jugador] = !a.muerto;
     if (a?.excelId != null) {
       excelIds[jugador] = a.excelId;
       if (a.esLe && a.dinastia === null) sinDinastia.push(jugador);
@@ -124,7 +143,67 @@ export function datosDesdeMesa(
   const rey = asientoRey
     ? jugadores.find((j) => normalizar(j) === normalizar(asientoRey.jugador)) ?? null
     : null;
-  return { excelIds, rey, sinPersonaje, sinDinastia };
+  return { excelIds, vivos, rey, sinPersonaje, sinDinastia };
+}
+
+/** Un bando ganador, con los nombres del formulario del modal. */
+export type GanadorRonda = "King" | "Rebel" | "Spy";
+
+export interface DatosFinalesDesdeMesa {
+  /** El rol de cada jugador que lo tiene en la mesa (King, Loyalist, Rebel, Spy). */
+  roles: Record<string, string>;
+  /** El bando ganador, si se puede deducir. */
+  ganador: GanadorRonda | null;
+  /** Por qué no se ha podido deducir el ganador, si hay que decirlo. */
+  avisoGanador: string | null;
+}
+
+/**
+ * Los roles y el ganador que el modal toma de la mesa al terminar la partida.
+ * Con la partida sin terminar (o sin respuesta de leer_final_mesa), nada.
+ *
+ * El ganador sale de quién queda vivo, como en el juego:
+ *   - el Rey vivo (la BD sólo da la partida por terminada así si no queda
+ *     ningún rebelde ni espía vivo): gana el Rey;
+ *   - el Rey muerto y un único vivo que es espía: gana el espía;
+ *   - el Rey muerto en cualquier otro caso: ganan los rebeldes;
+ *   - el Rey muerto y un único vivo sin rol en la mesa: no se sabe (puede
+ *     ser el espía) y se avisa.
+ * Se empareja por nombre, como `datosDesdeMesa`.
+ */
+export function datosFinalesDesdeMesa(
+  mesa: MesaCompartida,
+  final: FinalMesa | null,
+  jugadores: readonly string[]
+): DatosFinalesDesdeMesa {
+  const nada: DatosFinalesDesdeMesa = { roles: {}, ganador: null, avisoGanador: null };
+  if (!final?.terminada) return nada;
+  const nombreDe = (a: { jugador: string }) =>
+    jugadores.find((j) => normalizar(j) === normalizar(a.jugador)) ?? null;
+  const rolDe = new Map(final.roles.map((r) => [r.posicion, r.rol] as const));
+  const roles: Record<string, string> = {};
+  for (const a of mesa.asientos) {
+    const nombre = nombreDe(a);
+    const rol = rolDe.get(a.posicion);
+    if (nombre && rol) roles[nombre] = ROL_DE_ABREVIATURA[rol];
+  }
+  const rey = mesa.asientos.find((a) => a.posicion === mesa.rey);
+  const vivos = mesa.asientos.filter((a) => !a.muerto);
+  if (rey && !rey.muerto) return { roles, ganador: "King", avisoGanador: null };
+  if (vivos.length === 0) {
+    return { roles, ganador: null, avisoGanador: "En la mesa no queda nadie vivo: revisa los muertos." };
+  }
+  if (vivos.length > 1) return { roles, ganador: "Rebel", avisoGanador: null };
+  const ultimo = rolDe.get(vivos[0].posicion);
+  if (ultimo === "A") return { roles, ganador: "Spy", avisoGanador: null };
+  if (ultimo) return { roles, ganador: "Rebel", avisoGanador: null };
+  return {
+    roles,
+    ganador: null,
+    avisoGanador:
+      `${nombreDe(vivos[0]) ?? vivos[0].jugador} es el único vivo y no tiene rol en la mesa: ` +
+      "no se sabe si ganan los rebeldes o el espía. Márcalo tú.",
+  };
 }
 
 /** Los pasos del asistente de Ranking. */

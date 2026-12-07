@@ -20,7 +20,7 @@ export const FONDOS: readonly FondoMesa[] = [{ id: "ol_bg", fichero: "ol_bg.jpg"
 
 export const CLAVE_FONDO = "mesaFondo-v1";
 
-/** Relativa, como IMAGEN_ROL: /mesa está en la raíz, así que resuelve a /img/... */
+/** Relativa (sin `/` delante): /mesa está en la raíz, así que resuelve a /img/... */
 export function urlFondo(fondo: FondoMesa): string {
   return `${CARPETA_FONDOS}/${fondo.fichero}`;
 }

@@ -21,6 +21,9 @@
     "jsx": "react-jsx"
   },
   "include": [
-    "src"
+    "src",
+    "plugins",
+    "vite.config.ts",
+    "vitest.config.ts"
   ]
 }

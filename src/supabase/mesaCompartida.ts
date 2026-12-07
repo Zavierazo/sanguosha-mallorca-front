@@ -1,6 +1,8 @@
 /**
- * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql y, para el
- * reparto automático, 29_mesas_reparto.sql).
+ * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql; el modo
+ * automático y sus mazos, 29_mesas_reparto.sql; espías, muertos y fin de
+ * partida, 33_mesas_final.sql; los roles puestos por cada jugador, la mano
+ * (`leer_mano`), "Tu personaje" y el reinicio, 34_mesas_rol_offline.sql).
  *
  * Todo pasa por RPC: las tablas viven en el esquema `private` y nadie de la
  * API las ve. Las funciones no piden sesión (confianza total: cualquiera con el
@@ -14,43 +16,99 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { getSupabase } from "./client";
 import {
+  parsearFinalMesa,
+  parsearMano,
   parsearMesa,
-  parsearMiReparto,
+  type FinalMesa,
+  type ManoMesa,
   type MesaCompartida,
-  type MiReparto,
   type ModoMesa,
+  type RolElegible,
 } from "../Mesa/estadoMesa";
 import type { DinastiaLE } from "../Mesa/dinastias";
 
 /** Mismo tope que la capa de lectura (../data/supabaseSource.ts). */
 const TIMEOUT_MS = 10_000;
 
+interface ErrorRpc {
+  message: string;
+  /** El SQLSTATE de un `raise exception`, `PGRST…` de PostgREST, o "" sin red. */
+  code?: string;
+}
+
 interface RespuestaRpc<T> {
   data: T | null;
-  error: { message: string } | null;
+  error: ErrorRpc | null;
+  /** 0 cuando no hubo respuesta (fallo de `fetch`). */
+  status?: number;
+}
+
+/**
+ * La BD no ha respondido a tiempo: no se sabe si la escritura llegó. Distinto
+ * de un rechazo de la BD (`MesaRechazoError`), para que el panel no diga "tu
+ * rol no cabe" cuando lo que falla es la red.
+ */
+export class MesaSinRespuestaError extends Error {}
+
+/**
+ * Sin conexión: la petición no tuvo respuesta (sin cobertura, cambio de red).
+ * Tampoco se sabe si la BD llegó a recibirla, así que es un caso de
+ * `MesaSinRespuestaError`.
+ */
+export class MesaSinConexionError extends MesaSinRespuestaError {}
+
+/** La BD ha rechazado la operación. El mensaje es el suyo (en español). */
+export class MesaRechazoError extends Error {
+  /** El SQLSTATE: 22023 (no cumple una regla), 23505 (ya está), P0002 (no existe)... */
+  readonly codigo: string;
+  constructor(mensaje: string, codigo: string) {
+    super(mensaje);
+    this.codigo = codigo;
+  }
+}
+
+/**
+ * El error que lanza una RPC de la mesa. postgrest-js no lanza: un fallo de
+ * `fetch` llega como `status: 0` con `code: ""` y un mensaje en inglés
+ * ("TypeError: Failed to fetch"), y un `raise exception` de la BD con su
+ * SQLSTATE (5 caracteres) en `code`. El aborto por tope llega también como
+ * `status: 0`, y se reconoce por la señal (ver la nota de fetchAllPages).
+ */
+export function errorDeRpc(
+  error: ErrorRpc,
+  status: number | undefined,
+  abortado: boolean
+): Error {
+  if (abortado) {
+    return new MesaSinRespuestaError(
+      `La base de datos no ha respondido en ${TIMEOUT_MS / 1000} s.`
+    );
+  }
+  if (status === 0) {
+    return new MesaSinConexionError(
+      "No hay conexión con la base de datos: comprueba la red y vuelve a intentarlo."
+    );
+  }
+  if (typeof error.code === "string" && /^[0-9A-Z]{5}$/.test(error.code)) {
+    return new MesaRechazoError(error.message, error.code);
+  }
+  return new Error(error.message);
 }
 
 async function llamar<T>(
   ejecutar: (signal: AbortSignal) => PromiseLike<RespuestaRpc<T>>
 ): Promise<T | null> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
-  const { data, error } = await ejecutar(signal);
-  if (error) {
-    // El aborto por tope no lanza: llega como error. Se reconoce por la señal
-    // (ver la nota de fetchAllPages).
-    if (signal.aborted) {
-      throw new Error(`La base de datos no ha respondido en ${TIMEOUT_MS / 1000} s.`);
-    }
-    throw new Error(error.message);
-  }
+  const { data, error, status } = await ejecutar(signal);
+  if (error) throw errorDeRpc(error, status, signal.aborted);
   return data;
 }
 
+/** Lo que Ranking guarda de la mesa recién creada (el resto se lee de la mesa). */
 export interface MesaCreada {
   id: string;
+  /** Sólo la tiene el navegador que la creó: deja leer los stealth sin revelar. */
   claveHost: string;
-  canal: string;
-  modo: ModoMesa;
 }
 
 export interface DatosNuevaMesa {
@@ -64,6 +122,11 @@ export interface DatosNuevaMesa {
   torneoId: number | null;
   /** Sin modo: la compartida. Con "automatico" hacen falta los dos mazos. */
   modo?: ModoMesa;
+  /**
+   * Cuántos espías hay (6 y 8 jugadores: 1 o 2). Sin él, la BD pone el
+   * reparto de menos espías (script 33).
+   */
+  espias?: number;
   /** excelID ya barajados, de arriba abajo (ver ../Mesa/reparto.ts). */
   mazo?: number[];
   mazoRey?: number[];
@@ -80,6 +143,7 @@ export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
           is_ranked: datos.isRanked,
           num_partida: datos.numPartida,
           torneo_id: datos.torneoId,
+          ...(datos.espias !== undefined ? { espias: datos.espias } : {}),
           ...(datos.modo === "automatico"
             ? { modo: datos.modo, mazo: datos.mazo ?? [], mazo_rey: datos.mazoRey ?? [] }
             : {}),
@@ -88,18 +152,10 @@ export async function crearMesa(datos: DatosNuevaMesa): Promise<MesaCreada> {
       .abortSignal(signal)
   );
   const o = (r ?? {}) as Record<string, unknown>;
-  if (typeof o.id !== "string" || typeof o.clave_host !== "string" || typeof o.canal !== "string") {
+  if (typeof o.id !== "string" || typeof o.clave_host !== "string") {
     throw new Error("La base de datos no ha devuelto la mesa creada.");
   }
-  const modo: ModoMesa = o.modo === "automatico" ? "automatico" : "compartida";
-  // Un servidor sin el script 29 ignora el modo y crea una compartida: mejor
-  // decirlo que dejar al host creyendo que hay reparto.
-  if ((datos.modo ?? "compartida") !== modo) {
-    throw new Error(
-      "La base de datos todavía no admite el reparto automático (se ha creado una mesa compartida normal)."
-    );
-  }
-  return { id: o.id, claveHost: o.clave_host, canal: o.canal, modo };
+  return { id: o.id, claveHost: o.clave_host };
 }
 
 /** La mesa enmascarada, o null si no existe o ha caducado. */
@@ -151,28 +207,7 @@ export async function liberarAsiento(id: string, posicion: number): Promise<numb
   );
 }
 
-/** excelId null: quita el personaje. Cambiar de carta borra la dinastía y el revelado. */
-export async function elegirPersonaje(
-  id: string,
-  posicion: number,
-  carta: { excelId: number; esStealth: boolean; esLe: boolean } | null
-): Promise<number> {
-  return versionDe(
-    await llamar((signal) =>
-      getSupabase()
-        .rpc("elegir_personaje", {
-          p_id: id,
-          p_posicion: posicion,
-          // Los tipos generados no saben que la función admite null.
-          p_excel_id: (carta?.excelId ?? null) as number,
-          p_es_stealth: carta?.esStealth ?? false,
-          p_es_le: carta?.esLe ?? false,
-        })
-        .abortSignal(signal)
-    )
-  );
-}
-
+/** La dinastía de mi carta LE ("Tu personaje"). */
 export async function elegirDinastia(
   id: string,
   posicion: number,
@@ -192,59 +227,102 @@ export async function elegirDinastia(
 }
 
 /**
- * Identificarse en una mesa con reparto automático: la primera vez la BD
- * sortea el rol y reparte la mano. Devuelve la clave del asiento, que es lo
- * que deja leer el rol y la mano propios, y la versión de la mesa.
+ * La mano propia en la mesa automática (script 34): sin clave, de un asiento
+ * reclamado. Null si aún no hay mano (falta el rol) o la mesa no es automática.
  */
-export async function reclamarAsientoReparto(
-  id: string,
-  posicion: number
-): Promise<{ clave: string; version: number }> {
-  const r = await llamar((signal) =>
-    getSupabase()
-      .rpc("reclamar_asiento_reparto", { p_id: id, p_posicion: posicion })
-      .abortSignal(signal)
-  );
-  const o = (r ?? {}) as Record<string, unknown>;
-  if (typeof o.clave !== "string") {
-    throw new Error("La base de datos no ha devuelto la clave del asiento.");
-  }
-  return { clave: o.clave, version: versionDe(o.version) };
-}
-
-/** El rol y la mano propios, o null si la clave ya no vale (asiento liberado). */
-export async function leerMiReparto(
-  id: string,
-  posicion: number,
-  clave: string
-): Promise<MiReparto | null> {
-  return parsearMiReparto(
+export async function leerMano(id: string, posicion: number): Promise<ManoMesa | null> {
+  return parsearMano(
     await llamar((signal) =>
-      getSupabase()
-        .rpc("leer_mi_asiento", { p_id: id, p_posicion: posicion, p_clave: clave })
-        .abortSignal(signal)
+      getSupabase().rpc("leer_mano", { p_id: id, p_posicion: posicion }).abortSignal(signal)
     )
   );
 }
 
-/** Elegir una carta de la propia mano (el rey primero; ver elegir_de_mano del 29). */
-export async function elegirDeMano(
+/**
+ * El personaje propio ("Tu personaje"), en las dos mesas (script 34): con el
+ * rol puesto, el rey primero y una sola vez, el resto hasta la revelación y,
+ * en la automática, de la mano. Es la única forma de poner una carta desde la
+ * web: Gestionar ya no asigna cartas (decisión del cliente; con
+ * `elegir_personaje`, sin reglas, se saltaba la mano de la automática). La RPC
+ * `elegir_personaje` sigue en la BD, sin uso en la web.
+ */
+export async function elegirMiPersonaje(
   id: string,
   posicion: number,
-  clave: string,
   carta: { excelId: number; esStealth: boolean; esLe: boolean }
 ): Promise<number> {
   return versionDe(
     await llamar((signal) =>
       getSupabase()
-        .rpc("elegir_de_mano", {
+        .rpc("elegir_mi_personaje", {
           p_id: id,
           p_posicion: posicion,
-          p_clave: clave,
           p_excel_id: carta.excelId,
           p_es_stealth: carta.esStealth,
           p_es_le: carta.esLe,
         })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * Deja la mesa como recién creada, con el mismo enlace (sólo el host, con su
+ * clave; script 34). En la automática hacen falta mazos nuevos
+ * (../Mesa/reparto.ts); en la compartida no se mandan.
+ */
+export async function reiniciarMesa(
+  id: string,
+  claveHost: string,
+  mazos?: { mazo: number[]; mazoRey: number[] }
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("reiniciar_mesa", {
+          p_id: id,
+          p_clave_host: claveHost,
+          ...(mazos ? { p_mazo: mazos.mazo, p_mazo_rey: mazos.mazoRey } : {}),
+        })
+        .abortSignal(signal)
+    )
+  );
+}
+/** Marca (o deshace) la muerte de un jugador. Cualquiera con el enlace (script 33). */
+export async function marcarMuerto(id: string, posicion: number, muerto: boolean): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("marcar_muerto", { p_id: id, p_posicion: posicion, p_muerto: muerto })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * El rol del jugador, en las dos mesas (scripts 33 y 34). Una vez y sin poder
+ * verlo después; la BD lo rechaza si no cabe en el reparto ("Ya hay 4
+ * rebeldes…"). En la automática, además, le reparte la mano de ese rol.
+ */
+export async function ponerRol(id: string, posicion: number, rol: RolElegible): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("poner_rol", { p_id: id, p_posicion: posicion, p_rol: rol })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * Los roles al terminar la partida (sólo el host, con su clave; script 33).
+ * Null si la mesa no existe o la clave no vale.
+ */
+export async function leerFinalMesa(id: string, claveHost: string): Promise<FinalMesa | null> {
+  return parsearFinalMesa(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("leer_final_mesa", { p_id: id, p_clave_host: claveHost })
         .abortSignal(signal)
     )
   );

@@ -27,8 +27,9 @@ export const COLOR_DINASTIA: Record<DinastiaLE, string> = {
 
 /**
  * La dinastía `LE` (columna `Dynasty` del Excel) obliga a elegir dinastía.
- * Vive aquí y no en ../data/personajes.ts para que la Mesa no arrastre
- * read-excel-file al bundle principal (ese módulo se carga con import()).
+ * Vive aquí y no en ../data/personajes.ts porque ése es el lector del Excel,
+ * que corre al compilar: importarlo desde la web metería read-excel-file en
+ * lo que descarga el navegador.
  */
 export function esDinastiaLE(dinastia: string | null | undefined): boolean {
   return dinastia?.trim().toUpperCase() === "LE";

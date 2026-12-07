@@ -1,4 +1,5 @@
 import React from "react";
+import { rondaGuardada } from "./rawDataPantalla";
 import type { PlayerScore } from "./tipos";
 
 interface TablaPuntuacionesProps {
@@ -13,12 +14,18 @@ interface TablaPuntuacionesProps {
 /**
  * La tabla de puntuaciones de Ranking: una fila por ronda (tantas como
  * jugadores) y la de totales. Sólo pinta; las rondas se apuntan en el modal.
+ *
+ * Una ronda ya guardada en la base de datos (`rondaGuardada`: la trajo
+ * Continue Tournament o se guardó en esta sesión) sale en azul y con el «+»
+ * deshabilitado: reapuntarla la volvería a enviar, y la base de datos
+ * rechazaría el guardado entero. Por la API no se puede corregir.
  */
 const TablaPuntuaciones = ({
   jugadores: playerChoice,
   playerScores,
   onAbrirRonda: openModal,
 }: TablaPuntuacionesProps) => {
+  const hayGuardadas = playerScores.some(rondaGuardada);
   return playerChoice.length < 5 || playerChoice.length > 10 ? (
     <h2>Number of players must be between 5 and 10 players.</h2>
   ) : (
@@ -47,52 +54,64 @@ const TablaPuntuaciones = ({
           {Array.from(
             { length: playerChoice.length },
             (_, i) => i + 1
-          ).map((round, index) => (
-            <tr key={index} className="bg-gray-50 text-center">
-              <td className="p-2 border-r">
-                <div className="flex items-center justify-center gap-2">
-                  <span>{round}</span>
-                  <button
-                    type="button"
-                    className="px-2 py-1 text-xs font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
-                    onClick={() => openModal(round)}
-                    aria-label={`Apuntar o corregir la ronda ${round}`}
-                    title={`Apuntar o corregir la ronda ${round}`}
-                  >
-                    +
-                  </button>
-                </div>
-              </td>
-              {playerChoice.map((player, playerIndex) => (
-                <td
-                  key={playerIndex}
-                  className={
-                    "p-2 border-r" +
-                    (playerScores[index]?.[playerIndex]?.winner
-                      ? " font-bold"
-                      : "") +
-                    (playerScores[index]?.[playerIndex]?.alive
-                      ? ""
-                      : " text-red-500") +
-                    (playerScores[index]?.[playerIndex]?.imported
-                      ? " bg-blue-50 border-l-4 border-l-blue-400"
-                      : "")
-                  }
-                >
-                  {playerScores[index]?.[playerIndex]?.role &&
-                    playerScores[index][playerIndex].role +
-                      " " +
-                      playerScores[index][playerIndex]?.score}
-                  {playerScores[index]?.[playerIndex]?.role &&
-                    playerScores[index][playerIndex]?.personaje && (
-                      <div className="text-xs font-normal text-gray-600">
-                        {playerScores[index][playerIndex].personaje}
-                      </div>
-                    )}
+          ).map((round, index) => {
+            const guardada = rondaGuardada(playerScores[index]);
+            const etiqueta = guardada
+              ? `Ronda ${round}: ya guardada, no se puede corregir`
+              : `Apuntar o corregir la ronda ${round}`;
+            return (
+              <tr key={index} className="bg-gray-50 text-center">
+                <td className="p-2 border-r">
+                  <div className="flex items-center justify-center gap-2">
+                    <span>{round}</span>
+                    <button
+                      type="button"
+                      className={
+                        "px-2 py-1 text-xs font-medium text-center rounded-lg " +
+                        (guardada
+                          ? "text-gray-500 bg-gray-200 cursor-not-allowed"
+                          : "text-white bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300")
+                      }
+                      disabled={guardada}
+                      onClick={() => openModal(round)}
+                      aria-label={etiqueta}
+                      title={etiqueta}
+                    >
+                      +
+                    </button>
+                  </div>
                 </td>
-              ))}
-            </tr>
-          ))}
+                {playerChoice.map((player, playerIndex) => (
+                  <td
+                    key={playerIndex}
+                    className={
+                      "p-2 border-r" +
+                      (playerScores[index]?.[playerIndex]?.winner
+                        ? " font-bold"
+                        : "") +
+                      (playerScores[index]?.[playerIndex]?.alive
+                        ? ""
+                        : " text-red-500") +
+                      (playerScores[index]?.[playerIndex]?.imported
+                        ? " bg-blue-50 border-l-4 border-l-blue-400"
+                        : "")
+                    }
+                  >
+                    {playerScores[index]?.[playerIndex]?.role &&
+                      playerScores[index][playerIndex].role +
+                        " " +
+                        playerScores[index][playerIndex]?.score}
+                    {playerScores[index]?.[playerIndex]?.role &&
+                      playerScores[index][playerIndex]?.personaje && (
+                        <div className="text-xs font-normal text-gray-600">
+                          {playerScores[index][playerIndex].personaje}
+                        </div>
+                      )}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
             {/* Fila de sumatorio */}
           <tr className="bg-gray-200 font-bold">
             <td className="p-2 border-r text-right">Total</td>
@@ -111,6 +130,16 @@ const TablaPuntuaciones = ({
           </tr>
         </tbody>
       </table>
+      {/*
+        En el móvil el `title` del «+» deshabilitado no se ve: sin esta línea,
+        tocarlo no haría nada y nadie sabría por qué.
+      */}
+      {hayGuardadas && (
+        <p className="mt-2 text-left text-sm text-gray-600">
+          Las rondas en azul ya están guardadas en la base de datos: no se pueden
+          corregir desde aquí.
+        </p>
+      )}
     </>
   );
 };

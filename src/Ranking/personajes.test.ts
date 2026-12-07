@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  buscarPersonaje,
   claveOpcionPersonaje,
   etiquetaOpcionPersonaje,
   excelIdInicialPersonaje,
@@ -46,7 +45,11 @@ describe("sugerenciasPersonaje", () => {
 
   it("partida de 9: del 7 al 9, no los de 1 ni los de 12", () => {
     const op = sugerenciasPersonaje(
-      [...catalogo, { nombre: "Lú Zhí", nivel: 8 }, { nombre: "Ma Teng", nivel: 12 }],
+      [
+        ...catalogo,
+        { nombre: "Lú Zhí", nivel: 8, excelId: 110 },
+        { nombre: "Ma Teng", nivel: 12, excelId: 111 },
+      ],
       9
     );
     const arriba = op.filter((o) => o.delNivel).map((o) => o.nombre);
@@ -149,17 +152,6 @@ describe("sugerenciasPersonaje", () => {
     expect(sugerenciasPersonajeCompartidas(personajes, 8)).not.toBe(
       sugerenciasPersonajeCompartidas(personajes, 7)
     );
-  });
-});
-
-describe("buscarPersonaje", () => {
-  it("devuelve la grafía del catálogo sin distinguir mayúsculas", () => {
-    expect(buscarPersonaje(catalogo, "  cáo cāo ")).toBe("Cáo Cāo");
-  });
-  it("null si no está o viene vacío", () => {
-    expect(buscarPersonaje(catalogo, "Inventado")).toBeNull();
-    expect(buscarPersonaje(catalogo, "")).toBeNull();
-    expect(buscarPersonaje(catalogo, null)).toBeNull();
   });
 });
 

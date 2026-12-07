@@ -26,11 +26,21 @@ export interface AsientoCompartido {
   /** Sólo en la vista del host (leer_mesa_host). */
   esStealth?: boolean;
   esLe?: boolean;
+  /** Marcado como muerto (script 33). Público. */
+  muerto: boolean;
+  /**
+   * Tiene rol (el rey siempre: lo dice la BD, `rol_puesto`). No dice cuál: el
+   * rol no sale nunca por la mesa (script 33). Decide si se le pide al
+   * jugador.
+   */
+  rolPuesto: boolean;
 }
 
 /**
- * "compartida": cada jugador apunta el personaje que eligió offline.
- * "automatico": la BD reparte rol y mano a cada uno (script 29).
+ * En las dos los roles se reparten offline y cada jugador pone el suyo en la
+ * mesa (script 34). La diferencia es de dónde sale el personaje:
+ * "compartida": cada uno apunta el que eligió offline, del catálogo entero.
+ * "automatico": la BD le reparte una mano según su rol y elige de ella.
  */
 export type ModoMesa = "compartida" | "automatico";
 
@@ -45,6 +55,11 @@ export interface MesaCompartida {
   torneoId: number | null;
   /** Posición del rey en `asientos`. */
   rey: number;
+  /**
+   * Cuántos espías hay (script 33). Null sólo en las mesas creadas antes del
+   * 33, que caducan hacia el 20-12-2026; desde entonces la BD siempre lo pone.
+   */
+  espias: number | null;
   expira: string;
   fase: FaseMesa;
   asientos: AsientoCompartido[];
@@ -109,6 +124,8 @@ export function parsearMesa(json: unknown): MesaCompartida | null {
       revelado: a.revelado === true,
       ...(typeof a.es_stealth === "boolean" ? { esStealth: a.es_stealth } : {}),
       ...(typeof a.es_le === "boolean" ? { esLe: a.es_le } : {}),
+      muerto: a.muerto === true,
+      rolPuesto: a.rol_puesto === true,
     });
   }
   asientos.sort((x, y) => x.posicion - y.posicion);
@@ -117,13 +134,14 @@ export function parsearMesa(json: unknown): MesaCompartida | null {
     id: m.id.toLowerCase(),
     canal: m.canal.toLowerCase(),
     version,
-    // Sin `modo` (servidor anterior al 29) la mesa es la compartida.
+    // Cualquier otro valor, la compartida.
     modo: m.modo === "automatico" ? "automatico" : "compartida",
     nivel,
     isRanked: m.is_ranked !== false,
     numPartida: entero(m.num_partida),
     torneoId: entero(m.torneo_id),
     rey,
+    espias: (entero(m.espias) ?? 0) > 0 ? (m.espias as number) : null,
     expira: typeof m.expira === "string" ? m.expira : "",
     fase: m.fase,
     asientos,
@@ -158,7 +176,7 @@ export function asientosParaPintar(mesa: MesaCompartida): AsientoMesa[] {
     estado: estadoAsiento(a),
     dinastia: a.dinastia,
     esRey: a.posicion === mesa.rey,
-    posicion: a.posicion,
+    muerto: a.muerto,
   }));
   return [...asientos.slice(mesa.rey), ...asientos.slice(0, mesa.rey)];
 }
@@ -191,77 +209,17 @@ export interface MiAsiento {
   posicion: number;
   excelId: number | null;
   dinastia: DinastiaLE | null;
-  /**
-   * Sólo en la mesa con reparto automático: la clave del asiento que devolvió
-   * reclamar_asiento_reparto. Es lo que deja leer el rol y la mano propios.
-   */
-  clave?: string;
 }
 
 /*
- * La identidad en la URL: `?m=<mesa>&yo=<posición>[.<clave>]`.
- *
- * Para cambiar de navegador sin perder el asiento (típico: se entra desde el
- * navegador de Telegram y luego "Abrir en el navegador"). La identidad de cada
- * dispositivo vive en localStorage, que no viaja entre navegadores; la URL sí.
- *
- * - Mesa automática: posición y clave del asiento. La clave es lo único que
- *   deja leer el rol y la mano (leer_mi_asiento), así que esta URL es
- *   PERSONAL: quien la abra ve ese rol.
- * - Mesa compartida: sólo la posición (no hay clave ni nada secreto).
- *
- * Nunca lleva la carta: delataría un stealth o la elección antes de revelar.
+ * Cambiar de navegador. La identidad vive en localStorage, que no viaja entre
+ * navegadores, y la URL no la lleva a propósito: un enlace reenviado metería a
+ * otro en tu asiento, con tu mano. Para abrir la
+ * mesa en otro navegador (típico: del de Telegram al normal) hay que hacerlo
+ * ANTES de elegir el nombre, que es lo que dice el mensaje del grupo; si no,
+ * "No soy X" (o liberar desde Gestionar) y volver a identificarse: el rol y la
+ * mano se conservan.
  */
-export interface YoUrl {
-  posicion: number;
-  /** Sólo en la mesa automática. */
-  clave?: string;
-}
-
-const PARAMETRO_YO = "yo";
-
-/** El `yo` de la URL, o null si falta o no tiene la forma `N` / `N.<uuid>`. */
-export function leerYoDeUrl(search: string): YoUrl | null {
-  const valor = new URLSearchParams(search).get(PARAMETRO_YO);
-  const partes = valor === null ? null : /^(\d{1,2})(?:\.(.+))?$/.exec(valor);
-  if (!partes) return null;
-  const posicion = Number(partes[1]);
-  if (partes[2] === undefined) return { posicion };
-  return esUuid(partes[2]) ? { posicion, clave: partes[2].toLowerCase() } : null;
-}
-
-/**
- * El search con el `yo` de `mio` (o sin él, con null), conservando el resto
- * (`m`, `ficha`...). La clave sólo se escribe en la mesa automática; una
- * identidad automática sin clave no sirve para nada en otro navegador, así que
- * se quita.
- */
-export function conYo(search: string, mio: MiAsiento | null, modo: ModoMesa): string {
-  const parametros = new URLSearchParams(search);
-  if (mio === null || (modo === "automatico" && !mio.clave)) {
-    parametros.delete(PARAMETRO_YO);
-  } else {
-    parametros.set(
-      PARAMETRO_YO,
-      modo === "automatico" ? `${mio.posicion}.${mio.clave}` : String(mio.posicion)
-    );
-  }
-  const resultado = parametros.toString();
-  return resultado ? `?${resultado}` : "";
-}
-
-/**
- * Mesa compartida: el asiento que dice la URL, si existe y sigue reclamado (si
- * lo liberaron, ya no es de nadie y el enlace no debe dárselo a quien lo abra).
- * En la automática no se decide aquí: manda leer_mi_asiento con la clave.
- */
-export function asientoAdoptable(
-  mesa: Pick<MesaCompartida, "asientos">,
-  yo: YoUrl
-): AsientoCompartido | null {
-  const a = mesa.asientos.find((x) => x.posicion === yo.posicion);
-  return a?.reclamado ? a : null;
-}
 
 /*
  * Mi identidad frente a la mesa que llega.
@@ -271,10 +229,9 @@ export function asientoAdoptable(
  * Pero una mesa leída ANTES de que mi escritura se aplique no sabe nada de
  * ella, y compararla deshace lo recién hecho: al identificarme a la vez que
  * otro, la lectura de su cambio llegaba antes que mi respuesta, con mi asiento
- * aún libre, y me borraba la identidad (en la mesa automática, con la clave y
- * el rol). Por eso, mientras una escritura propia está en vuelo no se mira
- * ninguna mesa, y después sólo las que tienen la versión que devolvió la BD
- * (`mesa_cambiada`) o una posterior.
+ * aún libre, y me borraba la identidad. Por eso, mientras una escritura
+ * propia está en vuelo no se mira ninguna mesa, y después sólo las que tienen
+ * la versión que devolvió la BD (`mesa_cambiada`) o una posterior.
  */
 export interface GuardaEscrituras {
   /** Escrituras propias sin respuesta todavía. */
@@ -325,16 +282,15 @@ export function sincronizarIdentidad(
 /** Los roles, con los códigos de la BD (puntuaciones.rol). */
 export type RolMesa = "R" | "L" | "V" | "A";
 
-/** Lo que leer_mi_asiento devuelve del asiento propio (mesa automática). */
-export interface MiReparto {
-  /** null si el asiento se liberó tras repartir (rolOculto). */
-  rol: RolMesa | null;
+/**
+ * La mano propia en la mesa automática (leer_mano, script 34): la del rey la
+ * reparte la BD al identificarse; la del resto, al poner el rol.
+ */
+export interface ManoMesa {
   /** La mano del mazo general. */
   mano: number[];
   /** Sólo el rey: sus cartas del mazo de reyes. */
   manoRey: number[];
-  /** El asiento se liberó después de repartir: ni rol ni mano a la vista. */
-  rolOculto: boolean;
 }
 
 const listaEnteros = (v: unknown): number[] =>
@@ -342,34 +298,17 @@ const listaEnteros = (v: unknown): number[] =>
     ? v.filter((x): x is number => entero(x) !== null && (x as number) > 0)
     : [];
 
-/** Null si la clave ya no vale (asiento liberado) o la mesa no existe. */
-export function parsearMiReparto(json: unknown): MiReparto | null {
+/**
+ * Null si aún no hay mano (falta el rol), el asiento no está reclamado, la
+ * mesa no es automática o no existe, o la respuesta no se entiende.
+ */
+export function parsearMano(json: unknown): ManoMesa | null {
   if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
   const r = json as Record<string, unknown>;
-  const rolOculto = r.rol_oculto === true;
-  const rol = r.rol === "R" || r.rol === "L" || r.rol === "V" || r.rol === "A" ? r.rol : null;
-  if (!rolOculto && rol === null) return null;
-  return {
-    rol: rolOculto ? null : rol,
-    mano: rolOculto ? [] : listaEnteros(r.mano),
-    manoRey: rolOculto ? [] : listaEnteros(r.mano_rey),
-    rolOculto,
-  };
+  if (!Array.isArray(r.mano)) return null;
+  return { mano: listaEnteros(r.mano), manoRey: listaEnteros(r.mano_rey) };
 }
 
-/**
- * Las imágenes de `public/img/roles/`, relativas a `BASE_URL` (sin `/` delante).
- * Respetar las mayúsculas: Cloudflare las distingue. Un test comprueba que los
- * ficheros existen, porque con el modo SPA una ruta mala no da 404.
- */
-export const IMAGEN_ROL: Readonly<Record<RolMesa, string>> = {
-  R: "img/roles/King-icon.png",
-  L: "img/roles/Loyalist-icon.png",
-  V: "img/roles/Rebel-icon.png",
-  A: "img/roles/Spy-icon.png",
-};
-/** La máscara: el rol tapado (mesa revelada, o rol desconocido en este dispositivo). */
-export const IMAGEN_DORSO_ROL = "img/roles/Mask-icon.png";
 export const NOMBRE_ROL: Readonly<Record<RolMesa, string>> = {
   R: "Rey",
   L: "Leal",
@@ -377,59 +316,147 @@ export const NOMBRE_ROL: Readonly<Record<RolMesa, string>> = {
   A: "Espía",
 };
 
+/** Los roles que pone un jugador en la mesa (el rey no elige). */
+export type RolElegible = Exclude<RolMesa, "R">;
 /**
- * Qué icono de rol se enseña en el asiento propio: el rol mientras se elige;
- * la máscara en cuanto la mesa se revela (salvo los segundos en que el jugador
- * la toca para mirarlo); y siempre la máscara si este dispositivo no conoce el rol.
+ * Las cartas de "Elige tu rol", en el orden en que salen, relativas a
+ * `BASE_URL` (sin `/` delante). Respetar las mayúsculas: Cloudflare las
+ * distingue. Un test comprueba que los ficheros existen, porque con el modo
+ * SPA una ruta mala no da 404.
  */
-export function imagenRol(rol: RolMesa | null, fase: FaseMesa, mirando: boolean): string {
-  if (rol === null) return IMAGEN_DORSO_ROL;
-  return fase === "revelada" && !mirando ? IMAGEN_DORSO_ROL : IMAGEN_ROL[rol];
-}
+export const IMAGEN_CARTA_ROL: ReadonlyArray<{ rol: RolElegible; imagen: string }> = [
+  { rol: "A", imagen: "img/roles/Spy.webp" },
+  { rol: "V", imagen: "img/roles/Rebel.webp" },
+  { rol: "L", imagen: "img/roles/Loyalist.webp" },
+];
 
 /**
- * ¿Puede elegir ya de su mano? El rey, mientras no haya elegido (después, su
- * carta sólo se cambia desde Gestionar); el resto, cuando ya ha elegido el
- * rey. La BD lo comprueba igual (elegir_de_mano): esto sólo decide los botones.
+ * ¿Hay que pedirle el rol a este jugador? En las dos mesas (script 34), si no
+ * es el rey, si tiene el asiento y si aún no tiene rol (`rolPuesto`). Es
+ * obligatorio: sin él no se elige personaje, y en la automática es lo que
+ * decide la mano.
  */
-export function puedeElegirDeMano(
+export function pedirRol(
   mesa: Pick<MesaCompartida, "rey" | "asientos">,
-  miPosicion: number
-): { puede: boolean; motivo: "esperaRey" | "reyYaEligio" | null } {
-  const rey = mesa.asientos.find((a) => a.posicion === mesa.rey);
-  if (miPosicion === mesa.rey) {
-    return rey?.excelId != null || rey?.oculto
-      ? { puede: false, motivo: "reyYaEligio" }
-      : { puede: true, motivo: null };
+  mio: Pick<MiAsiento, "posicion"> | null
+): boolean {
+  if (mio === null || mio.posicion === mesa.rey) return false;
+  const a = mesa.asientos.find((x) => x.posicion === mio.posicion);
+  return a !== undefined && a.reclamado && !a.rolPuesto;
+}
+
+/** Lo que leer_final_mesa devuelve al host (script 33). */
+export interface FinalMesa {
+  /** La partida ha terminado según la BD; sin terminar, `roles` va vacío. */
+  terminada: boolean;
+  /** El rol de cada asiento que lo tiene (el rey siempre, como R). */
+  roles: { posicion: number; rol: RolMesa }[];
+}
+
+/** Null si la mesa no existe, la clave no vale o la respuesta no se entiende. */
+export function parsearFinalMesa(json: unknown): FinalMesa | null {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) return null;
+  const f = json as Record<string, unknown>;
+  if (typeof f.terminada !== "boolean" || !Array.isArray(f.roles)) return null;
+  const roles: FinalMesa["roles"] = [];
+  for (const crudo of f.roles) {
+    if (typeof crudo !== "object" || crudo === null) return null;
+    const r = crudo as Record<string, unknown>;
+    const posicion = entero(r.posicion);
+    if (posicion === null || (r.rol !== "R" && r.rol !== "L" && r.rol !== "V" && r.rol !== "A")) {
+      return null;
+    }
+    roles.push({ posicion, rol: r.rol });
   }
-  return rey?.excelId != null || rey?.oculto
-    ? { puede: true, motivo: null }
-    : { puede: false, motivo: "esperaRey" };
+  return { terminada: f.terminada, roles: f.terminada ? roles : [] };
+}
+
+/** Por qué "Tu personaje" no deja elegir ahora. */
+export type BloqueoPersonaje =
+  /** Falta el rol (no siendo el rey). */
+  | "sinRol"
+  /** El rey aún no ha elegido. */
+  | "esperaRey"
+  /** Soy el rey y ya elegí: sólo una vez. */
+  | "reyYaEligio"
+  /** La mesa está revelada: ya no se cambia. */
+  | "revelada";
+
+/**
+ * ¿Puedo elegir (o cambiar) mi personaje desde "Tu personaje"? Las mismas
+ * reglas en las dos mesas (script 34): el rey primero y una sola vez; el resto,
+ * con su rol puesto, cuando ha elegido el rey y hasta la revelación. Después ya
+ * no se cambia: Gestionar no toca cartas (decisión del cliente) y la salida es
+ * reiniciar la mesa desde Ranking. La BD lo comprueba igual
+ * (elegir_mi_personaje): esto sólo decide qué se enseña.
+ *
+ * Un rey stealth ya ha elegido aunque la mesa no enseñe su carta (`oculto`).
+ *
+ * `rolRecienPuesto`: la BD acaba de aceptar mi rol y la mesa leída todavía es
+ * de antes (no lo sabe). Sin esto, el panel diría un momento "Primero pon tu
+ * rol." justo después de ponerlo.
+ */
+export function puedeElegirMiPersonaje(
+  mesa: Pick<MesaCompartida, "rey" | "asientos" | "fase">,
+  miPosicion: number,
+  rolRecienPuesto = false
+): BloqueoPersonaje | null {
+  const rey = mesa.asientos.find((a) => a.posicion === mesa.rey);
+  const reyEligio = rey?.excelId != null || rey?.oculto === true;
+  if (miPosicion === mesa.rey) return reyEligio ? "reyYaEligio" : null;
+  const yo = mesa.asientos.find((a) => a.posicion === miPosicion);
+  if (!yo?.rolPuesto && !rolRecienPuesto) return "sinRol";
+  if (!reyEligio) return "esperaRey";
+  if (mesa.fase === "revelada") return "revelada";
+  return null;
 }
 
 /** Qué enseña el panel "Tu personaje". */
 export interface ControlesJugador {
   /** Pedir la dinastía (la carta elegida es LE). */
   pedirDinastia: boolean;
+  /**
+   * La dinastía ya no se cambia: la mesa está revelada (decisión del cliente).
+   * El selector se enseña deshabilitado, con la que tiene la mesa. No hay
+   * riesgo de bloquear la mesa: no se revela mientras un LE no tenga dinastía.
+   * La BD no lo comprueba (elegir_dinastia); sólo lo hace la web.
+   */
+  dinastiaBloqueada: boolean;
   /** Recordar que los demás no ven la carta (stealth). */
   avisoStealth: boolean;
-  /** Botón "Revelar mi personaje". */
+  /**
+   * Botón "Revelar mi personaje". Es la única forma de revelar: Gestionar ya
+   * no revela a otros (decisión del cliente), así que no puede depender de
+   * que este móvil recuerde la carta.
+   */
   puedeRevelar: boolean;
 }
 
 export function controlesJugador(
   carta: { esStealth?: boolean; esLe: boolean } | null,
   asiento: AsientoCompartido | undefined,
+  fase: FaseMesa
 ): ControlesJugador {
-  const stealthSinRevelar =
-    carta?.esStealth === true && asiento !== undefined && !asiento.revelado;
+  const pedirDinastia = carta?.esLe === true;
+  const dinastiaBloqueada = fase === "revelada";
+  // Si la mesa ya enseña mi carta, nadie ve "Stealth": es el rey stealth que
+  // se reveló antes de la revelación general (la mesa enmascarada sólo manda
+  // `revelado: true` en la fase revelada, pero ya manda su carta).
+  const cartaVisible = asiento !== undefined && asiento.excelId !== null && !asiento.oculto;
+  if (asiento === undefined || asiento.revelado || cartaVisible) {
+    return { pedirDinastia, dinastiaBloqueada, avisoStealth: false, puedeRevelar: false };
+  }
+  // Revelar tiene sentido cuando la carta se vería si no fuera stealth: en
+  // la fase revelada (o siendo el rey, cuya carta se ve desde el principio).
+  // La BD marca `oculto` justo en ese momento, y basta con eso: tras "No soy
+  // X" o en otro navegador el móvil no conoce la carta (la BD no la devuelve
+  // hasta revelarla), pero la mesa sí dice que mi asiento está oculto.
+  const oculto = asiento.oculto === true;
   return {
-    pedirDinastia: carta?.esLe === true,
-    avisoStealth: stealthSinRevelar,
-    // Revelar tiene sentido cuando la carta se vería si no fuera stealth: en
-    // la fase revelada (o siendo el rey, cuya carta se ve desde el principio).
-    // La BD marca `oculto` justo en ese momento.
-    puedeRevelar: stealthSinRevelar && asiento?.oculto === true,
+    pedirDinastia,
+    dinastiaBloqueada,
+    avisoStealth: carta?.esStealth === true || oculto,
+    puedeRevelar: oculto,
   };
 }
 
@@ -455,7 +482,6 @@ export function leerMiAsiento(mesaId: string): MiAsiento | null {
     posicion: a.posicion,
     excelId: entero(a.excelId),
     dinastia: esDinastiaLEValida(a.dinastia) ? a.dinastia : null,
-    ...(esUuid(a.clave) ? { clave: a.clave } : {}),
   };
 }
 

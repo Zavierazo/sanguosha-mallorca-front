@@ -1,17 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 
 /*
- * Estado guardado en localStorage. Sustituye al `useLocalStorage` de
- * @uidotdev/usehooks, que hacía `JSON.parse` en cada render: el valor era un
- * objeto nuevo cada vez aunque nada hubiera cambiado, y ninguno de los useMemo
- * de Ranking que dependen de él servía (buildFilas, formatRawData, la firma de
- * GuardarPartida...). Además, un JSON roto lanzaba durante el render y dejaba
- * la página en blanco.
+ * Estado guardado en localStorage.
  *
- * FORMATO: el mismo que escribía usehooks, `JSON.stringify(valor)` tal cual
- * bajo la clave, sin envoltorio. Los móviles de los hosts tienen partidas a
- * medias guardadas así (playerScore-v4, gameScore-v4, mesasRonda-v1...);
- * cambiarlo las vaciaría al publicar. Lo vigila useLocalStorage.test.ts.
+ * El valor se memoriza por el TEXTO guardado: es el mismo objeto entre renders
+ * mientras no cambie, así que sirve como dependencia de los useMemo de Ranking
+ * (buildFilas, formatRawData, la firma de GuardarPartida...). Por lo mismo,
+ * NO se puede mutar en sitio: el cambio no se guardaría y los memos no se
+ * enterarían. Un JSON roto no tumba el render: se usa el inicial.
+ *
+ * Sin nada guardado devuelve el inicial y no lo escribe: la clave aparece la
+ * primera vez que la pantalla guarda algo.
+ *
+ * FORMATO: `JSON.stringify(valor)` tal cual bajo la clave, sin envoltorio.
+ * `guardarJuntas` escribe igual, y el hook lee lo que escribe: lo vigila
+ * useLocalStorage.test.ts.
  */
 
 /**
@@ -29,7 +32,7 @@ export function leerValorGuardado<T>(texto: string | null, inicial: T): T {
   }
 }
 
-/** El texto que se guarda para un valor. El formato de usehooks: no cambiarlo. */
+/** El texto que se guarda para un valor (lo usan el hook y `guardarJuntas`). */
 export function textoParaGuardar(valor: unknown): string {
   return JSON.stringify(valor);
 }
@@ -45,9 +48,8 @@ function leerTexto(clave: string): string | null {
 }
 
 /*
- * El evento `storage` sólo llega a las OTRAS pestañas; usehooks lo emitía
- * también en la propia para que todos los hooks con la misma clave se
- * enteraran. Se mantiene.
+ * El evento `storage` sólo llega a las OTRAS pestañas; se emite también en la
+ * propia para que todos los hooks con la misma clave se enteren.
  */
 function suscribir(alCambiar: () => void): () => void {
   window.addEventListener("storage", alCambiar);
@@ -79,8 +81,8 @@ function escribir(clave: string, valor: unknown): void {
  * se enteran igual que con su setter.
  *
  * Para las claves que sólo tienen sentido juntas: las puntuaciones de cada
- * jugador y los datos de cada ronda (playerScore-v4 y gameScore-v4), y la mesa
- * a la que corresponden (playerChoice-v1). Con dos setters seguidos, si el
+ * jugador y los datos de cada ronda, y la mesa a la que corresponden (las
+ * claves de la partida en curso de Ranking.tsx). Con dos setters seguidos, si el
  * primero guardaba y el segundo no (almacenamiento lleno), quedaban
  * desalineadas: una ronda con puntos y sin nivel ni ranked, o las rondas de
  * una mesa con los jugadores de otra, sin que nada lo dijera.
@@ -141,24 +143,13 @@ export function useLocalStorage<T>(clave: string, inicial: T): [T, FijarValor<T>
             : siguiente;
         escribir(clave, nuevo);
       } catch (error) {
-        // Sin espacio o almacenamiento bloqueado: como usehooks, se avisa y la
-        // pantalla sigue con el valor anterior.
+        // Sin espacio o almacenamiento bloqueado: se avisa y la pantalla sigue
+        // con el valor anterior.
         console.warn(`No se ha podido guardar "${clave}" en localStorage.`, error);
       }
     },
     [clave]
   );
-
-  // Como usehooks: si la clave no existe, se escribe el inicial. Un texto roto
-  // no es "no existe" y no se toca.
-  useEffect(() => {
-    if (leerTexto(clave) !== null || inicialRef.current === undefined) return;
-    try {
-      escribir(clave, inicialRef.current);
-    } catch {
-      // Sin almacenamiento: se sigue con el inicial en memoria.
-    }
-  }, [clave]);
 
   return [valor, fijar];
 }

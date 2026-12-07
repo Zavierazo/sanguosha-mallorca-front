@@ -70,7 +70,7 @@ export function sugerenciasPersonaje(
       nombre: personaje.nombre.trim(),
       nivel: Number(personaje.nivel),
       dinastia: personaje.dinastia?.trim() || null,
-      excelId: personaje.excelId ?? null,
+      excelId: personaje.excelId,
       delNivel:
         Number(personaje.nivel) >= desde && Number(personaje.nivel) <= hasta,
     }));
@@ -81,8 +81,14 @@ export function sugerenciasPersonaje(
   ];
 }
 
+/*
+ * Por la identidad del array del catálogo: Ranking, el modal y la Mesa pasan
+ * el mismo (el de cargarPersonajes, uno por pestaña), así que ordenar ~1600
+ * cartas se hace una vez por nivel. Una copia del catálogo (un `map`) no
+ * acertaría nunca.
+ */
 const cacheSugerencias = new WeakMap<
-  readonly Personaje[],
+  readonly PersonajeCatalogo[],
   Map<number, OpcionPersonaje[]>
 >();
 
@@ -104,29 +110,13 @@ export function sugerenciasPersonajeCompartidas(
 }
 
 /**
- * La grafía del catálogo para `nombre`, o null si no está.
+ * La carta que se propone para un nombre cuya carta no se conoce: no hay
+ * `excelId` guardado, o el guardado ya no casa con el nombre (el Excel cambió
+ * entre apuntarlo y reabrir la ronda).
  *
- * Sirve para recolocar un valor guardado ("cao cao") en la opción del
- * autocompletado ("Cao Cao") y para saber si un valor ya no existe tras una
- * recarga del catálogo.
- */
-export function buscarPersonaje(
-  personajes: readonly PersonajeCatalogo[],
-  nombre: string | null | undefined
-): string | null {
-  const k = clave(nombre ?? "");
-  if (!k) return null;
-  const encontrado = personajes.find((p) => clave(p.nombre) === k);
-  return encontrado ? encontrado.nombre.trim() : null;
-}
-
-/**
- * Variante que se propone para un nombre heredado que no tiene fila guardada.
- *
- * El formulario guarda sólo el nombre porque así lo requiere puntuaciones.
- * Para mostrar la ficha desde la mesa, se prefiere la fila del nivel exacto;
- * si no existe, se usa el nivel más alto disponible por debajo, o el más bajo
- * disponible si todos los niveles son superiores.
+ * El mismo nombre está en varios niveles: se prefiere la fila del nivel
+ * exacto; si no existe, la del nivel más alto por debajo, o la más baja si
+ * todas son superiores.
  */
 export function excelIdPersonajePorNivel(
   personajes: readonly PersonajeCatalogo[],
@@ -136,13 +126,7 @@ export function excelIdPersonajePorNivel(
   const k = clave(nombre ?? "");
   if (!k) return null;
 
-  const candidatos = personajes.filter(
-    (personaje): personaje is PersonajeCatalogo & { excelId: number } =>
-      clave(personaje.nombre) === k &&
-      typeof personaje.excelId === "number" &&
-      Number.isSafeInteger(personaje.excelId) &&
-      personaje.excelId > 0
-  );
+  const candidatos = personajes.filter((personaje) => clave(personaje.nombre) === k);
   const exacto = candidatos.find((personaje) => personaje.nivel === nivel);
   if (exacto?.excelId) return exacto.excelId;
 
@@ -181,7 +165,8 @@ export function excelIdInicialPersonaje(
 /**
  * Mantiene una selección reciente mientras JsonForms actualiza el nombre
  * asociado en su propio ciclo de estado; en el resto de casos reconcilia con
- * el catálogo y aplica el fallback heredado.
+ * el catálogo y, si la carta no casa con el nombre, la busca por nivel
+ * (`excelIdPersonajePorNivel`).
  */
 export function reconciliarExcelIdPersonaje(
   personajes: readonly PersonajeCatalogo[],

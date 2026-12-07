@@ -2,9 +2,7 @@
  * El "Raw data" de la pantalla de Ranking: un texto que se lee a ojo y se
  * vuelve a cargar en la página.
  *
- * Antes era un bloque de T-SQL para pegar en SSMS. Desde que se inserta desde
- * la web ese bloque ya no lo ejecuta nadie, pero el texto sigue haciendo falta
- * para otra cosa: quien apunta la partida no siempre es organizador, y no puede
+ * Existe porque quien apunta la partida no siempre es organizador, y no puede
  * insertar. Ese jugador copia este texto, lo manda al grupo de Telegram, y un
  * organizador lo pega en el campo de importación y le da al botón.
  *
@@ -22,7 +20,7 @@
  * recorta cada campo. Y cualquier línea que no encaje en ningún patrón se
  * ignora, que es lo que permite pegar el mensaje de Telegram entero.
  *
- * Formato v2: el nivel y el "ranked" son de cada partida (`partidas.nivel` y
+ * El nivel y el "ranked" son de cada partida (`partidas.nivel` y
  * `partidas.is_ranked` lo son en la base de datos), así que van en la línea de
  * la partida y no en la cabecera:
  *
@@ -32,7 +30,7 @@
  * "no ranked" sólo se escribe cuando toca: lo raro es lo que tiene que saltar a
  * la vista. Cada partida DEBE traer su nivel en la línea.
  *
- * Formato v3: el personaje, OPCIONAL, como una columna más con el `excelID` de
+ * El personaje, OPCIONAL, va como una columna más con el `excelID` de
  * characters.xlsm (`Personaje.excelId`):
  *
  *     Arcan  | Rey     | 5 | gana | #123
@@ -43,7 +41,7 @@
  * carta y no hay dos fuentes que puedan discrepar. A partir de la cuarta
  * columna, un trozo `#número` es el personaje y cualquier otro son marcas
  * (`gana`, `muere`), así que el orden y la ausencia de cualquiera de los dos dan
- * igual. Una fila sin carta se escribe como en v2: no apuntar el personaje es
+ * igual. Una fila sin carta no lleva esa columna: no apuntar el personaje es
  * lo normal.
  *
  * Nota: los nombres de jugador no pueden contener `,` ni `|`. La lista de
@@ -56,17 +54,11 @@
 /**
  * Versión del formato. Va escrita en la primera línea.
  *
- * Sirve para que un texto de un formato futuro no se interprete a medias con
- * las reglas de hoy: el parseador se niega en vez de adivinar. Subirla sólo
- * cuando cambie la gramática de forma incompatible.
- *
- * v1: nivel y ranked en la cabecera, uno para toda la sesión.
- * v2: nivel y ranked en la línea de cada partida.
- * v3: el personaje (`#excelID`, opcional) en cada fila.
- *
- * Sólo se importa la versión actual: un texto más viejo se rechaza con un
- * mensaje claro en vez de cargarse sin personajes (no había partidas v2
- * pendientes de importar al subir a v3).
+ * Sólo se importa esta versión: un texto de otra no se interpreta a medias
+ * con las reglas de hoy, el parseador se niega. Hace falta también hacia
+ * atrás: un texto de una versión anterior puede encajar en la gramática de
+ * hoy y cargarse sin lo que le falta (el v2 no llevaba personajes). Subirla
+ * sólo cuando cambie la gramática de forma incompatible.
  */
 export const RAW_DATA_VERSION = 3;
 
@@ -147,7 +139,18 @@ export interface OpcionesParseo {
 }
 
 export type ResultadoParseo =
-  | { ok: true; partida: RawDataPartida; avisos: string[] }
+  | {
+      ok: true;
+      partida: RawDataPartida;
+      avisos: string[];
+      /**
+       * Las filas cuyo `#excelID` se ha descartado porque la lista de
+       * personajes no había cargado (`excelIdsValidos` null). 0 si no faltaba
+       * la lista. ImportarRawData lo usa para esperar a la lista en vez de
+       * cargar la partida sin esos personajes.
+       */
+      personajesSinCatalogo: number;
+    }
   | { ok: false; errores: string[]; avisos: string[] };
 
 /** Abreviatura de la base de datos -> etiqueta que se escribe en el texto. */
@@ -479,9 +482,11 @@ export function parseRawData(
   // identificar no impide importar, la fila entra sin carta y se avisa. Se
   // mira después de quitar los duplicados para no avisar dos veces.
   const conPersonaje = filas.filter((f) => f.excelIdPersonaje !== null);
+  let personajesSinCatalogo = 0;
   if (conPersonaje.length > 0 && opciones.excelIdsValidos === null) {
+    personajesSinCatalogo = conPersonaje.length;
     avisos.push(
-      `La lista de personajes no ha cargado: se importa sin los ${conPersonaje.length} personaje(s) que trae el texto. Recarga la página y vuelve a pegarlo para tenerlos.`
+      `La lista de personajes no ha cargado: se importa sin los ${conPersonaje.length} personaje(s) que trae el texto. Cuando cargue la lista, vuelve a cargar el texto para tenerlos.`
     );
     for (const f of conPersonaje) f.excelIdPersonaje = null;
   } else if (opciones.excelIdsValidos !== null) {
@@ -494,21 +499,13 @@ export function parseRawData(
     }
   }
 
-  if (version !== null && version > RAW_DATA_VERSION) {
-    return {
-      ok: false,
-      avisos,
-      errores: [
-        `Este texto es del formato v${version} y esta página entiende hasta la v${RAW_DATA_VERSION}. Actualiza la web antes de importarlo.`,
-      ],
-    };
-  }
-  if (version !== null && version < RAW_DATA_VERSION) {
+  // Otra versión, más vieja o más nueva: ver RAW_DATA_VERSION.
+  if (version !== null && version !== RAW_DATA_VERSION) {
     return {
       ok: false,
       avisos: [],
       errores: [
-        `Este texto es del formato v${version}, que ya no se importa (la página va por la v${RAW_DATA_VERSION}, que lleva los personajes). Pide que lo vuelvan a copiar desde la web actualizada.`,
+        `Este texto es del formato v${version} y esta página lee el v${RAW_DATA_VERSION}: no lo ha copiado la misma versión de la web. Recarga esta página y, si sigue saliendo esto, pide que lo vuelvan a copiar.`,
       ],
     };
   }
@@ -721,6 +718,7 @@ export function parseRawData(
   return {
     ok: true,
     avisos: avisosUnicos,
+    personajesSinCatalogo,
     partida: {
       fecha,
       scoringSystem: opciones.sistemaEsperado,

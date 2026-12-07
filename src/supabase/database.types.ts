@@ -499,19 +499,18 @@ export type Database = {
         Args: { p_crear_jugadores?: boolean; p_payload: Json }
         Returns: Json
       }
-      elegir_de_mano: {
+      elegir_dinastia: {
+        Args: { p_dinastia: string; p_id: string; p_posicion: number }
+        Returns: number
+      }
+      elegir_mi_personaje: {
         Args: {
-          p_clave: string
           p_es_le: boolean
           p_es_stealth: boolean
           p_excel_id: number
           p_id: string
           p_posicion: number
         }
-        Returns: number
-      }
-      elegir_dinastia: {
-        Args: { p_dinastia: string; p_id: string; p_posicion: number }
         Returns: number
       }
       elegir_personaje: {
@@ -665,26 +664,43 @@ export type Database = {
           pos: number
         }[]
       }
-      leer_mesa: { Args: { p_id: string }; Returns: Json }
-      leer_mesa_host: {
+      leer_final_mesa: {
         Args: { p_clave_host: string; p_id: string }
         Returns: Json
       }
-      leer_mi_asiento: {
-        Args: { p_clave: string; p_id: string; p_posicion: number }
+      leer_mano: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: Json
+      }
+      leer_mesa: { Args: { p_id: string }; Returns: Json }
+      leer_mesa_host: {
+        Args: { p_clave_host: string; p_id: string }
         Returns: Json
       }
       liberar_asiento: {
         Args: { p_id: string; p_posicion: number }
         Returns: number
       }
+      marcar_muerto: {
+        Args: { p_id: string; p_muerto: boolean; p_posicion: number }
+        Returns: number
+      }
+      poner_rol: {
+        Args: { p_id: string; p_posicion: number; p_rol: string }
+        Returns: number
+      }
       reclamar_asiento: {
         Args: { p_id: string; p_posicion: number }
         Returns: number
       }
-      reclamar_asiento_reparto: {
-        Args: { p_id: string; p_posicion: number }
-        Returns: Json
+      reiniciar_mesa: {
+        Args: {
+          p_clave_host: string
+          p_id: string
+          p_mazo?: Json
+          p_mazo_rey?: Json
+        }
+        Returns: number
       }
       revelar_personaje: {
         Args: { p_id: string; p_posicion: number }

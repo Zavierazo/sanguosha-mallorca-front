@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { claveDeMesa, indiceTorneosPorMesa } from "./torneosDeMesa";
+import { claveDeMesa, indiceTorneosPorMesa, mismoDestino } from "./torneosDeMesa";
 
 const torneo = (torneoId: string, jugadores: string[]) => ({ torneoId, jugadores });
 
@@ -30,5 +30,49 @@ describe("indiceTorneosPorMesa", () => {
   it("no distingue mayúsculas ni espacios a los lados, como la BD (citext)", () => {
     const indice = indiceTorneosPorMesa([torneo("1", ["AliG", "B", "C", "D", "E"])]);
     expect(indice.get(claveDeMesa(["alig ", "b", "C", "D", "E"]))?.torneoId).toBe("1");
+  });
+});
+
+/*
+ * Lo que protege: GuardarPartida sólo deja que Ranking apunte el torneo
+ * devuelto (y marque sus rondas como guardadas) si la pantalla sigue en la
+ * mesa y el torneo a los que se mandó. Si esto diera true con otra mesa, las
+ * rondas de la mesa nueva se mandarían como continuación de un torneo ajeno;
+ * si diera false al reordenar, un guardado normal dejaría de apuntarse.
+ */
+describe("mismoDestino", () => {
+  const mesa = ["Arcan", "Miquel", "Bahamut", "Echan", "Marc"];
+
+  it("reordenar o cambiar mayúsculas no es otro destino", () => {
+    expect(
+      mismoDestino(
+        { jugadores: mesa, torneoId: 1087 },
+        { jugadores: ["marc", "Echan", "Bahamut", "miquel", "Arcan"], torneoId: 1087 }
+      )
+    ).toBe(true);
+  });
+
+  it("otro jugador sí", () => {
+    expect(
+      mismoDestino(
+        { jugadores: mesa, torneoId: 1087 },
+        { jugadores: [...mesa.slice(0, 4), "Corrin"], torneoId: 1087 }
+      )
+    ).toBe(false);
+  });
+
+  it("otro torneo con la misma mesa también (otro Raw Data importado)", () => {
+    expect(
+      mismoDestino({ jugadores: mesa, torneoId: null }, { jugadores: mesa, torneoId: 1090 })
+    ).toBe(false);
+  });
+
+  it("dos torneos nuevos de mesas distintas no son el mismo destino", () => {
+    expect(
+      mismoDestino(
+        { jugadores: mesa, torneoId: null },
+        { jugadores: ["A", "B", "C", "D", "E"], torneoId: null }
+      )
+    ).toBe(false);
   });
 });

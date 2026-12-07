@@ -3,11 +3,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 /**
  * El bloque de "Raw data": el texto de la partida, con copiar y compartir.
  *
- * Antes lo pintaba `CopyBlock` de react-code-blocks con resaltado de SQL. El
- * texto ya no es SQL, y un resaltador aplicando reglas de otro lenguaje colorea
- * palabras al azar, así que se pinta como lo que es: texto monoespaciado. De
- * paso, los tres botones quedan en una fila con el estilo del resto de la
- * página, en lugar del icono de copiar que traía el componente.
+ * Se pinta como lo que es, texto monoespaciado, sin resaltador de código: uno
+ * que aplica las reglas de otro lenguaje colorea palabras al azar.
  */
 export interface RawDataProps {
   /** El texto ya formateado. Ver ./formatoRawData.ts. */

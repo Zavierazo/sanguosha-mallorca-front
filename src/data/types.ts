@@ -1,27 +1,22 @@
 /**
  * Contrato de lectura de datos.
  *
- * La web nació leyendo una hoja de Google. La hoja no era la fuente de la
- * verdad: era una copia periódica de la base de datos, necesaria sólo porque el
- * servidor de Azure estaba apagado la mayor parte del tiempo. Con los datos en
- * Supabase la copia dejó de tener sentido y se retiró: llevaba tiempo sin
- * actualizarse y una vuelta atrás a datos viejos es peor que un error honesto.
- * Si Supabase no responde, la web lo dice y ofrece reintentar. Ver ./index.ts.
+ * Una sola implementación (Supabase, ./supabaseSource.ts). Si no responde, la
+ * web lo dice y ofrece reintentar: no hay copia de respaldo, porque servir
+ * datos viejos sin que se note es peor que un error a la vista. Ver ./index.ts.
  *
- * Queda el contrato, ya sin segunda implementación, porque sigue describiendo lo
- * que la web necesita en sus propios términos y no en los de la base de datos:
- * es lo que mantiene los detalles de PostgREST (paginación, nombres de columna,
- * nulos) dentro de ./supabaseSource.ts y fuera de Ranking.tsx.
+ * El contrato describe lo que la web necesita en sus propios términos y no en
+ * los de la base de datos: es lo que mantiene los detalles de PostgREST
+ * (paginación, nombres de columna, nulos) dentro de ./supabaseSource.ts y
+ * fuera de Ranking.tsx.
  */
 
 /** Un jugador y la última vez que jugó. Alimenta el selector de jugadores. */
 export interface PlayerActivity {
   nombre: string;
   /**
-   * `YYYY-MM-DD`, o null si no consta. Null cuenta como jugador activo: es el
-   * comportamiento que tenía la web con la hoja, donde una fila sin fecha se
-   * colaba en el filtro de meses. Hoy no hay ninguna fila así (0 de 11.465),
-   * pero cambiarlo sería un cambio de comportamiento no pedido.
+   * `YYYY-MM-DD`, o null si no consta. Null cuenta como jugador activo: ante
+   * la duda, el jugador sale en el selector. Hoy no hay ninguna fila así.
    */
   ultimaPartida: string | null;
 }
@@ -30,9 +25,9 @@ export interface PlayerActivity {
 export interface PlayerLevel {
   nombre: string;
   /**
-   * `max_nivel_jugado`: el nivel más alto que el jugador ha jugado en mesa (o el
-   * asignado a mano en `jugadores.nivel`, que tiene preferencia). Es el número
-   * que propone el desplegable de nivel. Null cuando no tiene nivel todavía.
+   * `max_nivel_jugado`: el nivel más alto que el jugador ha jugado en mesa. Es
+   * el número que propone el desplegable de nivel. Null cuando no tiene nivel
+   * todavía.
    */
   nivel: number | null;
   /**
@@ -100,11 +95,12 @@ export interface Personaje {
   nivel: number;
   dinastia?: string | null;
   /**
-   * Columna `excelID` de characters.xlsm: identificador único por línea. Es la
+   * Columna `excelID` de characters.xlsm: identificador único por línea (el
+   * lector falla si falta, se repite o no es un entero positivo). Es la
    * identidad de la carta en el front (mesa, borrador, selector). No es el
    * número de fila: ése cambia al reordenar la hoja.
    */
-  excelId?: number;
+  excelId: number;
   hp?: string | null;
   shield?: string | null;
   charges?: string | null;

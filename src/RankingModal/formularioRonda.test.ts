@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { createAjv } from "@jsonforms/core";
+import { playerScoreVacio } from "../Ranking/rawDataPantalla";
 import type { PlayerScore } from "../Ranking/tipos";
 import {
   datosConBorrador,
@@ -11,7 +13,9 @@ import {
   uiEsquemaJugadores,
 } from "./formularioRonda";
 import {
+  CAMPO_MATADOS_POR_ESPIA,
   camposDatosAdicionales,
+  claveEspia,
   nombresEspias,
   puntuarRonda,
   type DatosAdicionales,
@@ -56,6 +60,20 @@ describe("uiEsquemaJugadores", () => {
   it("el control de Personaje lleva lo que leen el tester y el renderer", () => {
     expect(filas[1].elements[2].options).toEqual({ personaje: true, jugador: "Bob" });
   });
+
+  // El Alive que llega de la Mesa no se edita aquí. Si el readonly cayera en
+  // otro control (el orden de la fila importa, ver arriba), se bloquearía el
+  // rol o el personaje en vez de Alive.
+  it("con la Mesa, sólo el Alive de esos jugadores sale en sólo lectura", () => {
+    const conMesa = (uiEsquemaJugadores(["Ana", "Bob"], new Set(["Bob"])).elements as {
+      type: string;
+      elements?: Control[];
+    }[]).filter((e) => e.type === "HorizontalLayout");
+    const soloLectura = conMesa.flatMap((f) =>
+      (f.elements ?? []).filter((c) => c.options?.readonly === true).map((c) => c.scope)
+    );
+    expect(soloLectura).toEqual(["#/properties/Bob_alive"]);
+  });
 });
 
 describe("datosInicialesJugadores", () => {
@@ -75,10 +93,8 @@ describe("datosInicialesJugadores", () => {
 
   it("con la ronda guardada traduce R/L/V/A y no crea la clave de un personaje vacío", () => {
     const celda = (role: string, parcial: Partial<PlayerScore> = {}): PlayerScore => ({
+      ...playerScoreVacio(),
       role,
-      score: 0,
-      alive: true,
-      winner: false,
       ...parcial,
     });
     const guardada = [
@@ -118,10 +134,8 @@ describe("datosInicialesJugadores", () => {
 describe("personaje vaciado en el borrador", () => {
   const jugadores = ["Ana", "Bob", "Cid", "Dan", "Eva"];
   const celda = (role: string, personaje: string | null = null): PlayerScore => ({
+    ...playerScoreVacio(),
     role,
-    score: 0,
-    alive: true,
-    winner: false,
     personaje,
   });
   const enviada = [
@@ -153,17 +167,6 @@ describe("personaje vaciado en el borrador", () => {
     expect(reabierto.Bob_personaje).toBe("Liu Bei");
     expect(reabierto.Ana_role).toBe("King");
   });
-
-  it("un borrador de antes (sin la marca) se sigue leyendo igual", () => {
-    const reabierto = datosConBorrador(
-      datosInicialesJugadores(jugadores, enviada, undefined, 1) as Record<string, unknown>,
-      { Bob_role: "Spy", Bob_personaje: "Zhang Fei" }
-    );
-
-    expect(reabierto.Bob_role).toBe("Spy");
-    expect(reabierto.Bob_personaje).toBe("Zhang Fei");
-    expect(reabierto.Ana_personaje).toBe("Cao Cao");
-  });
 });
 
 /*
@@ -191,6 +194,7 @@ describe("datos de cada espía: del formulario a los puntos", () => {
     spyRebelKilled: 0,
     spyFinalDuel: false,
     spyFinalTrio: false,
+    spyDeadFinalTrio: false,
   };
   /** Lo que JsonForms saca del scope de un control: la ruta del dato. */
   const ruta = (scope: string) =>
@@ -227,6 +231,35 @@ describe("datos de cada espía: del formulario a los puntos", () => {
     };
     const puntos = puntuarRonda(jugadores, "Rebel", marcados).map((p) => p.puntos);
     expect(puntos[7] - puntos[6]).toBe(15);
+  });
+
+  /*
+   * JsonForms valida el data entero contra el schema (con este mismo
+   * `createAjv`), también los campos que el uischema no enseña. Si el schema
+   * exige los rebeldes matados de cada espía cuando el bando ganador no los
+   * pregunta, un campo vaciado y luego oculto (se cambió el ganador) deja
+   * Submit bloqueado con "Hay campos vacíos o no válidos" y nada en rojo.
+   */
+  it("los rebeldes matados por espía sólo se exigen cuando se preguntan", () => {
+    const ajv = createAjv();
+    const jugadores = mesa("Spy");
+    const espias = nombresEspias(jugadores);
+    const datos = datosConEspias(base, espias);
+    // El host vació el campo de Ana: JsonForms quita la clave.
+    const { [claveEspia("Ana")]: _vaciado, ...resto } = datos.rebeldesMatadosPorEspia ?? {};
+    void _vaciado;
+    const conHueco = { ...datos, rebeldesMatadosPorEspia: resto };
+
+    // Gana el Rey: en la mesa de 8 no se preguntan.
+    const rey = camposDatosAdicionales(jugadores, "King");
+    expect(rey).not.toContain(CAMPO_MATADOS_POR_ESPIA);
+    expect(ajv.validate(esquemaDatosAdicionales(rey, espias), conHueco)).toBe(true);
+
+    // Ganan los rebeldes: se preguntan, y vacío no vale 0.
+    const rebelde = camposDatosAdicionales(jugadores, "Rebel");
+    expect(rebelde).toContain(CAMPO_MATADOS_POR_ESPIA);
+    expect(ajv.validate(esquemaDatosAdicionales(rebelde, espias), conHueco)).toBe(false);
+    expect(ajv.validate(esquemaDatosAdicionales(rebelde, espias), datos)).toBe(true);
   });
 
   it("con un solo espía, el formulario es el de siempre", () => {

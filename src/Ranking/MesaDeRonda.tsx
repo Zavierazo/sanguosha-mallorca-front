@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { AuthState } from "../supabase/useAuth";
 import type { Personaje } from "../data/types";
 import { avisarMesa } from "../supabase/crearTorneo";
-import { crearMesa } from "../supabase/mesaCompartida";
+import { crearMesa, reiniciarMesa } from "../supabase/mesaCompartida";
 import { isSupabaseConfigured } from "../supabase/client";
 import { crearRutaMesaCompartida, type ModoMesa } from "../Mesa/estadoMesa";
 import { mazosParaMesa } from "../Mesa/reparto";
@@ -10,7 +10,12 @@ import { useMesaCompartida } from "../Mesa/useMesaCompartida";
 import { NIVELES_PARTIDA } from "./niveles";
 import { formatearNivel } from "./formatoRawData";
 import { listarNombres, type AvisoNivel } from "./datosRonda";
-import { mesaVigente, reyPorDefecto, type MesaRondaGuardada } from "./mesaRonda";
+import {
+  mesaVigente,
+  opcionesEspias,
+  reyPorDefecto,
+  type MesaRondaGuardada,
+} from "./mesaRonda";
 
 interface Props {
   auth: AuthState;
@@ -53,18 +58,22 @@ export function mensajeMesaTelegram(
     `${isRanked ? "" : " · no ranked"}${modo === "automatico" ? " · reparto automático" : ""}` +
     ` (${jugadores.length} jugadores)\n` +
     `${lista}\n` +
+    // La identidad no viaja entre navegadores (ver ../Mesa/estadoMesa.ts):
+    // quien pase del navegador de Telegram a otro tiene que hacerlo antes.
+    `ℹ️ Si vas a abrir la mesa en otro navegador, hazlo antes de elegir tu nombre.\n` +
     `<a href="${escapar(enlace)}">Abrir la mesa y elegir personaje</a>`
   );
 }
 
 /**
- * Paso 3 del asistente: la Mesa compartida de la ronda.
+ * Paso «Mesa de la ronda» del asistente: la Mesa compartida de la ronda.
  *
- * El host elige rey, nivel y ranked y crea la mesa (un enlace fijo para toda la
- * ronda). Cada jugador elige allí su personaje; aquí se ve cuántos van listos.
- * El modal de la ronda (paso 4) toma de la mesa el rey, el nivel, el ranked y
- * los personajes. Crear la mesa no pide sesión; publicarla en el grupo, sí
- * (sólo organizadores, como antes el "Game link" del modal).
+ * El host elige rey, nivel, ranked y (con 6 y 8 jugadores) espías, y crea la
+ * mesa (un enlace fijo para toda la ronda). Cada jugador pone allí su rol y su
+ * personaje; aquí se ve cuántos van listos. El modal de la ronda (paso «Cerrar
+ * la ronda») toma de la mesa el rey, el nivel, el ranked, los personajes,
+ * quién murió y, al terminar, los roles y el ganador. Crear la mesa no pide
+ * sesión; publicarla en el grupo, sí (sólo organizadores).
  */
 export default function MesaDeRonda({
   auth,
@@ -85,7 +94,14 @@ export default function MesaDeRonda({
   const [nivel, setNivel] = useState(nivelInicial);
   const [nivelTocado, setNivelTocado] = useState(false);
   const [isRanked, setIsRanked] = useState(isRankedInicial);
-  const [estado, setEstado] = useState<"idle" | "creando" | "creandoAuto" | "enviando">("idle");
+  // Con 6 y 8 jugadores hay dos repartos: el host dice cuántos espías hay, y
+  // la mesa lo usa para validar el rol que pone cada jugador. Con el resto, el
+  // reparto único: no se manda nada.
+  const opcionesDeEspias = opcionesEspias(jugadores.length);
+  const [espias, setEspias] = useState<number | null>(() => opcionesDeEspias?.[0] ?? null);
+  const [estado, setEstado] = useState<
+    "idle" | "creando" | "creandoAuto" | "enviando" | "reiniciando"
+  >("idle");
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const temporizador = useRef<number | null>(null);
 
@@ -143,17 +159,15 @@ export default function MesaDeRonda({
         isRanked,
         numPartida: ronda,
         torneoId,
+        ...(opcionesDeEspias && espias !== null ? { espias } : {}),
         ...(mazos ? { modo, mazo: mazos.mazo, mazoRey: mazos.mazoRey } : {}),
       });
       onCreada({
         id: creada.id,
         claveHost: creada.claveHost,
-        canal: creada.canal,
-        modo: creada.modo,
         jugadores: [...jugadores],
         nivel,
         isRanked,
-        creada: new Date().toISOString(),
       });
     } catch (e: unknown) {
       avisar(`No se ha podido crear la mesa: ${e instanceof Error ? e.message : String(e)}`, true);
@@ -185,6 +199,42 @@ export default function MesaDeRonda({
         `${copiado ? "Enlace copiado, pero " : ""}no se ha podido enviar al grupo: ${
           e instanceof Error ? e.message : String(e)
         }`,
+        true
+      );
+    } finally {
+      setEstado("idle");
+    }
+  };
+
+  /*
+   * Deja la mesa como recién creada, con el mismo enlace (reiniciar_mesa,
+   * script 34): todos vuelven a "¿Quién eres?" y ponen otra vez rol y
+   * personaje. Es la salida cuando alguien pone un rol que no era y el de otro
+   * ya no cabe. En la automática, con mazos barajados de nuevo para que no
+   * salgan las mismas manos.
+   */
+  const reiniciar = async () => {
+    if (!vigente || !mesa) return;
+    const automatica = mesa.modo === "automatico";
+    if (automatica && !personajes) return;
+    if (
+      !window.confirm(
+        "¿Reiniciar la mesa? Todos tendrán que volver a identificarse y poner rol y personaje. El enlace es el mismo."
+      )
+    ) {
+      return;
+    }
+    setEstado("reiniciando");
+    try {
+      await reiniciarMesa(
+        vigente.id,
+        vigente.claveHost,
+        automatica && personajes ? mazosParaMesa(personajes, mesa.nivel) : undefined
+      );
+      avisar("Mesa reiniciada: todos vuelven a «¿Quién eres?» con el mismo enlace.");
+    } catch (e: unknown) {
+      avisar(
+        `No se ha podido reiniciar la mesa: ${e instanceof Error ? e.message : String(e)}`,
         true
       );
     } finally {
@@ -262,6 +312,22 @@ export default function MesaDeRonda({
               />
               Ranked
             </label>
+            {opcionesDeEspias && (
+              <label className="flex items-center gap-2 text-sm font-medium">
+                Espías
+                <select
+                  value={espias ?? opcionesDeEspias[0]}
+                  onChange={(e) => setEspias(Number(e.target.value))}
+                  className="rounded border border-gray-300 px-2 py-1"
+                >
+                  {opcionesDeEspias.map((n) => (
+                    <option key={n} value={n}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           {avisoNivel !== null && nivel < avisoNivel.siguiente && (
             <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
@@ -304,8 +370,8 @@ export default function MesaDeRonda({
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 El host y algunos jugadores usan la web: el reparto es offline, y cada
-                uno apunta en la mesa el personaje que ha elegido, así el host no tiene
-                que hacerlo todo.
+                uno apunta en la mesa su rol y el personaje que ha elegido, el rey
+                primero, así el host no tiene que hacerlo todo.
               </p>
             </li>
             <li className="rounded border border-gray-200 p-2">
@@ -318,8 +384,8 @@ export default function MesaDeRonda({
                 {estado === "creandoAuto" ? "Creando…" : "🎴 Mesa con reparto automático"}
               </button>
               <p className="mt-1 text-sm text-gray-700">
-                Todos los jugadores usan la web: al entrar, la mesa da a cada uno su rol
-                secreto y sus personajes para elegir, como al repartir offline. El rey
+                Todos los jugadores usan la web: los roles se reparten offline, cada uno
+                pone el suyo en la mesa y recibe sus personajes para elegir. El rey
                 elige primero.
               </p>
               {!personajes && (
@@ -337,7 +403,11 @@ export default function MesaDeRonda({
             {mesa ? (
               <>
                 {" "}· nivel {formatearNivel(mesa.nivel)}
-                {mesa.isRanked ? "" : " · no ranked"} · rey{" "}
+                {mesa.isRanked ? "" : " · no ranked"}
+                {opcionesDeEspias && mesa.espias !== null
+                  ? ` · ${mesa.espias} ${mesa.espias === 1 ? "espía" : "espías"}`
+                  : ""}{" "}
+                · rey{" "}
                 <strong>{mesa.asientos.find((a) => a.posicion === mesa.rey)?.jugador}</strong>
               </>
             ) : null}
@@ -374,7 +444,24 @@ export default function MesaDeRonda({
             >
               Siguiente: cerrar la ronda →
             </button>
+            <button
+              type="button"
+              className="px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+              disabled={
+                estado !== "idle" || !mesa || (mesa.modo === "automatico" && !personajes)
+              }
+              onClick={() => void reiniciar()}
+              title="Todos vuelven a identificarse y a poner rol y personaje, con el mismo enlace"
+            >
+              {estado === "reiniciando" ? "Reiniciando…" : "🔄 Reiniciar la mesa"}
+            </button>
           </div>
+          {mesa?.modo === "automatico" && !personajes && (
+            <p className="text-sm text-gray-500">
+              Para reiniciar esta mesa hace falta la lista de personajes (se barajan
+              mazos nuevos), y aún no ha cargado.
+            </p>
+          )}
           <p className="text-sm text-gray-700" aria-live="polite">
             {enVivo.error
               ? `No se puede leer la mesa: ${enVivo.error}`

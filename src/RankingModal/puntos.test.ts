@@ -119,11 +119,29 @@ describe("puntuarRonda: dos espías", () => {
     expect(con_[n - 1]).toEqual({ rol: "A", puntos: conTrio, ganador: false });
   });
 
-  it("una ronda guardada antes de existir la casilla cuenta como no marcada", () => {
-    const viejo: DatosAdicionales = { ...nada };
-    delete viejo.spyDeadFinalTrio;
-    expect(puntuarRonda(diez([true, false]), "Spy", viejo)[9].puntos).toBe(28);
+  // 6 = Rey + 1 leal + 2 rebeldes + 2 espías (role_distributions). El espía
+  // muerto cobra 4, más 14 por el trío final (decisión del cliente).
+  it("mesa de 6 con dos espías: valida, y el espía muerto cobra 4 o 18", () => {
+    const seis = [
+      j("King", false), j("Loyalist", false), j("Rebel", false), j("Rebel", false),
+      j("Spy", true), j("Spy", false),
+    ];
+    expect(validarRonda(seis, "Spy", nada)).toEqual([]);
+    expect(puntuarRonda(seis, "Spy", nada).slice(4)).toEqual([
+      { rol: "A", puntos: 85, ganador: true },
+      { rol: "A", puntos: 4, ganador: false },
+    ]);
+    expect(puntuarRonda(seis, "Spy", con({ spyDeadFinalTrio: true }))[5].puntos).toBe(18);
   });
+
+  it("mesa de 6: tres rebeldes y dos espías no cuadra", () => {
+    const mal = [
+      j("King", true), j("Rebel", false), j("Rebel", false), j("Rebel", false),
+      j("Spy", false), j("Spy", false),
+    ];
+    expect(validarRonda(mal, "King", nada)).toContain("Loyalist must be between 1 and 1");
+  });
+
 
   it("si no gana el espía, la casilla marcada no cambia nada", () => {
     const rey = diez([false, false]);
@@ -318,6 +336,32 @@ describe("validarRonda", () => {
     // viejo del formulario no debe impedir enviar.
     const rebeldes = [j("King", false), j("Loyalist", false), j("Rebel", true), j("Rebel", true), j("Spy", false)];
     expect(validarRonda(rebeldes, "Rebel", con({ loyalDeathOnLastRebelDeath: 5 }))).toEqual([]);
+  });
+
+  /*
+   * El Rey muerto y un espía como único vivo es victoria del espía (la misma
+   * regla que aplica datosFinalesDesdeMesa al tomar el ganador de la mesa).
+   * Dejar marcar "Rebel" guardaba puntos de victoria rebelde.
+   */
+  const SOLO_ESPIA_VIVO = "If the spy is the only one alive, the Spy is the winner";
+
+  it("con el espía como único vivo no pueden ganar los rebeldes", () => {
+    expect(validarRonda(espiaGana, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
+    expect(validarRonda(espiaGana, "Spy", nada)).not.toContain(SOLO_ESPIA_VIVO);
+  });
+
+  it("con dos espías y sólo uno vivo, tampoco", () => {
+    const diez = [
+      j("King", false), j("Loyalist", false), j("Loyalist", false), j("Loyalist", false),
+      j("Rebel", false), j("Rebel", false), j("Rebel", false), j("Rebel", false),
+      j("Spy", true), j("Spy", false),
+    ];
+    expect(validarRonda(diez, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
+  });
+
+  it("con un rebelde vivo además del espía, ganan los rebeldes", () => {
+    const rebeldeYEspia = [j("King", false), j("Loyalist", false), j("Rebel", true), j("Rebel", false), j("Spy", true)];
+    expect(validarRonda(rebeldeYEspia, "Rebel", nada)).not.toContain(SOLO_ESPIA_VIVO);
   });
 
   it("sin Rey, o con un rebelde vivo cuando gana el Rey", () => {

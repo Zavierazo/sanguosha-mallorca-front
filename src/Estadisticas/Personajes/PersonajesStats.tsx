@@ -4,6 +4,7 @@ import Navbar from "../../Navbar";
 import { getSupabase, isSupabaseConfigured } from "../../supabase/client";
 import { fetchAllPages } from "../../data/supabaseSource";
 import { describeError, type Personaje } from "../../data";
+import { cargarPersonajes } from "../../data/catalogo";
 import CampoNumero from "../../ui/CampoNumero";
 import ErrorConexion from "../../ui/ErrorConexion";
 import MiniaturaPersonaje from "./MiniaturaPersonaje";
@@ -155,12 +156,10 @@ const PersonajesStats = () => {
   }, [meses, recarga]);
 
   // El catálogo es opcional (imagen, pinyin, enlace): su fallo no tumba las
-  // tablas. Import dinámico, como en Ranking y Mesa, para no arrastrar
-  // read-excel-file al bundle principal.
+  // tablas.
   useEffect(() => {
     let activa = true;
-    import("../../data/personajes")
-      .then(({ cargarPersonajes }) => cargarPersonajes())
+    cargarPersonajes()
       .then((leido) => {
         if (activa) setCatalogo(leido);
       })
@@ -296,10 +295,20 @@ const PersonajesStats = () => {
             />
           )}
 
-          {cargando ? (
+          {/*
+            Al recargar (otro plazo de meses) se quedan a la vista las tablas
+            de antes hasta que llegan las nuevas: el top no depende de los
+            meses, y vaciarlo todo en cada cambio hacía saltar la página.
+          */}
+          {cargando && filas.length === 0 ? (
             <p className="py-12 text-center text-slate-500">Cargando…</p>
           ) : error ? null : (
             <>
+              {cargando && (
+                <p className="mb-2 text-sm text-slate-500" role="status">
+                  Actualizando…
+                </p>
+              )}
               <Seccion
                 id="top-winrate"
                 titulo={`Los ${TAMANO_TOP} personajes con más win-rate`}

@@ -3,9 +3,11 @@
 #
 # /assets/* son los trozos que genera Vite, con un hash en el nombre: su
 # contenido no cambia nunca, así que el navegador los guarda un año sin
-# volver a preguntar. El resto (index.html, characters.xlsm, PDFs, imágenes)
-# se queda con el defecto de Cloudflare, que revalida en cada visita: así una
-# publicación nueva se ve al recargar.
+# volver a preguntar. Entre ellos va personajes-<hash>.json, el catálogo
+# convertido del Excel al compilar (plugins/catalogoPersonajes.ts). El resto
+# (index.html, PDFs, imágenes y characters.xlsm, que la web ya no lee pero se
+# publica para quien lo descarga) se queda con el defecto de Cloudflare, que
+# revalida en cada visita: así una publicación nueva se ve al recargar.
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 

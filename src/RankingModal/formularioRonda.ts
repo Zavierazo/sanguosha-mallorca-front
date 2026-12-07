@@ -17,8 +17,9 @@ import {
  * de él, sin estado: los schemas de los dos formularios, los datos con que
  * nace el de jugadores y las filas que se envían con Submit.
  *
- * El modal envuelve los schemas en `useMemo` (con `players` o con los campos
- * requeridos): un schema nuevo en cada render haría que JsonForms volviera a
+ * El modal envuelve los schemas en `useMemo` (con `players` y los jugadores
+ * cuyo Alive viene de la mesa, o con los campos requeridos y los espías
+ * marcados): un schema nuevo en cada render haría que JsonForms volviera a
  * procesarlo, y el Autocomplete del personaje perdería el foco.
  */
 
@@ -225,8 +226,15 @@ export function esquemaJugadores(players: string[]): JsonSchema {
  * RankingModal.css pone a ancho completo el TERCER control de la fila para que
  * Personaje baje a su propia línea. Si se cambia el orden o se añade un
  * control, hay que revisar esa regla (y el test de formularioRonda.test.ts).
+ *
+ * `aliveDesdeMesa`: los jugadores cuyo Alive viene de la Mesa compartida
+ * (script 33). Su casilla sale en sólo lectura (`options.readonly`, que
+ * JsonForms convierte en deshabilitada).
  */
-export function uiEsquemaJugadores(players: string[]) {
+export function uiEsquemaJugadores(
+  players: string[],
+  aliveDesdeMesa: ReadonlySet<string> = new Set()
+) {
   return {
     type: "VerticalLayout",
     elements: [
@@ -236,10 +244,6 @@ export function uiEsquemaJugadores(players: string[]) {
         label: "Winner?",
         options: {
          autocomplete: false,
-        },
-        style: {
-          maxWidth: "120px",
-          minWidth: "100px",
         },
       },
       ...players
@@ -258,15 +262,15 @@ export function uiEsquemaJugadores(players: string[]) {
                 options: {
                  autocomplete: false,
                 },
-                style: {
-                  maxWidth: "120px",
-                  minWidth: "100px",
-                },
               },
               {
                 type: "Control",
                 scope: `#/properties/${player}_alive`,
-                label: "Alive?",
+                // Lo que viene de la Mesa no se toca aquí: se corrige en la
+                // Mesa (Gestionar) y se relee con "Actualizar desde la mesa".
+                ...(aliveDesdeMesa.has(player)
+                  ? { label: "Alive? (de la mesa)", options: { readonly: true } }
+                  : { label: "Alive?" }),
               },
               {
                 type: "Control",
@@ -288,8 +292,13 @@ export function uiEsquemaJugadores(players: string[]) {
  * se usan si `camposDatosAdicionales` las pide (dos espías y victoria del Rey
  * o de los rebeldes). Las claves de los dos objetos son `claveEspia`: las mismas
  * que lee `puntuarRonda`.
+ *
+ * `exigirMatados`: si el bando ganador pregunta los rebeldes matados. Sólo
+ * entonces lleva su `required`: JsonForms valida también lo que no enseña, y
+ * un campo vaciado y luego oculto (se cambió el ganador) bloqueaba Submit sin
+ * nada en rojo, como pasaba con el `minimum: 0` que se quitó de estos campos.
  */
-function propiedadesPorEspia(espias: readonly string[]) {
+function propiedadesPorEspia(espias: readonly string[], exigirMatados: boolean) {
   return {
     [CAMPO_DUELO_POR_ESPIA]: {
       type: "string",
@@ -320,7 +329,7 @@ function propiedadesPorEspia(espias: readonly string[]) {
         ])
       ),
       // Como el `spyRebelKilled` de un solo espía: vaciar el campo no vale 0.
-      required: espias.map(claveEspia),
+      ...(exigirMatados ? { required: espias.map(claveEspia) } : {}),
     },
   };
 }
@@ -338,7 +347,10 @@ export function esquemaDatosAdicionales(requeridos: string[], espias: readonly s
     type: "object",
     properties:
       espias.length === 2
-        ? { ...PROPIEDADES_DATOS_ADICIONALES, ...propiedadesPorEspia(espias) }
+        ? {
+            ...PROPIEDADES_DATOS_ADICIONALES,
+            ...propiedadesPorEspia(espias, requeridos.includes(CAMPO_MATADOS_POR_ESPIA)),
+          }
         : PROPIEDADES_DATOS_ADICIONALES,
     required: requeridos,
   };

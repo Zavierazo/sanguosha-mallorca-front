@@ -30,6 +30,72 @@ const fila = (nombre: string, excelId: unknown): unknown[] => [
   "WEI 001", nombre, 7, "HL", "标", "", "WEI", "", "", "", "", "", "", "", "", excelId,
 ];
 
+/*
+ * Qué columna va a qué campo, con una fila inventada (los tests con el Excel
+ * real, en ./personajes.test.ts, sólo comprueban reglas). Lo que protege:
+ *   - `nombre` sale de Name_EN y no de Name_Pinyin: es parte de la clave de la
+ *     carta en la BD, y si cambiara, cada carta ya jugada se guardaría como
+ *     una fila nueva de `personajes`;
+ *   - las mismas reglas de limpieza que BD/migration/personajes/generar_28.py
+ *     (recorte, celda vacía = null): si divergen, la misma carta llega distinta
+ *     y también se duplica;
+ *   - los saltos de línea de las habilidades se conservan.
+ */
+describe("columnas del catálogo", () => {
+  it("lee cada campo de su columna, recortado y con las vacías a null", async () => {
+    const cabecera = [...CABECERA, "Name_Pinyin", "image", "isStealth", "isRuler", "Práctico offline"];
+    const valores: Record<string, unknown> = {
+      code: " SHU 004 ",
+      Name_EN: " Zhao Yun ",
+      wgt: "7",
+      Server: "HL",
+      Expansion: "标",
+      Version: "",
+      Dynasty: "SHU",
+      name_ZH: "赵云",
+      HP: 4,
+      Shield: null,
+      charge: "  ",
+      Skills: "Dragon Courage\nLong line",
+      FAQ: "Una duda",
+      excelID: 42,
+      Name_Pinyin: "Zhào Yún",
+      image: "shu_zhaoyun.jpg",
+      isStealth: true,
+      isRuler: false,
+      "Práctico offline": "No",
+    };
+    datos = [cabecera, cabecera.map((c) => valores[c] ?? null)];
+    const { parsearCatalogoPersonajes } = await import("./personajes");
+
+    const [p] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+
+    expect(p).toMatchObject({
+      codigo: "SHU 004",
+      nombre: "Zhao Yun",
+      nombrePinyin: "Zhào Yún",
+      imagen: "shu_zhaoyun.jpg",
+      nivel: 7,
+      servidor: "HL",
+      expansion: "标",
+      version: null,
+      dinastia: "SHU",
+      nombreDorso: "赵云",
+      hp: "4",
+      shield: null,
+      charges: null,
+      skills: "Dragon Courage\nLong line",
+      additionalSkills: null,
+      faq: "Una duda",
+      lore: null,
+      excelId: 42,
+      esStealth: true,
+      esRuler: false,
+      practicoOffline: "No",
+    });
+  });
+});
+
 describe("excelID del catálogo", () => {
   beforeEach(() => {
     datos = [CABECERA];
@@ -95,51 +161,5 @@ describe("texto enriquecido ilegible", () => {
     expect(personajes.map((p) => [p.excelId, p.skills])).toEqual([[10, "Juego limpio"]]);
     expect(personajes[0].skillsRichText).toBeNull();
     expect(aviso).toHaveBeenCalled();
-  });
-});
-
-/*
- * cargarPersonajes guarda el catálogo para toda la pestaña (Ranking, Mesa y
- * Estadísticas lo piden al montarse). Lo que no puede guardar es un FALLO: si
- * la anulación se pierde, un corte de red al abrir la Mesa deja el selector y
- * las fichas sin catálogo hasta recargar, y nada lo dice.
- */
-describe("cargarPersonajes", () => {
-  const respuesta = (ok: boolean) =>
-    ({ ok, status: ok ? 200 : 503, arrayBuffer: async () => new ArrayBuffer(0) }) as Response;
-
-  beforeEach(() => {
-    // Módulo nuevo en cada prueba: la caché es una variable del módulo.
-    vi.resetModules();
-    datos = [CABECERA, fila("A", 10)];
-  });
-
-  it("descarga el Excel una sola vez aunque lo pidan varias pantallas", async () => {
-    const fetchSimulado = vi.fn(async () => respuesta(true));
-    vi.stubGlobal("fetch", fetchSimulado);
-    const { cargarPersonajes } = await import("./personajes");
-
-    const [a, b] = await Promise.all([cargarPersonajes(), cargarPersonajes()]);
-    const c = await cargarPersonajes();
-
-    expect(fetchSimulado).toHaveBeenCalledTimes(1);
-    expect(b).toBe(a);
-    expect(c).toBe(a);
-    vi.unstubAllGlobals();
-  });
-
-  it("tras un fallo, la siguiente petición vuelve a intentarlo", async () => {
-    const fetchSimulado = vi
-      .fn(async () => respuesta(true))
-      .mockImplementationOnce(async () => respuesta(false));
-    vi.stubGlobal("fetch", fetchSimulado);
-    const { cargarPersonajes } = await import("./personajes");
-
-    await expect(cargarPersonajes()).rejects.toThrow(/HTTP 503/);
-    const personajes = await cargarPersonajes();
-
-    expect(fetchSimulado).toHaveBeenCalledTimes(2);
-    expect(personajes.map((p) => p.excelId)).toEqual([10]);
-    vi.unstubAllGlobals();
   });
 });

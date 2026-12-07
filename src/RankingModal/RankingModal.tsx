@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { leerMesaHost } from "../supabase/mesaCompartida";
+import { leerFinalMesa, leerMesaHost } from "../supabase/mesaCompartida";
+import type { FinalMesa } from "../Mesa/estadoMesa";
 import {
   datosDesdeMesa,
+  datosFinalesDesdeMesa,
   type DestinoTrasRonda,
   type MesaRondaGuardada,
 } from "../Ranking/mesaRonda";
@@ -50,12 +52,10 @@ import {
   uiEsquemaDatosAdicionales,
   uiEsquemaJugadores,
 } from "./formularioRonda";
-import type { ErrorObject } from "ajv";
 import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
   excelIdInicialPersonaje,
   reconciliarExcelIdPersonaje,
-  type PersonajeCatalogo,
 } from "../Ranking/personajes";
 import type { Personaje } from "../data";
 import {
@@ -72,10 +72,11 @@ const renderers = [
 
 interface RankingModalProps {
   /**
-   * La Mesa compartida de esta ronda (paso 3 de Ranking), ya comprobada contra
-   * la mesa de jugadores, o null. Con ella el modal toma de la mesa el rey y
-   * los personajes (en sólo lectura); el nivel y el ranked llegan ya en
-   * `valoresIniciales`.
+   * La Mesa compartida de esta ronda (paso «Mesa de la ronda» de Ranking), ya
+   * comprobada contra la mesa de jugadores, o null. Con ella el modal toma de
+   * la mesa el rey, los personajes y los vivos (en sólo lectura) y, con la
+   * partida terminada, los roles y el ganador; el nivel y el ranked llegan ya
+   * en `valoresIniciales`.
    */
   mesaRonda: MesaRondaGuardada | null;
   /** El catálogo, o null si no ha cargado: el campo sale deshabilitado. */
@@ -189,7 +190,7 @@ const RankingModal = ({
         const nombre = datosIniciales[`${player}_personaje` as keyof typeof datosIniciales];
         // El borrador manda; si no, la fila con la que se envió la ronda.
         const excelIdGuardado =
-          borrador?.excelIdsPersonaje?.[player] ??
+          borrador?.excelIdsPersonaje[player] ??
           previousPoints?.[indice]?.excelIdPersonaje ??
           undefined;
         filas[player] = excelIdInicialPersonaje(
@@ -212,9 +213,11 @@ const RankingModal = ({
    * eligió el suyo) y el rey. Se lee la vista del host (leer_mesa_host), que
    * incluye los stealth sin revelar: al guardar va la carta real.
    *
-   * Se aplica sola una vez, cuando hay catálogo (hace falta para el nombre de
-   * cada carta), y luego con "Actualizar desde la mesa". Los personajes que
-   * vienen de la mesa salen en sólo lectura; los que faltan siguen editables.
+   * Se lee sola una vez al montar, y luego con "Actualizar desde la mesa". No
+   * espera al catálogo: vivos, rey, roles y ganador no lo necesitan, y los
+   * nombres de las cartas se ponen cuando llega (`excelIdsMesa`). Los
+   * personajes que vienen de la mesa salen en sólo lectura; los que faltan
+   * siguen editables.
    * El rey sólo se toma si la ronda no se había enviado ni tenía borrador: si
    * no, manda lo que el host ya marcó.
    */
@@ -222,16 +225,50 @@ const RankingModal = ({
   const [jugadoresDesdeMesa, setJugadoresDesdeMesa] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+  /*
+   * Desde el script 33 la mesa sabe además quién ha muerto y, al terminar la
+   * partida (leer_final_mesa), los roles. Alive se aplica siempre, como el
+   * personaje, y sale en sólo lectura (se corrige en la Mesa). Los roles y el
+   * ganador deducido se aplican solos UNA vez por ronda (`finalAplicado`, que
+   * se guarda en el borrador) y después sólo con "Actualizar desde la mesa":
+   * reabrir el modal no deshace lo que el host haya corregido a mano.
+   */
+  const [aliveDesdeMesa, setAliveDesdeMesa] = useState<ReadonlySet<string>>(() => new Set());
+  const [finalAplicado, setFinalAplicado] = useState(() => borrador?.finalAplicado === true);
   const [estadoMesaRonda, setEstadoMesaRonda] = useState<{
     cargando: boolean;
     error: string | null;
     sinPersonaje: string[];
     sinDinastia: string[];
-  }>({ cargando: false, error: null, sinPersonaje: [], sinDinastia: [] });
+    /** Null: sin respuesta de leer_final_mesa (aún, o falló). */
+    terminada: boolean | null;
+    /** Se acaban de aplicar los roles y el ganador de la mesa. */
+    rolesAplicados: boolean;
+    sinRol: string[];
+    avisoGanador: string | null;
+    errorFinal: string | null;
+  }>({
+    cargando: false,
+    error: null,
+    sinPersonaje: [],
+    sinDinastia: [],
+    terminada: null,
+    rolesAplicados: false,
+    sinRol: [],
+    avisoGanador: null,
+    errorFinal: null,
+  });
+  /**
+   * Las cartas de la última lectura de la mesa, por jugador (null: aún sin
+   * leer). Van aparte del resto porque sus nombres necesitan el catálogo, que
+   * puede llegar después (o no llegar): vivos, rey, roles y ganador no lo
+   * necesitan y se aplican en cuanto se lee la mesa. Ver el efecto de abajo.
+   */
+  const [excelIdsMesa, setExcelIdsMesa] = useState<Record<string, number> | null>(null);
   const mesaAplicada = useRef(false);
   const aplicarMesa = useCallback(
-    async (tomarRey: boolean) => {
-      if (!mesaRonda || !personajes) return;
+    async (tomarRey: boolean, tomarFinal: boolean) => {
+      if (!mesaRonda) return;
       setEstadoMesaRonda((e) => ({ ...e, cargando: true, error: null }));
       try {
         const leida = await leerMesaHost(mesaRonda.id, mesaRonda.claveHost);
@@ -243,24 +280,23 @@ const RankingModal = ({
           }));
           return;
         }
-        const d = datosDesdeMesa(leida, players);
-        const nombres: Record<string, string> = {};
-        for (const [jugador, excelId] of Object.entries(d.excelIds)) {
-          const carta = personajes.find((p) => p.excelId === excelId);
-          if (carta) {
-            nombres[jugador] = carta.nombre;
-            excelIdsPersonajeElegidas.current[jugador] = excelId;
-          }
+        // Los roles van aparte: si fallan, se aplica lo demás y se avisa.
+        let final: FinalMesa | null = null;
+        let errorFinal: string | null = null;
+        try {
+          final = await leerFinalMesa(mesaRonda.id, mesaRonda.claveHost);
+        } catch (e: unknown) {
+          errorFinal = e instanceof Error ? e.message : String(e);
         }
-        setExcelIdsPersonaje((actuales) => {
-          const siguientes = { ...actuales };
-          for (const jugador of Object.keys(nombres)) siguientes[jugador] = d.excelIds[jugador];
-          return siguientes;
-        });
+        const df = datosFinalesDesdeMesa(leida, final, players);
+        const aplicarFinal = tomarFinal && final?.terminada === true;
+        const d = datosDesdeMesa(leida, players);
+        // Los nombres de las cartas, cuando haya catálogo (efecto de abajo).
+        setExcelIdsMesa(d.excelIds);
         setPlayersData((actual) => {
           const siguiente = { ...actual } as Record<string, unknown>;
-          for (const [jugador, nombre] of Object.entries(nombres)) {
-            siguiente[`${jugador}_personaje`] = nombre;
+          for (const [jugador, vivo] of Object.entries(d.vivos)) {
+            siguiente[`${jugador}_alive`] = vivo;
           }
           if (tomarRey && d.rey) {
             for (const jugador of players) {
@@ -269,14 +305,36 @@ const RankingModal = ({
               else if (siguiente[clave] === "King") siguiente[clave] = "Rebel";
             }
           }
+          if (aplicarFinal) {
+            for (const [jugador, rol] of Object.entries(df.roles)) {
+              siguiente[`${jugador}_role`] = rol;
+            }
+            // Un Rey que quedó en el formulario (el de por defecto) y del que
+            // la mesa no sabe el rol: sobra, el de la mesa es el bueno.
+            if (Object.values(df.roles).includes("King")) {
+              for (const jugador of players) {
+                const clave = `${jugador}_role`;
+                if (!(jugador in df.roles) && siguiente[clave] === "King") siguiente[clave] = "Rebel";
+              }
+            }
+            if (df.ganador) siguiente.winner = df.ganador;
+          }
           return siguiente as typeof actual;
         });
-        setJugadoresDesdeMesa(new Set(Object.keys(nombres)));
+        setAliveDesdeMesa(new Set(Object.keys(d.vivos)));
+        if (aplicarFinal) setFinalAplicado(true);
         setEstadoMesaRonda({
           cargando: false,
           error: null,
           sinPersonaje: d.sinPersonaje,
           sinDinastia: d.sinDinastia,
+          terminada: final?.terminada ?? null,
+          rolesAplicados: aplicarFinal,
+          sinRol: final?.terminada
+            ? Object.keys(d.vivos).filter((j) => !(j in df.roles))
+            : [],
+          avisoGanador: aplicarFinal ? df.avisoGanador : null,
+          errorFinal,
         });
       } catch (e: unknown) {
         setEstadoMesaRonda((s) => ({
@@ -286,36 +344,69 @@ const RankingModal = ({
         }));
       }
     },
-    [mesaRonda, personajes, players]
+    [mesaRonda, players]
   );
   useEffect(() => {
-    if (mesaAplicada.current || !mesaRonda || !personajes) return;
+    if (mesaAplicada.current || !mesaRonda) return;
     mesaAplicada.current = true;
-    void aplicarMesa(!rondaEnviada && !borrador);
-  }, [aplicarMesa, mesaRonda, personajes, rondaEnviada, borrador]);
+    // Sólo la primera vez de la ronda (ni enviada ni ya aplicada antes).
+    void aplicarMesa(!rondaEnviada && !borrador, !rondaEnviada && borrador?.finalAplicado !== true);
+  }, [aplicarMesa, mesaRonda, rondaEnviada, borrador]);
 
-  const personajesSelector = useMemo<PersonajeCatalogo[] | null>(
-    () =>
-      personajes?.map(({ nombre, nivel, dinastia, excelId }) => ({
-        nombre,
-        nivel,
-        dinastia,
-        excelId,
-      })) ?? null,
-    [personajes]
-  );
+  /*
+   * Los personajes de la mesa en el formulario, en cuanto están a la vez la
+   * lectura de la mesa y el catálogo (con mala red, el catálogo puede llegar
+   * después de abrir el modal, o no llegar). Cada lectura nueva de la mesa
+   * ("Actualizar desde la mesa") los vuelve a poner.
+   *
+   * Va ANTES del efecto que reconcilia el excelId con el nombre (más abajo),
+   * y la elección se apunta en `excelIdsPersonajeElegidas` antes de cambiar el
+   * estado: esa reconciliación corre en el mismo commit con el nombre viejo,
+   * y sin la marca cambiaría la carta de la mesa por otra versión del mismo
+   * nombre.
+   */
+  useEffect(() => {
+    if (!excelIdsMesa || !personajes) return;
+    const porId = new Map(personajes.map((p) => [p.excelId, p]));
+    const nombres: Record<string, string> = {};
+    for (const [jugador, excelId] of Object.entries(excelIdsMesa)) {
+      const carta = porId.get(excelId);
+      if (carta) {
+        nombres[jugador] = carta.nombre;
+        excelIdsPersonajeElegidas.current[jugador] = excelId;
+      }
+    }
+    setExcelIdsPersonaje((actuales) => {
+      const siguientes = { ...actuales };
+      for (const jugador of Object.keys(nombres)) siguientes[jugador] = excelIdsMesa[jugador];
+      return siguientes;
+    });
+    setPlayersData((actual) => {
+      const siguiente = { ...actual } as Record<string, unknown>;
+      for (const [jugador, nombre] of Object.entries(nombres)) {
+        siguiente[`${jugador}_personaje`] = nombre;
+      }
+      return siguiente as typeof actual;
+    });
+    setJugadoresDesdeMesa(new Set(Object.keys(nombres)));
+  }, [excelIdsMesa, personajes]);
+
   // Memorizado: un objeto nuevo en cada render haría que JsonForms volviera a
   // repartir el config a todos los controles en cada pulsación.
+  //
+  // El catálogo va tal cual, sin copiarlo: las sugerencias del selector se
+  // guardan en caché por la identidad del array (sugerenciasPersonajeCompartidas),
+  // y una copia por apertura del modal las volvía a ordenar cada vez.
   const configJugadores = useMemo(
     () => ({
       generateId: true,
-      personajes: personajesSelector,
+      personajes,
       nivel,
       excelIdsSeleccionados: excelIdsPersonaje,
       onCambiarExcelIdSeleccionado: cambiarExcelIdPersonaje,
       jugadoresDesdeMesa,
     } satisfies ConfigPersonaje & { generateId: boolean }),
-    [personajesSelector, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
+    [personajes, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
   );
   const [playersDataValid, setPlayersDataValid] = useState(true);
   const [dynamicData, setDynamicData] = useState<DatosAdicionales>(() => {
@@ -436,17 +527,22 @@ const RankingModal = ({
           excelIdsPersonaje: excelIdsGuardados,
           dinamicos: { ...dynamicData },
           ronda: datosRonda,
+          finalAplicado,
         },
         new Date()
       )
     );
-  }, [playersData, excelIdsPersonaje, dynamicData, datosRonda, mesa, base, currentRound, players]);
+  }, [playersData, excelIdsPersonaje, dynamicData, datosRonda, finalAplicado, mesa, base, currentRound, players]);
   const [dynamicDataValid, setDynamicDataValid] = useState(true);
-  const [additionalErrors, setAdditionalErrors] = useState<ErrorObject[]>([]);
+  /** Los errores de validación del pie: la de JsonForms resumida, y los de `validarRonda`. */
+  const [additionalErrors, setAdditionalErrors] = useState<string[]>([]);
 
   // Los schemas, en ./formularioRonda.ts. Memorizados: ver allí por qué.
   const playerRoleSchema = useMemo(() => esquemaJugadores(players), [players]);
-  const playerRoleUISchema = useMemo(() => uiEsquemaJugadores(players), [players]);
+  const playerRoleUISchema = useMemo(
+    () => uiEsquemaJugadores(players, aliveDesdeMesa),
+    [players, aliveDesdeMesa]
+  );
 
   /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
   const jugadoresRonda = (): JugadorRonda[] =>
@@ -544,22 +640,13 @@ const RankingModal = ({
     escribirBorradores(sinBorrador(leerBorradores(), currentRound));
   }
 
-  const fillAdditionalError = (message: string[]) => {
-    message.forEach((message) => {
-      const newError: ErrorObject = {
-        instancePath: "/winner",
-        message: message,
-        schemaPath: "",
-        keyword: "",
-        params: {},
-      };
-      setAdditionalErrors((errors) => [...errors, newError]);
-    });
+  const fillAdditionalError = (mensajes: string[]) => {
+    setAdditionalErrors((errores) => [...errores, ...mensajes]);
   };
 
   return (
     <div className="RankingModal-component">
-      <div className="rm-header">Partida {currentRound}</div>
+      <div className="rm-header">Ronda {currentRound}</div>
       <div className="rm-body">
         {/*
           Nivel y ranked de esta partida. Antes eran uno para toda la sesión,
@@ -639,13 +726,16 @@ const RankingModal = ({
                   ? "Leyendo los personajes de la mesa…"
                   : estadoMesaRonda.error
                     ? estadoMesaRonda.error
-                    : `🀄️ Personajes de la mesa: ${jugadoresDesdeMesa.size} de ${players.length}.`}
+                    : (excelIdsMesa !== null && !personajes
+                        ? "🀄️ Personajes de la mesa: esperando la lista de personajes"
+                        : `🀄️ Personajes de la mesa: ${jugadoresDesdeMesa.size} de ${players.length}`) +
+                      (aliveDesdeMesa.size > 0 ? " · vivos y muertos, de la mesa." : ".")}
               </span>
               <button
                 type="button"
                 className="rounded border border-sky-300 bg-white px-2 py-1 text-xs"
-                disabled={estadoMesaRonda.cargando || !personajes}
-                onClick={() => void aplicarMesa(false)}
+                disabled={estadoMesaRonda.cargando}
+                onClick={() => void aplicarMesa(false, true)}
               >
                 🔄 Actualizar desde la mesa
               </button>
@@ -657,6 +747,37 @@ const RankingModal = ({
                   ponerlo aquí o dejarlo en blanco.
                 </p>
               )}
+            {!estadoMesaRonda.cargando && !estadoMesaRonda.error && (
+              <>
+                {estadoMesaRonda.errorFinal ? (
+                  <p className="mt-1 text-yellow-800">
+                    No se han podido leer los roles de la mesa: {estadoMesaRonda.errorFinal}
+                  </p>
+                ) : estadoMesaRonda.terminada === false ? (
+                  <p className="mt-1">
+                    La partida aún no ha terminado en la mesa: los roles y el ganador
+                    llegan al terminar (🔄 Actualizar desde la mesa).
+                  </p>
+                ) : estadoMesaRonda.rolesAplicados ? (
+                  <p className="mt-1">
+                    Roles y ganador tomados de la mesa (se pueden cambiar).
+                  </p>
+                ) : estadoMesaRonda.terminada ? (
+                  <p className="mt-1">
+                    La partida ha terminado en la mesa. Para volver a tomar sus roles y el
+                    ganador, pulsa 🔄 Actualizar desde la mesa.
+                  </p>
+                ) : null}
+                {estadoMesaRonda.sinRol.length > 0 && (
+                  <p className="mt-1 text-yellow-800">
+                    Sin rol en la mesa: {listarNombres(estadoMesaRonda.sinRol)}. Márcalo aquí.
+                  </p>
+                )}
+                {estadoMesaRonda.avisoGanador && (
+                  <p className="mt-1 text-yellow-800">{estadoMesaRonda.avisoGanador}</p>
+                )}
+              </>
+            )}
             {estadoMesaRonda.sinDinastia.length > 0 && (
               <p className="mt-1 text-yellow-800">
                 {listarNombres(estadoMesaRonda.sinDinastia)} no{" "}
@@ -703,9 +824,9 @@ const RankingModal = ({
       <div className="rm-footer">
         {additionalErrors.length > 0 && (
           <div className="rm-errores flex flex-col gap-1 text-center" role="alert">
-            {additionalErrors.map((error, index) => (
+            {additionalErrors.map((mensaje, index) => (
               <div key={index} className="text-red-600 text-sm">
-                {error.message}
+                {mensaje}
               </div>
             ))}
           </div>
@@ -738,10 +859,6 @@ const RankingModal = ({
           >
             Guardar sesión
           </button>
-          {/*
-            El "Game link" que había aquí se fue al paso 3 de Ranking
-            (MesaDeRonda): la mesa se crea antes de jugar, con enlace fijo.
-          */}
           {/*
             Antes "Cancel", y la gente creía que perdía lo escrito. No es así:
             cada cambio ya está en el borrador (./borrador.ts), y cerrar lo

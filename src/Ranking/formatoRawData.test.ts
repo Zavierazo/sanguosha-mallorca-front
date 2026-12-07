@@ -162,8 +162,8 @@ describe("ciclo completo: formatear y volver a leer", () => {
   });
 
   it("conserva nivel y ranked distintos en cada ronda", () => {
-    // El motivo del formato v2: alguien sube de nivel a mitad del torneo, o una
-    // ronda se juega sin que cuente. Cada partida guarda lo suyo.
+    // Por qué van en la línea de la ronda: alguien sube de nivel a mitad del
+    // torneo, o una ronda se juega sin que cuente. Cada partida guarda lo suyo.
     const ronda2 = partidaBase().filas.map((f) => ({ ...f, numPartida: 2 }));
     const partida = partidaBase({
       rondas: [
@@ -216,7 +216,7 @@ describe("ciclo completo: formatear y volver a leer", () => {
   });
 });
 
-describe("formato v3: el personaje, opcional, como #excelID", () => {
+describe("el personaje, opcional, como #excelID", () => {
   /** La partida base con carta en Arcan (con marca) y en Han Jin (sin marcas). */
   const conCartas = () =>
     partidaBase({
@@ -255,7 +255,7 @@ describe("formato v3: el personaje, opcional, como #excelID", () => {
     expect(cuerpo.every((l) => !/\|\s*$/.test(l) && !/\|\s*\|/.test(l))).toBe(true);
   });
 
-  it("un v3 sin personajes se importa sin avisos de personaje", () => {
+  it("un texto sin personajes se importa sin avisos de personaje", () => {
     const resultado = parseRawData(
       conCuerpo([PARTIDA_1, ...PARTIDA_1_COMPLETA]),
       OPCIONES
@@ -322,6 +322,32 @@ describe("formato v3: el personaje, opcional, como #excelID", () => {
     expect(resultado.avisos[0]).toContain("no ha cargado");
   });
 
+  /*
+   * ImportarRawData espera a la lista de personajes cuando este número es > 0,
+   * en vez de cargar la partida sin ellos. Si dejara de contarlos (o contara
+   * también los que no están en el catálogo), se volverían a perder en
+   * silencio al pegar antes de que cargue la lista, o se esperaría sin motivo.
+   */
+  it("cuenta los personajes descartados por no tener la lista, y sólo esos", () => {
+    const conLista = parseRawData(formatRawData(conCartas()), OPCIONES);
+    const sinLista = parseRawData(formatRawData(conCartas()), {
+      ...OPCIONES,
+      excelIdsValidos: null,
+    });
+    const desconocido = parseRawData(formatRawData(conCartas()), {
+      ...OPCIONES,
+      excelIdsValidos: new Set([303]),
+    });
+
+    expect(sinLista.ok && conLista.ok && desconocido.ok).toBe(true);
+    if (!sinLista.ok || !conLista.ok || !desconocido.ok) return;
+    const conCarta = conCartas().filas.filter((f) => f.excelIdPersonaje !== null).length;
+    expect(conCarta).toBeGreaterThan(0);
+    expect(sinLista.personajesSinCatalogo).toBe(conCarta);
+    expect(conLista.personajesSinCatalogo).toBe(0);
+    expect(desconocido.personajesSinCatalogo).toBe(0);
+  });
+
   it("con la lista sin cargar y sin personajes en el texto, no avisa", () => {
     const resultado = ciclo(partidaBase());
     const sinLista = parseRawData(formatRawData(partidaBase()), {
@@ -376,19 +402,6 @@ describe("formato v3: el personaje, opcional, como #excelID", () => {
     expect(resultado.partida.filas).toHaveLength(5);
   });
 
-  it("rechaza un texto del formato v2", () => {
-    const texto = formatRawData(partidaBase()).replace(
-      `formato v${RAW_DATA_VERSION}`,
-      "formato v2"
-    );
-
-    const resultado = parseRawData(texto, OPCIONES);
-
-    expect(resultado.ok).toBe(false);
-    if (resultado.ok) return;
-    expect(resultado.errores.join(" ")).toContain("formato v2");
-    expect(resultado.errores.join(" ")).toContain("ya no se importa");
-  });
 });
 
 describe("nivel y ranked en la línea de la ronda", () => {
@@ -576,20 +589,23 @@ describe("lo que el texto sufre de camino por Telegram", () => {
 });
 
 describe("lo que se rechaza en vez de adivinar", () => {
-  it("rechaza un texto de un formato más nuevo que esta página", () => {
-    const texto = formatRawData(partidaBase()).replace(
-      `formato v${RAW_DATA_VERSION}`,
-      `formato v${RAW_DATA_VERSION + 1}`
-    );
+  // También uno más viejo: un v2 encaja en la gramática de hoy y se cargaría
+  // sin personajes sin avisar.
+  it.each([RAW_DATA_VERSION - 1, RAW_DATA_VERSION + 1])(
+    "rechaza un texto de otro formato (v%i)",
+    (otra) => {
+      const texto = formatRawData(partidaBase()).replace(
+        `formato v${RAW_DATA_VERSION}`,
+        `formato v${otra}`
+      );
 
-    const resultado = parseRawData(texto, OPCIONES);
+      const resultado = parseRawData(texto, OPCIONES);
 
-    expect(resultado.ok).toBe(false);
-    if (resultado.ok) return;
-    expect(resultado.errores.join(" ")).toContain(
-      `formato v${RAW_DATA_VERSION + 1}`
-    );
-  });
+      expect(resultado.ok).toBe(false);
+      if (resultado.ok) return;
+      expect(resultado.errores.join(" ")).toContain(`formato v${otra}`);
+    }
+  );
 
   it("rechaza puntos calculados con otro sistema de puntuación", () => {
     // Los puntos de 2020 salen de otras reglas. Guardarlos como si fueran del

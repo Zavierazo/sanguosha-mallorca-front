@@ -2,82 +2,42 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { guardarJuntas, leerValorGuardado, textoParaGuardar } from "./useLocalStorage";
 
 /*
- * El hook propio sustituyó al de @uidotdev/usehooks sin cambiar las claves
- * (playerScore-v4, gameScore-v4, mesasRonda-v1...). Los móviles de los hosts
- * tienen partidas a medias escritas por usehooks, que guardaba
- * `JSON.stringify(valor)` tal cual. Si el hook nuevo leyera o escribiera otro
- * formato (un envoltorio, cadenas sin JSON), al publicar la web esas partidas
- * se verían vacías. Los textos de abajo son literalmente lo que hay guardado.
+ * El hook lee lo que escribe `guardarJuntas` (las claves de la partida en
+ * curso se escriben con ella y se leen con el hook). Si uno cambiara el
+ * formato sin el otro, la tabla se vería vacía tras cada Submit.
  */
-describe("useLocalStorage: compatibilidad con lo que escribía usehooks", () => {
-  it("lee las rondas de playerScore-v4", () => {
-    const guardado =
-      '[[{"role":"R","score":46,"alive":true,"personaje":"Cao Cao","excelIdPersonaje":610,' +
-      '"winner":true,"imported":false},{"role":null,"score":0,"alive":true,"winner":false,' +
-      '"imported":false}]]';
-    expect(leerValorGuardado(guardado, [])).toEqual([
+describe("useLocalStorage: lo que se escribe se vuelve a leer igual", () => {
+  it("rondas, objetos y cadenas", () => {
+    const celda = { role: null, score: 0, alive: true, winner: false, imported: false };
+    const rondas = [
       [
-        {
-          role: "R",
-          score: 46,
-          alive: true,
-          personaje: "Cao Cao",
-          excelIdPersonaje: 610,
-          winner: true,
-          imported: false,
-        },
-        { role: null, score: 0, alive: true, winner: false, imported: false },
+        { ...celda, role: "R", score: 46, winner: true, personaje: "Cao Cao", excelIdPersonaje: 610 },
+        { ...celda, personaje: null, excelIdPersonaje: null },
       ],
-    ]);
-  });
-
-  it("lee el objeto de mesasRonda-v1", () => {
-    const guardado =
-      '{"2":{"id":"0c6f","claveHost":"k","canal":"c","modo":"automatico",' +
-      '"jugadores":["Arcan","Miquel"],"nivel":6.5,"isRanked":false,"creada":"2026-12-06T20:00:00.000Z"}}';
-    expect(leerValorGuardado(guardado, {})).toEqual({
-      "2": {
-        id: "0c6f",
-        claveHost: "k",
-        canal: "c",
-        modo: "automatico",
-        jugadores: ["Arcan", "Miquel"],
-        nivel: 6.5,
-        isRanked: false,
-        creada: "2026-12-06T20:00:00.000Z",
-      },
-    });
-  });
-
-  it("lee las cadenas como JSON (gameDescription-v1, lastTorneoId-v1)", () => {
-    expect(leerValorGuardado('"Liga \\"jornada 3\\" | mesa 2"', "")).toBe(
-      'Liga "jornada 3" | mesa 2'
-    );
-    expect(leerValorGuardado('""', "x")).toBe("");
-    expect(leerValorGuardado('"1087"', "")).toBe("1087");
-  });
-
-  it("escribe lo mismo que usehooks, y lo vuelve a leer igual", () => {
-    const rondas = [[{ role: "V", score: 9, alive: false, winner: false, imported: true }]];
-    expect(textoParaGuardar(rondas)).toBe(JSON.stringify(rondas));
+    ];
+    const mesas = {
+      "2": { id: "0c6f", claveHost: "k", jugadores: ["Arcan", "Miquel"], nivel: 6.5, isRanked: false },
+    };
+    for (const valor of [rondas, mesas, 'Liga "jornada 3" | mesa 2', "", "1087"]) {
+      expect(leerValorGuardado(textoParaGuardar(valor), null)).toEqual(valor);
+    }
+    // Sin envoltorio: lo guardado es el JSON del valor, tal cual.
     expect(textoParaGuardar("1087")).toBe('"1087"');
-    expect(leerValorGuardado(textoParaGuardar(rondas), [])).toEqual(rondas);
   });
 
   it("sin nada guardado, o con un texto roto, devuelve el inicial", () => {
     const inicial: string[] = [];
     expect(leerValorGuardado(null, inicial)).toBe(inicial);
-    // Un texto roto antes tumbaba la página entera durante el render.
+    // Un texto roto no tumba la página durante el render.
     expect(leerValorGuardado('[{"role":"R"', inicial)).toBe(inicial);
-    // Una cadena guardada sin JSON (no la escribía usehooks, pero puede
-    // haberla puesto otra cosa) tampoco tumba nada.
+    // Ni una cadena guardada sin JSON.
     expect(leerValorGuardado("Arcan", inicial)).toBe(inicial);
   });
 });
 
 /*
- * Las puntuaciones de cada jugador (playerScore-v4) y los datos de cada ronda
- * (gameScore-v4: ganador, nivel, ranked) se leen por el mismo índice. Si una se
+ * Las puntuaciones de cada jugador (playerScore-v5) y los datos de cada ronda
+ * (gameScore-v5: ganador, nivel, ranked) se leen por el mismo índice. Si una se
  * guarda y la otra no (almacenamiento lleno), la ronda queda con puntos y sin
  * nivel, y GuardarPartida la da por incompleta sin que se sepa por qué. Estos
  * tests fallan si guardarJuntas deja de deshacer lo ya escrito.
@@ -108,15 +68,15 @@ describe("guardarJuntas: o todas las claves o ninguna", () => {
   });
 
   it("escribe todas con el formato de siempre", () => {
-    const datos = almacen({ "gameScore-v4": "[]" });
+    const datos = almacen({ "gameScore-v5": "[]" });
     const ok = guardarJuntas([
-      ["playerScore-v4", [[{ role: "R", score: 46 }]]],
-      ["gameScore-v4", [{ winner: "King", nivel: 7 }]],
+      ["playerScore-v5", [[{ role: "R", score: 46 }]]],
+      ["gameScore-v5", [{ winner: "King", nivel: 7 }]],
       ["borrame", null],
     ]);
     expect(ok).toBe(true);
-    expect(datos.get("playerScore-v4")).toBe('[[{"role":"R","score":46}]]');
-    expect(leerValorGuardado(datos.get("gameScore-v4") ?? null, [])).toEqual([
+    expect(datos.get("playerScore-v5")).toBe('[[{"role":"R","score":46}]]');
+    expect(leerValorGuardado(datos.get("gameScore-v5") ?? null, [])).toEqual([
       { winner: "King", nivel: 7 },
     ]);
     expect(datos.has("borrame")).toBe(false);
@@ -124,21 +84,21 @@ describe("guardarJuntas: o todas las claves o ninguna", () => {
 
   it("si falla la segunda, la primera vuelve exactamente a lo que tenía", () => {
     const datos = almacen(
-      { "playerScore-v4": '[["ronda 1"]]', "gameScore-v4": '[{"nivel":7}]' },
-      "gameScore-v4"
+      { "playerScore-v5": '[["ronda 1"]]', "gameScore-v5": '[{"nivel":7}]' },
+      "gameScore-v5"
     );
     const ok = guardarJuntas([
-      ["playerScore-v4", [["ronda 1"], ["ronda 2"]]],
-      ["gameScore-v4", [{ nivel: 7 }, { nivel: 8 }]],
+      ["playerScore-v5", [["ronda 1"], ["ronda 2"]]],
+      ["gameScore-v5", [{ nivel: 7 }, { nivel: 8 }]],
     ]);
     expect(ok).toBe(false);
-    expect(datos.get("playerScore-v4")).toBe('[["ronda 1"]]');
-    expect(datos.get("gameScore-v4")).toBe('[{"nivel":7}]');
+    expect(datos.get("playerScore-v5")).toBe('[["ronda 1"]]');
+    expect(datos.get("gameScore-v5")).toBe('[{"nivel":7}]');
   });
 
   it("una clave que no existía se borra al deshacer", () => {
-    const datos = almacen({}, "gameScore-v4");
-    expect(guardarJuntas([["playerScore-v4", []], ["gameScore-v4", []]])).toBe(false);
-    expect(datos.has("playerScore-v4")).toBe(false);
+    const datos = almacen({}, "gameScore-v5");
+    expect(guardarJuntas([["playerScore-v5", []], ["gameScore-v5", []]])).toBe(false);
+    expect(datos.has("playerScore-v5")).toBe(false);
   });
 });

@@ -27,6 +27,11 @@ export interface SelectorPersonajeProps {
   excelId: number | null | undefined;
   onChange: (excelId: number | null, nombre: string | null) => void;
   disabled?: boolean;
+  /**
+   * Sin el aspa: no se puede dejar vacío. "Tu personaje" de la Mesa, donde la
+   * BD no deja quitar la carta propia (elegir_mi_personaje, script 34).
+   */
+  sinVaciar?: boolean;
   label?: string;
   ariaLabel?: string;
 }
@@ -40,7 +45,7 @@ export interface SelectorPersonajeProps {
  * dos sitios se elija igual.
  *
  * Sin texto libre (`freeSolo` desactivado): sólo se puede elegir del catálogo.
- * Opcional: el aspa lo deja vacío.
+ * Opcional: el aspa lo deja vacío (salvo con `sinVaciar`).
  */
 export function SelectorPersonaje({
   personajes,
@@ -49,6 +54,7 @@ export function SelectorPersonaje({
   excelId,
   onChange,
   disabled = false,
+  sinVaciar = false,
   label,
   ariaLabel,
 }: SelectorPersonajeProps) {
@@ -104,8 +110,11 @@ export function SelectorPersonaje({
       : undefined;
 
   return (
-    <Autocomplete<OpcionPersonaje, false, false, false>
+    // DisableClearable como `boolean`: con `sinVaciar` el valor sigue siendo
+    // "opción o null" para TypeScript (null antes de elegir).
+    <Autocomplete<OpcionPersonaje, false, boolean, false>
       options={opciones}
+      disableClearable={sinVaciar}
       filterOptions={filtrarOpciones}
       value={seleccionada}
       onOpen={() => setCatalogoAbierto(true)}

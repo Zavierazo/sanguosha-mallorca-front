@@ -4,9 +4,8 @@ import type { Personaje } from "../data";
 import { FORMA_MESA_HORIZONTAL, FORMA_MESA_VERTICAL, posicionAsiento, type AsientoMesa } from "./mesa";
 import { ILUSTRACION_STEALTH, nombreEnMesa } from "./ilustraciones";
 import IlustracionPersonaje from "./IlustracionPersonaje";
-import { IconoRol, type MiRolMesa } from "./RepartoAutomatico";
 import { COLOR_DINASTIA } from "./dinastias";
-import type { FaseMesa } from "./estadoMesa";
+import type { PantallaCompleta } from "./usePantallaCompleta";
 
 interface TableroMesaProps {
   /** Los asientos en el orden en que se pintan (ver asientosParaPintar). */
@@ -28,18 +27,16 @@ interface TableroMesaProps {
    */
   selectorPerspectivaAbierto: boolean;
   setSelectorPerspectivaAbierto: Dispatch<SetStateAction<boolean>>;
-  /** Mesa automática: mi asiento y mi rol, o null. */
-  miRol: MiRolMesa | null;
-  /** La fase de la mesa, o null si no hay mesa. */
-  fase: FaseMesa | null;
+  /** La opción "Pantalla completa" del menú del ojo (usePantallaCompleta, en MesaPage). */
+  pantallaCompleta: PantallaCompleta;
   /** Pulsar un asiento con carta visible abre su ficha. */
   onAbrirFicha: (excelId: number) => void;
 }
 
 /**
  * La mesa vista desde arriba: los asientos en círculo (o en óvalo apaisado con
- * el móvil en horizontal), el selector de perspectiva en el centro y, en mi
- * asiento de una mesa automática, el icono de mi rol. Sin estado propio.
+ * el móvil en horizontal) y el selector de perspectiva en el centro. Sin
+ * estado propio.
  */
 export default function TableroMesa({
   asientos,
@@ -51,8 +48,7 @@ export default function TableroMesa({
   setJugadorPerspectiva,
   selectorPerspectivaAbierto,
   setSelectorPerspectivaAbierto,
-  miRol,
-  fase,
+  pantallaCompleta,
   onAbrirFicha,
 }: TableroMesaProps) {
   const totalJugadores = asientos?.length ?? 0;
@@ -69,7 +65,7 @@ export default function TableroMesa({
         <button
           type="button"
           className="mesa-selector-perspectiva-boton"
-          aria-label="Elegir perspectiva de la mesa"
+          aria-label="Opciones de visualización"
           aria-expanded={selectorPerspectivaAbierto}
           aria-controls="mesa-selector-jugadores"
           onClick={() => setSelectorPerspectivaAbierto((abierto) => !abierto)}
@@ -95,7 +91,7 @@ export default function TableroMesa({
             id="mesa-selector-jugadores"
             className="mesa-selector-perspectiva-menu"
             role="group"
-            aria-label="Elegir jugador para orientar la mesa"
+            aria-label="Opciones de visualización: orientar la mesa hacia un jugador y pantalla completa"
           >
             {asientos?.map((asiento) => (
               <button
@@ -111,6 +107,22 @@ export default function TableroMesa({
                 {asiento.jugadorId}
               </button>
             ))}
+            {/* En iPhone (y donde el navegador no la permita) no sale. */}
+            {pantallaCompleta.soportada && (
+              <>
+                <hr className="mesa-selector-separador" />
+                <button
+                  type="button"
+                  className="mesa-selector-jugador mesa-selector-opcion"
+                  onClick={() => {
+                    pantallaCompleta.alternar();
+                    setSelectorPerspectivaAbierto(false);
+                  }}
+                >
+                  {pantallaCompleta.activa ? "Salir de pantalla completa" : "⛶ Pantalla completa"}
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -157,11 +169,8 @@ export default function TableroMesa({
               ? "Personaje pendiente"
               : tituloPersonaje;
 
-        const rolAqui = miRol?.posicion === asiento.posicion ? miRol : null;
-
-        // El hueco coloca el asiento; dentro van el botón (la carta) y, en
-        // mi asiento de una mesa automática, el icono del rol, que no puede
-        // ir dentro del botón porque también se toca.
+        // El hueco coloca el asiento (posición, ancho y la variable del alto
+        // de la ilustración, ver Mesa.css); el botón lo llena.
         return (
           <div
             className="mesa-asiento-hueco"
@@ -178,11 +187,13 @@ export default function TableroMesa({
             type="button"
             className={`mesa-asiento${colorDinastia ? " mesa-asiento--dinastia" : ""}${
               totalJugadores >= 9 ? " mesa-asiento--compacto" : ""
-            }`}
+            }${asiento.muerto ? " mesa-asiento--muerto" : ""}`}
             style={colorDinastia ? { borderColor: colorDinastia } : undefined}
             aria-label={`${etiquetaEstado}${
               asiento.dinastia ? `, dinastía ${asiento.dinastia}` : ""
-            }, ${asiento.esRey ? "rey " : ""}${asiento.jugadorId}`}
+            }, ${asiento.esRey ? "rey " : ""}${asiento.jugadorId}${
+              asiento.muerto ? ", muerto" : ""
+            }`}
             disabled={asiento.excelIdPersonaje === null}
             onClick={() => {
               if (asiento.excelIdPersonaje !== null) {
@@ -213,17 +224,11 @@ export default function TableroMesa({
               {tituloPersonaje}
             </strong>
             <span className="mesa-jugador">
+              {asiento.muerto && <span aria-hidden="true">💀 </span>}
               {asiento.esRey && <span aria-hidden="true">👑 </span>}
               {asiento.jugadorId}
             </span>
           </button>
-          {rolAqui && fase !== null && (
-            <IconoRol
-              rol={rolAqui.rol}
-              rolOculto={rolAqui.rolOculto}
-              fase={fase}
-            />
-          )}
           </div>
         );
       })}

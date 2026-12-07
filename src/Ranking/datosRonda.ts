@@ -41,7 +41,7 @@ const nivelValido = (nivel: unknown): nivel is number =>
  *
  *   1. Los de la propia ronda, si ya se envió con Submit (o se importó).
  *   1b. Si no, los de la Mesa compartida de la ronda, si se creó: el host los
- *      eligió al crearla (paso 3 del asistente) y la mesa ya ofreció los
+ *      eligió al crearla (paso «Mesa de la ronda») y la mesa ya ofreció los
  *      personajes de ese nivel.
  *   2. Si no, los de la ronda ANTERIOR más cercana que los tenga. En un torneo
  *      se juega casi siempre al mismo nivel; si alguien sube a mitad, se cambia
@@ -112,6 +112,8 @@ export function valoresInicialesRonda(
  *
  * null si todavía no han llegado los niveles: con el mapa vacío daría 1 para
  * todo el mundo por la regla de "sin nivel = 1", y eso sería inventarse un dato.
+ *
+ * `niveles` es el de `indiceNiveles`: por `claveJugador`.
  */
 export function nivelAutomaticoMesa(
   jugadores: readonly string[],
@@ -120,8 +122,21 @@ export function nivelAutomaticoMesa(
   if (niveles.size === 0) return null;
   if (jugadores.length === 0) return NIVEL_MINIMO;
   return Math.min(
-    ...jugadores.map((j) => niveles.get(j)?.nivel ?? NIVEL_MINIMO)
+    ...jugadores.map((j) => niveles.get(claveJugador(j))?.nivel ?? NIVEL_MINIMO)
   );
+}
+
+/**
+ * La clave de un jugador en el índice de niveles. En la BD el nombre es
+ * citext (`AliG` y `Alig` son el mismo), y la mesa casa con los torneos con la
+ * misma regla (`claveDeMesa`): si aquí se distinguieran las mayúsculas, un
+ * "arcan" tecleado contaría como nivel 1 y bajaría el nivel de toda la mesa.
+ */
+export const claveJugador = (nombre: string): string => nombre.trim().toLowerCase();
+
+/** Los niveles que llegan de la BD, por `claveJugador`. */
+export function indiceNiveles(niveles: readonly PlayerLevel[]): Map<string, PlayerLevel> {
+  return new Map(niveles.map((n) => [claveJugador(n.nombre), n]));
 }
 
 export interface AvisoNivel {
@@ -165,12 +180,12 @@ export function calcularAvisoNivel(
   if (jugadores.length === 0 || nivelMesa === null) return null;
 
   const enElMinimo = jugadores.filter(
-    (j) => (niveles.get(j)?.nivel ?? NIVEL_MINIMO) === nivelMesa
+    (j) => (niveles.get(claveJugador(j))?.nivel ?? NIVEL_MINIMO) === nivelMesa
   );
 
   const listos: { nombre: string; desbloqueado: number }[] = [];
   for (const nombre of enElMinimo) {
-    const fila = niveles.get(nombre);
+    const fila = niveles.get(claveJugador(nombre));
     if (!fila || fila.nivel === null || fila.nivelDesbloqueado === null) continue;
     if (fila.nivelDesbloqueado > fila.nivel) {
       listos.push({ nombre, desbloqueado: fila.nivelDesbloqueado });
