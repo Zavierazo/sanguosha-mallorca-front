@@ -59,6 +59,7 @@ import {
 } from "../Ranking/personajes";
 import type { Personaje } from "../data";
 import { cartasDelMazo, type MazoEfectivo } from "../data/mazos";
+import { despuesDePintar } from "../ui/despuesDePintar";
 import {
   PersonajeControl,
   personajeControlTester,
@@ -657,6 +658,41 @@ const RankingModal = ({
     setAdditionalErrors((errores) => [...errores, ...mensajes]);
   };
 
+  /*
+   * Los botones del pie. Apuntar o cerrar desmonta los dos formularios y
+   * repinta Ranking, y en el móvil eso tarda segundos: el botón pulsado dice
+   * "⏳ …" y los tres se desactivan ANTES del trabajo (ver despuesDePintar).
+   * Si la ronda no se apunta (validación, almacenamiento lleno), el aviso se
+   * quita y salen los errores del pie con los botones activos.
+   *
+   * La acción pendiente llama a la última versión de los manejadores (la ref)
+   * y se cancela si el modal se desmonta antes: Escape o un clic fuera a
+   * mitad de un "Apuntando…" no deben apuntar la ronda después de cerrarla.
+   */
+  const [accionPendiente, setAccionPendiente] = useState<
+    DestinoTrasRonda | "cerrar" | null
+  >(null);
+  const acciones = useRef({ submitModal, handleClose });
+  acciones.current = { submitModal, handleClose };
+  const cancelarPendiente = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelarPendiente.current?.(), []);
+  function pulsarPie(accion: DestinoTrasRonda | "cerrar"): void {
+    if (cancelarPendiente.current) return;
+    setAccionPendiente(accion);
+    cancelarPendiente.current = despuesDePintar(() => {
+      cancelarPendiente.current = null;
+      try {
+        if (accion === "cerrar") acciones.current.handleClose();
+        else acciones.current.submitModal(accion);
+      } finally {
+        // Si se ha cerrado, el modal se desmonta en el mismo render y da igual.
+        setAccionPendiente(null);
+      }
+    });
+  }
+  const piePendiente = accionPendiente !== null;
+  const clasePendiente = piePendiente ? " opacity-60 cursor-wait" : "";
+
   return (
     <div className="RankingModal-component">
       <div className="rm-header">Ronda {currentRound}</div>
@@ -864,20 +900,30 @@ const RankingModal = ({
           {!esUltimaRonda && (
             <button
               type="button"
-              className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-blue-700 rounded-lg hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300"
-              onClick={() => submitModal("mesa")}
+              className={
+                "px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-blue-700 rounded-lg focus:ring-4 focus:outline-none focus:ring-blue-300" +
+                (piePendiente ? clasePendiente : " hover:bg-blue-800")
+              }
+              onClick={() => pulsarPie("mesa")}
+              disabled={piePendiente}
+              aria-busy={accionPendiente === "mesa"}
               title="Apunta la ronda y pasa a la mesa de la siguiente"
             >
-              Siguiente ronda
+              {accionPendiente === "mesa" ? "⏳ Apuntando…" : "Siguiente ronda"}
             </button>
           )}
           <button
             type="button"
-            className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-green-700 rounded-lg hover:bg-green-800 focus:ring-4 focus:outline-none focus:ring-green-300"
-            onClick={() => submitModal("guardar")}
+            className={
+              "px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-green-700 rounded-lg focus:ring-4 focus:outline-none focus:ring-green-300" +
+              (piePendiente ? clasePendiente : " hover:bg-green-800")
+            }
+            onClick={() => pulsarPie("guardar")}
+            disabled={piePendiente}
+            aria-busy={accionPendiente === "guardar"}
             title="Apunta la ronda y pasa a guardar la sesión"
           >
-            Guardar sesión
+            {accionPendiente === "guardar" ? "⏳ Apuntando…" : "Guardar sesión"}
           </button>
           {/*
             Antes "Cancel", y la gente creía que perdía lo escrito. No es así:
@@ -887,11 +933,16 @@ const RankingModal = ({
           */}
           <button
             type="button"
-            className="px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-gray-600 rounded-lg hover:bg-gray-700 focus:ring-4 focus:outline-none focus:ring-gray-300"
-            onClick={() => handleClose()}
+            className={
+              "px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-gray-600 rounded-lg focus:ring-4 focus:outline-none focus:ring-gray-300" +
+              (piePendiente ? clasePendiente : " hover:bg-gray-700")
+            }
+            onClick={() => pulsarPie("cerrar")}
+            disabled={piePendiente}
+            aria-busy={accionPendiente === "cerrar"}
             title="Guarda lo escrito sin apuntar la ronda; al reabrirla sigue ahí"
           >
-            Save &amp; Close
+            {accionPendiente === "cerrar" ? "⏳ Cerrando…" : <>Save &amp; Close</>}
           </button>
         </div>
       </div>

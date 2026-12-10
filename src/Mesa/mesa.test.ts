@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AsientoMesa } from "./mesa";
 import {
+  anteriorEnCarrusel,
+  anteriorExcelIdFicha,
   crearSearchFicha,
   FORMA_MESA_HORIZONTAL,
   FORMA_MESA_VERTICAL,
@@ -141,6 +143,39 @@ describe("siguienteExcelIdFicha (navegación circular entre personajes de la mes
     const siguiente = siguienteExcelIdFicha(mesa([20, 20, null, null, null]), 20);
     expect(siguiente).toBe(20);
   });
+
+  it("Anterior retrocede saltando los asientos sin carta y desde el primero va al último", () => {
+    expect(anteriorExcelIdFicha(mesa([10, null, 30, null, 50]), 30)).toBe(10);
+    expect(anteriorExcelIdFicha(mesa([10, 20, null, 40, null]), 10)).toBe(40);
+    expect(anteriorExcelIdFicha(mesa([null, 20, null, null, null]), 20)).toBeNull();
+    expect(anteriorExcelIdFicha(mesa([10, 20, 30]), 999)).toBeNull();
+  });
+
+  /*
+   * La ficha pinta "←" y "→" con la misma condición: los dos recorren en
+   * círculo, así que hay anterior si y sólo si hay siguiente, y uno deshace
+   * el otro. Si alguien cambia uno de los dos recorridos (p. ej. que deje de
+   * dar la vuelta), la ficha enseñaría un botón que no lleva a ningún sitio.
+   */
+  it("Anterior deshace Siguiente y existe exactamente cuando existe Siguiente", () => {
+    const mesas = [
+      mesa([10, 20, 30, 40, 50]),
+      mesa([10, null, null, 40, 50]),
+      mesa([null, 20, null, null, 50]),
+      mesa([null, 20, null, null, null]),
+    ];
+    for (const asientos of mesas) {
+      for (const { excelIdPersonaje } of asientos) {
+        if (excelIdPersonaje === null) continue;
+        const siguiente = siguienteExcelIdFicha(asientos, excelIdPersonaje);
+        const anterior = anteriorExcelIdFicha(asientos, excelIdPersonaje);
+        expect(anterior === null).toBe(siguiente === null);
+        if (siguiente !== null) {
+          expect(anteriorExcelIdFicha(asientos, siguiente)).toBe(excelIdPersonaje);
+        }
+      }
+    }
+  });
 });
 
 /*
@@ -162,6 +197,16 @@ describe("siguiente carta del carrusel", () => {
 
   it("con la carta abierta fuera de la lista, null: se recorre la mesa", () => {
     expect(siguienteEnCarrusel([5, 8, 3], 9)).toBeNull();
+    expect(anteriorEnCarrusel([5, 8, 3], 9)).toBeNull();
+  });
+
+  it("Anterior retrocede en el carrusel, desde la primera va a la última y deshace Siguiente", () => {
+    expect(anteriorEnCarrusel([5, 8, 3], 8)).toBe(5);
+    expect(anteriorEnCarrusel([5, 8, 3], 5)).toBe(3);
+    expect(anteriorEnCarrusel([5], 5)).toBeNull();
+    for (const id of [5, 8, 3]) {
+      expect(anteriorEnCarrusel([5, 8, 3], siguienteEnCarrusel([5, 8, 3], id)!)).toBe(id);
+    }
   });
 
   it("lee la lista del estado de la navegación sin repetidos", () => {

@@ -282,12 +282,14 @@ export const pointByNumberPlayers: IPointsMap = {
     },
   },
   9: {
+    // Un solo reparto, el de role_distributions: Rey + 3 leales + 4 rebeldes
+    // + 1 espía (el desplegable "Espías" de la mesa tampoco ofrece dos).
     minRebel: 4,
     maxRebel: 4,
-    minLoyal: 2,
+    minLoyal: 3,
     maxLoyal: 3,
     minSpy: 1,
-    maxSpy: 2,
+    maxSpy: 1,
     king: {
       king: {
         points: ({ loyalistAlive }: PointsData) => {

@@ -56,8 +56,7 @@ export function mensajeMesaTelegram(
   ronda: number,
   nivel: number,
   isRanked: boolean,
-  modo: ModoMesa = "compartida",
-  impreso: string | null = null
+  modo: ModoMesa = "compartida"
 ): string {
   const lista = jugadores
     .map((j, i) => (i === rey ? `<b>${escapar(j)}</b> 👑` : escapar(j)))
@@ -65,7 +64,6 @@ export function mensajeMesaTelegram(
   return (
     `🀄️ <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
     `${isRanked ? "" : " · no ranked"}${modo === "automatico" ? " · reparto automático" : ""}` +
-    `${impreso ? ` · mazo de ${escapar(impreso)}` : ""}` +
     ` (${jugadores.length} jugadores)\n` +
     `${lista}\n` +
     // La identidad no viaja entre navegadores (ver ../Mesa/estadoMesa.ts):
@@ -209,16 +207,7 @@ export default function MesaDeRonda({
     setEstado("enviando");
     try {
       await avisarMesa(
-        mensajeMesaTelegram(
-          enlace,
-          jugadores,
-          mesa.rey,
-          ronda,
-          mesa.nivel,
-          mesa.isRanked,
-          mesa.modo,
-          mesa.impreso
-        )
+        mensajeMesaTelegram(enlace, jugadores, mesa.rey, ronda, mesa.nivel, mesa.isRanked, mesa.modo)
       );
       avisar(copiado ? "Enlace copiado y enviado al grupo." : "Enviado al grupo de Telegram.");
     } catch (e: unknown) {

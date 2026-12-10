@@ -76,8 +76,8 @@ export const ROL_DE_ABREVIATURA: Record<string, string> = {
  * Lo que cobra el espía que no gana en una victoria del espía.
  *
  * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
- * siempre llevan dos (es el único reparto de `role_distributions`) y las de 6,
- * 8 y 9 pueden llevarlos (la de 9, sólo en el modal: la BD no la admite). Cuando gana uno, el otro (el muerto) cobra una base por
+ * siempre llevan dos (es el único reparto de `role_distributions`) y las de 6
+ * y 8 pueden llevarlos (la de 9, no: un solo espía). Cuando gana uno, el otro (el muerto) cobra una base por
  * tamaño de mesa, más `trio` si llegó al trío final rey + espía + espía
  * (decisión del cliente, 2026-12-06; antes eran 48 fijos).
  */
@@ -85,7 +85,6 @@ export const ESPIA_NO_GANADOR: Readonly<Record<number, { base: number; trio: num
   // 6 con dos espías: decisión del cliente, 2026-12-08.
   6: { base: 4, trio: 14 },
   8: { base: 19, trio: 15 },
-  9: { base: 24, trio: 15 },
   10: { base: 28, trio: 16 },
 };
 

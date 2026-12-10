@@ -66,9 +66,20 @@ interface FichaPersonajeProps {
   /** Índice en PASOS_TAMANO del texto de habilidades. */
   indiceTamano: number;
   setIndiceTamano: Dispatch<SetStateAction<number>>;
-  /** Queda otro asiento con carta visible después de éste. */
+  /** Queda otro asiento (o carta del carrusel) con carta visible. */
   haySiguiente: boolean;
   onSiguiente: () => void;
+  /** Lo mismo hacia atrás: sale cuando sale "Siguiente" (los dos dan la vuelta). */
+  hayAnterior: boolean;
+  onAnterior: () => void;
+  /** "Mesa" o "Volver", según adónde lleve `onVolver`. */
+  textoVolver: string;
+  /**
+   * Cierra la ficha como Escape. No toca la pantalla completa: el gesto de
+   * atrás del navegador sí la quita (en Android lo gasta en salir de ella),
+   * y este botón es la forma de volver sin perderla.
+   */
+  onVolver: () => void;
 }
 
 /**
@@ -89,12 +100,17 @@ export default function FichaPersonaje({
   setIndiceTamano,
   haySiguiente,
   onSiguiente,
+  hayAnterior,
+  onAnterior,
+  textoVolver,
+  onVolver,
 }: FichaPersonajeProps) {
   // Grupos flotantes sobre la ficha; se ocultan con un panel abierto para no
-  // taparlo. Los botones de tamaño salen siempre que hay ficha; "Siguiente"
-  // sólo si queda otro personaje.
+  // taparlo. Volver sale siempre (también si la carta no está en el
+  // catálogo: si no, esa pantalla no tendría salida); la lupa, con ficha; las
+  // flechas, si queda otro personaje.
   const mostrarFlotantes = Boolean(ficha) && panelFicha === null;
-  const mostrarSiguiente = mostrarFlotantes && haySiguiente;
+  const mostrarVolver = panelFicha === null;
 
   return (
     <section
@@ -344,16 +360,32 @@ export default function FichaPersonaje({
             )}
           </>
         )}
-        {mostrarSiguiente && (
-          <button
-            type="button"
-            className="ficha-boton-siguiente"
-            aria-label="Siguiente personaje"
-            onClick={onSiguiente}
-          >
-            Siguiente
-            <span aria-hidden="true"> →</span>
-          </button>
+        {mostrarVolver && (
+          <div className="ficha-navegacion-inferior">
+            <button type="button" className="ficha-boton-volver" onClick={onVolver}>
+              {textoVolver}
+            </button>
+            {mostrarFlotantes && hayAnterior && (
+              <button
+                type="button"
+                className="ficha-boton-flecha"
+                aria-label="Personaje anterior"
+                onClick={onAnterior}
+              >
+                <span aria-hidden="true">←</span>
+              </button>
+            )}
+            {mostrarFlotantes && haySiguiente && (
+              <button
+                type="button"
+                className="ficha-boton-flecha ficha-boton-siguiente"
+                aria-label="Siguiente personaje"
+                onClick={onSiguiente}
+              >
+                <span aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
         )}
         {mostrarFlotantes && (
           <div

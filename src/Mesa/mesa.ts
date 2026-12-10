@@ -106,15 +106,33 @@ export function siguienteExcelIdFicha(
   asientos: AsientoMesa[],
   excelIdActual: number
 ): number | null {
+  return otroExcelIdFicha(asientos, excelIdActual, 1);
+}
+
+/**
+ * "Anterior": lo mismo que `siguienteExcelIdFicha`, recorriendo la mesa hacia
+ * atrás (desde el primer asiento, el último con carta).
+ */
+export function anteriorExcelIdFicha(
+  asientos: AsientoMesa[],
+  excelIdActual: number
+): number | null {
+  return otroExcelIdFicha(asientos, excelIdActual, -1);
+}
+
+function otroExcelIdFicha(
+  asientos: AsientoMesa[],
+  excelIdActual: number,
+  sentido: 1 | -1
+): number | null {
   const total = asientos.length;
   const indicePartida = asientos.findIndex(
     (asiento) => asiento.excelIdPersonaje === excelIdActual
   );
   if (indicePartida < 0) return null;
 
-  for (let paso = 1; paso <= total; paso += 1) {
-    const indice = (indicePartida + paso) % total;
-    if (indice === indicePartida) break;
+  for (let paso = 1; paso < total; paso += 1) {
+    const indice = (indicePartida + sentido * paso + total) % total;
     const fila = asientos[indice].excelIdPersonaje;
     if (fila !== null) return fila;
   }
@@ -145,6 +163,13 @@ export function siguienteEnCarrusel(ids: readonly number[], excelIdActual: numbe
   const indice = ids.indexOf(excelIdActual);
   if (indice < 0 || ids.length < 2) return null;
   return ids[(indice + 1) % ids.length];
+}
+
+/** "Anterior" en el carrusel: la carta de antes, en bucle (antes de la primera, la última). */
+export function anteriorEnCarrusel(ids: readonly number[], excelIdActual: number): number | null {
+  const indice = ids.indexOf(excelIdActual);
+  if (indice < 0 || ids.length < 2) return null;
+  return ids[(indice - 1 + ids.length) % ids.length];
 }
 
 export function quitarExcelIdFicha(search: string): string {

@@ -10,7 +10,7 @@ import {
 /**
  * `errorDeRpc` decide qué le dice la Mesa al jugador cuando una RPC falla. Lo
  * que más importa: un fallo de red no puede salir como un rechazo de la BD.
- * Con "Confirmar" el rol, un rechazo enseña "avisa al host para que reinicie la
+ * Al poner el rol, un rechazo enseña "avisa al host para que reinicie la
  * mesa", y con el móvil sin cobertura ese consejo es falso.
  *
  * Depende de la forma en que postgrest-js devuelve los errores, que no lanza:

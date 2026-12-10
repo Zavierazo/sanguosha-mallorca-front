@@ -8,15 +8,18 @@ import {
   parsearMano,
   pedirRol,
   asientosLibres,
+  asientosParaIdentificarse,
   asientosParaPintar,
   controlesJugador,
   debeReleer,
   empezarEscritura,
   estadoAsiento,
+  indicePerspectivaDe,
   GUARDA_INICIAL,
   leerIdMesa,
   parsearMesa,
   puedeElegirMiPersonaje,
+  esCorreccion,
   sincronizarIdentidad,
   terminarEscritura,
   type AsientoCompartido,
@@ -110,6 +113,46 @@ describe("parsearMesa", () => {
     expect(parsearMesa(respuesta(cinco, { impreso: "  " }))?.impreso).toBeNull();
   });
 
+  // Script 36. Un valor raro no puede dejar la mesa sin pintar: 45 s y parado.
+  it("temporizador: duración, cuenta, marca y hora del servidor", () => {
+    const cinco = [0, 1, 2, 3, 4].map((p) => asiento(p));
+    const marca = "0A1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D";
+    const m = parsearMesa(
+      respuesta(cinco, {
+        temporizador: 30,
+        temporizador_fin_ms: 1_800_000_045_000,
+        temporizador_restante_ms: null,
+        temporizador_marca: marca,
+        ahora_ms: 1_800_000_000_000,
+      })
+    )!;
+    expect(m.temporizador).toEqual({
+      duracionS: 30,
+      finMs: 1_800_000_045_000,
+      restanteMs: null,
+      marca: marca.toLowerCase(),
+    });
+    expect(m.ahoraMs).toBe(1_800_000_000_000);
+
+    // Sin el script 36: 45 s, parado, sin hora del servidor.
+    const vieja = parsearMesa(respuesta(cinco))!;
+    expect(vieja.temporizador).toEqual({ duracionS: 45, finMs: null, restanteMs: null, marca: null });
+    expect(vieja.ahoraMs).toBeNull();
+
+    // Fuera de 10..60 (o no entero), 45; corriendo y en pausa a la vez, parado.
+    for (const temporizador of [9, 61, 30.5, "30"]) {
+      expect(parsearMesa(respuesta(cinco, { temporizador }))!.temporizador.duracionS).toBe(45);
+    }
+    const incoherente = parsearMesa(
+      respuesta(cinco, { temporizador_fin_ms: 1_800_000_045_000, temporizador_restante_ms: 5000 })
+    )!;
+    expect(incoherente.temporizador).toMatchObject({ finMs: null, restanteMs: null });
+    expect(
+      parsearMesa(respuesta(cinco, { temporizador_restante_ms: 12_000, temporizador_marca: "x" }))!
+        .temporizador
+    ).toEqual({ duracionS: 45, finMs: null, restanteMs: 12_000, marca: null });
+  });
+
   it("ignora una dinastía que no es de las cinco", () => {
     const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, { dinastia: "LE" }))));
     expect(m?.asientos.every((a) => a.dinastia === null)).toBe(true);
@@ -137,6 +180,21 @@ describe("estadoAsiento y asientosParaPintar", () => {
     expect(pintar[0].esRey).toBe(true);
   });
 
+  // La mesa se orienta hacia el asiento de este móvil: indicePerspectivaDe
+  // traduce la posición de la BD al orden de asientosParaPintar. Si uno de
+  // los dos cambia de orden sin el otro, la mesa miraría desde otro jugador.
+  it("indicePerspectivaDe señala en asientosParaPintar el asiento de esa posición", () => {
+    const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p)), { rey: 2 }))!;
+    const pintar = asientosParaPintar(m);
+    for (const a of m.asientos) {
+      const indice = indicePerspectivaDe(m, a.posicion);
+      expect(indice).not.toBeNull();
+      expect(pintar[indice!].jugadorId).toBe(a.jugador);
+    }
+    expect(indicePerspectivaDe(m, null)).toBeNull();
+    expect(indicePerspectivaDe(m, 7)).toBeNull();
+  });
+
   // La ficha se navega con "Siguiente": un stealth no tiene excelId y no
   // debe ser destino (abrirlo enseñaría la carta oculta).
   it("Siguiente salta los stealth y los no revelados", () => {
@@ -154,6 +212,15 @@ describe("estadoAsiento y asientosParaPintar", () => {
   it("asientosLibres deja fuera los reclamados", () => {
     const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, { reclamado: p % 2 === 0 }))))!;
     expect(asientosLibres(m).map((a) => a.posicion)).toEqual([1, 3]);
+  });
+
+  // Si la lista de "¿Quién eres?" vuelve a dejar fuera a los ocupados, los
+  // botones se corren cuando otro entra y la gente toca el nombre de otro.
+  it("asientosParaIdentificarse conserva todos los asientos y marca libres los de asientosLibres", () => {
+    const m = parsearMesa(respuesta([0, 1, 2, 3, 4].map((p) => asiento(p, { reclamado: p % 2 === 0 }))))!;
+    const lista = asientosParaIdentificarse(m);
+    expect(lista.map((x) => x.asiento.posicion)).toEqual([0, 1, 2, 3, 4]);
+    expect(lista.filter((x) => x.libre).map((x) => x.asiento)).toEqual(asientosLibres(m));
   });
 });
 
@@ -292,44 +359,69 @@ describe("modo de la mesa y mano", () => {
 });
 
 /*
- * Las reglas de "Tu personaje", que repiten las de elegir_mi_personaje de la
- * BD (script 34): si divergen, el panel deja tocar un botón que la BD rechaza
- * o bloquea a quien sí podría elegir. Son las mismas en las dos mesas.
+ * Las reglas de "Tu personaje" y su acoplamiento con la BD (script 34):
+ * elegir_mi_personaje rechaza al rey que ya eligió y a todos tras la
+ * revelación. En la automática el panel bloquea esos casos; en la compartida
+ * los deja pasar como corrección (esCorreccion), por elegir_personaje. Si
+ * divergen, el panel deja tocar un botón que la BD rechaza, bloquea a quien sí
+ * podría elegir, o salta las reglas de la BD en una elección normal.
  */
-describe("puedeElegirMiPersonaje", () => {
+describe("puedeElegirMiPersonaje y esCorreccion", () => {
   // Rey en la posición 1. El 0 y el 2 tienen rol; el 3 no.
   const conRoles = (extra: (p: number) => Record<string, unknown> = () => ({})) =>
     [0, 1, 2, 3, 4].map((p) =>
       asiento(p, { reclamado: true, rol_puesto: p !== 3, ...extra(p) })
     );
+  const reyEligio = (p: number) => (p === 1 ? { excel_id: 7, listo: true } : {});
+  const reyStealth = (p: number) => (p === 1 ? { oculto: true, listo: true } : {});
+  const automatica = { modo: "automatico" };
 
-  it("el rey primero y una sola vez; el resto espera al rey", () => {
-    const m = parsearMesa(respuesta(conRoles()))!;
+  it("en las dos, el rey primero; el resto espera al rey y no elige sin rol", () => {
+    for (const extra of [{}, automatica]) {
+      const m = parsearMesa(respuesta(conRoles(), extra))!;
+      expect(puedeElegirMiPersonaje(m, 1)).toBeNull();
+      expect(puedeElegirMiPersonaje(m, 0)).toBe("esperaRey");
+      expect(esCorreccion(m, 1)).toBe(false);
+      const conRey = parsearMesa(respuesta(conRoles(reyEligio), extra))!;
+      expect(puedeElegirMiPersonaje(conRey, 0)).toBeNull();
+      expect(esCorreccion(conRey, 0)).toBe(false);
+      expect(puedeElegirMiPersonaje(conRey, 3)).toBe("sinRol");
+      const revelada = parsearMesa(respuesta(conRoles(reyEligio), { ...extra, fase: "revelada" }))!;
+      expect(puedeElegirMiPersonaje(revelada, 3)).toBe("sinRol");
+      expect(esCorreccion(revelada, 3)).toBe(false);
+    }
+  });
+
+  it("automática: el rey una sola vez y nadie tras la revelación", () => {
+    const m = parsearMesa(respuesta(conRoles(reyEligio), automatica))!;
+    expect(puedeElegirMiPersonaje(m, 1)).toBe("reyYaEligio");
+    expect(esCorreccion(m, 1)).toBe(false);
+    const revelada = parsearMesa(respuesta(conRoles(reyEligio), { ...automatica, fase: "revelada" }))!;
+    expect(puedeElegirMiPersonaje(revelada, 0)).toBe("revelada");
+    expect(puedeElegirMiPersonaje(revelada, 1)).toBe("reyYaEligio");
+    expect(esCorreccion(revelada, 0)).toBe(false);
+  });
+
+  it("compartida: el rey corrige tras elegir y todos tras la revelación, como corrección", () => {
+    const m = parsearMesa(respuesta(conRoles(reyEligio)))!;
     expect(puedeElegirMiPersonaje(m, 1)).toBeNull();
-    expect(puedeElegirMiPersonaje(m, 0)).toBe("esperaRey");
-    const reyEligio = parsearMesa(respuesta(conRoles((p) => (p === 1 ? { excel_id: 7, listo: true } : {}))))!;
-    expect(puedeElegirMiPersonaje(reyEligio, 1)).toBe("reyYaEligio");
-    expect(puedeElegirMiPersonaje(reyEligio, 0)).toBeNull();
+    expect(esCorreccion(m, 1)).toBe(true);
+    const revelada = parsearMesa(respuesta(conRoles(reyEligio), { fase: "revelada" }))!;
+    for (const p of [0, 1, 2]) {
+      expect(puedeElegirMiPersonaje(revelada, p)).toBeNull();
+      expect(esCorreccion(revelada, p)).toBe(true);
+    }
   });
 
   // Un rey stealth ya ha elegido aunque la mesa no enseñe su carta (oculto):
-  // sin mirar `oculto`, el resto se quedaría esperando para siempre.
+  // sin mirar `oculto`, el resto se quedaría esperando para siempre, y su
+  // cambio iría a elegir_mi_personaje, que lo rechaza.
   it("un rey stealth cuenta como elegido", () => {
-    const m = parsearMesa(respuesta(conRoles((p) => (p === 1 ? { oculto: true, listo: true } : {}))))!;
+    const m = parsearMesa(respuesta(conRoles(reyStealth)))!;
     expect(puedeElegirMiPersonaje(m, 0)).toBeNull();
-    expect(puedeElegirMiPersonaje(m, 1)).toBe("reyYaEligio");
-  });
-
-  it("sin rol no se elige, y tras la revelación ya no se cambia", () => {
-    const reyEligio = (p: number) => (p === 1 ? { excel_id: 7, listo: true } : {});
-    const m = parsearMesa(respuesta(conRoles(reyEligio)))!;
-    expect(puedeElegirMiPersonaje(m, 3)).toBe("sinRol");
-    const revelada = parsearMesa(respuesta(conRoles(reyEligio), { fase: "revelada" }))!;
-    expect(puedeElegirMiPersonaje(revelada, 0)).toBe("revelada");
-    // Las mismas reglas en la automática.
-    const auto = parsearMesa(respuesta(conRoles(reyEligio), { modo: "automatico" }))!;
-    expect(puedeElegirMiPersonaje(auto, 0)).toBeNull();
-    expect(puedeElegirMiPersonaje(auto, 3)).toBe("sinRol");
+    expect(esCorreccion(m, 1)).toBe(true);
+    const auto = parsearMesa(respuesta(conRoles(reyStealth), automatica))!;
+    expect(puedeElegirMiPersonaje(auto, 1)).toBe("reyYaEligio");
   });
 
   // Entre que la BD acepta el rol y llega la mesa releída, mi asiento aún no
@@ -338,7 +430,6 @@ describe("puedeElegirMiPersonaje", () => {
   it("con el rol recién puesto ya no pide rol, y las demás reglas siguen", () => {
     const m = parsearMesa(respuesta(conRoles()))!;
     expect(puedeElegirMiPersonaje(m, 3, true)).toBe("esperaRey");
-    const reyEligio = (p: number) => (p === 1 ? { excel_id: 7, listo: true } : {});
     const conRey = parsearMesa(respuesta(conRoles(reyEligio)))!;
     expect(puedeElegirMiPersonaje(conRey, 3, true)).toBeNull();
     expect(puedeElegirMiPersonaje(conRey, 3, false)).toBe("sinRol");

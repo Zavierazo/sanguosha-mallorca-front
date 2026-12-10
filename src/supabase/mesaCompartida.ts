@@ -2,7 +2,8 @@
  * Cliente de la Mesa compartida (BD/migration/pg/27_mesas.sql; el modo
  * automático y sus mazos, 29_mesas_reparto.sql; espías, muertos y fin de
  * partida, 33_mesas_final.sql; los roles puestos por cada jugador, la mano
- * (`leer_mano`), "Tu personaje" y el reinicio, 34_mesas_rol_offline.sql).
+ * (`leer_mano`), "Tu personaje" y el reinicio, 34_mesas_rol_offline.sql; el
+ * mazo, 35_mesas_impreso.sql; el temporizador, 36_mesas_temporizador.sql).
  *
  * Todo pasa por RPC: las tablas viven en el esquema `private` y nadie de la
  * API las ve. Las funciones no piden sesión (confianza total: cualquiera con el
@@ -26,6 +27,7 @@ import {
   type RolElegible,
 } from "../Mesa/estadoMesa";
 import type { DinastiaLE } from "../Mesa/dinastias";
+import type { AccionTemporizador } from "../Mesa/temporizador";
 
 /** Mismo tope que la capa de lectura (../data/supabaseSource.ts). */
 const TIMEOUT_MS = 10_000;
@@ -247,10 +249,8 @@ export async function leerMano(id: string, posicion: number): Promise<ManoMesa |
 /**
  * El personaje propio ("Tu personaje"), en las dos mesas (script 34): con el
  * rol puesto, el rey primero y una sola vez, el resto hasta la revelación y,
- * en la automática, de la mano. Es la única forma de poner una carta desde la
- * web: Gestionar ya no asigna cartas (decisión del cliente; con
- * `elegir_personaje`, sin reglas, se saltaba la mano de la automática). La RPC
- * `elegir_personaje` sigue en la BD, sin uso en la web.
+ * en la automática, de la mano. Gestionar no asigna cartas (decisión del
+ * cliente). Las correcciones de la compartida van por `corregirMiPersonaje`.
  */
 export async function elegirMiPersonaje(
   id: string,
@@ -261,6 +261,34 @@ export async function elegirMiPersonaje(
     await llamar((signal) =>
       getSupabase()
         .rpc("elegir_mi_personaje", {
+          p_id: id,
+          p_posicion: posicion,
+          p_excel_id: carta.excelId,
+          p_es_stealth: carta.esStealth,
+          p_es_le: carta.esLe,
+        })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * Corregir el personaje propio en la mesa compartida cuando
+ * `elegir_mi_personaje` ya no lo deja: el rey tras elegir y todos tras la
+ * revelación (decisión del cliente, 2026-12-09; ver `esCorreccion` en
+ * ../Mesa/estadoMesa.ts). Usa `elegir_personaje` (script 29), que no tiene
+ * reglas: cambiar la carta borra la dinastía y el revelado del asiento. No
+ * usarla en la automática: se saltaría la mano.
+ */
+export async function corregirMiPersonaje(
+  id: string,
+  posicion: number,
+  carta: { excelId: number; esStealth: boolean; esLe: boolean }
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("elegir_personaje", {
           p_id: id,
           p_posicion: posicion,
           p_excel_id: carta.excelId,
@@ -300,6 +328,42 @@ export async function marcarMuerto(id: string, posicion: number, muerto: boolean
     await llamar((signal) =>
       getSupabase()
         .rpc("marcar_muerto", { p_id: id, p_posicion: posicion, p_muerto: muerto })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * La duración del temporizador de la mesa, en segundos (Gestionar; script 36).
+ * La BD admite de 10 a 60. No toca una cuenta en marcha.
+ */
+export async function ponerTemporizador(id: string, segundos: number): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("poner_temporizador", { p_id: id, p_segundos: segundos })
+        .abortSignal(signal)
+    )
+  );
+}
+
+/**
+ * Mueve la cuenta del temporizador en todos los móviles (script 36).
+ * "reiniciar" lleva la marca de este móvil: es el único que pitará.
+ */
+export async function moverTemporizador(
+  id: string,
+  accion: AccionTemporizador,
+  marca?: string
+): Promise<number> {
+  return versionDe(
+    await llamar((signal) =>
+      getSupabase()
+        .rpc("mover_temporizador", {
+          p_id: id,
+          p_accion: accion,
+          ...(marca !== undefined ? { p_marca: marca } : {}),
+        })
         .abortSignal(signal)
     )
   );

@@ -88,7 +88,7 @@ describe("puntuarRonda: dos espías", () => {
     j("Spy", espiaVivo[0]), j("Spy", espiaVivo[1]),
   ];
 
-  /** Una mesa de `n` (8, 9 o 10) con dos espías y victoria del primero. */
+  /** Una mesa de `n` (8 o 10) con dos espías y victoria del primero. */
   const conDosEspias = (n: number): JugadorRonda[] => {
     const leales = n === 10 ? 3 : 2;
     const rebeldes = n - 3 - leales;
@@ -105,7 +105,6 @@ describe("puntuarRonda: dos espías", () => {
   // lo que cobra el espía ganador según las tablas de 2024.
   it.each([
     [8, 19, 34, 95],
-    [9, 24, 39, 105],
     [10, 28, 44, 115],
   ])("mesa de %i: el espía muerto cobra %i, o %i con el trío final", (n, base, conTrio, ganador) => {
     const mesa = conDosEspias(n);
@@ -219,11 +218,12 @@ describe("puntuarRonda: bonus de cada espía con dos espías", () => {
     ]);
   });
 
-  it("9 jugadores, gana el rebelde con trío rey + espía + rebelde: sólo lo cobra quien llegó", () => {
-    const mesa = mesaDosEspias(9, "Rebel");
-    const r = puntuarRonda(mesa, "Rebel", con({ trioFinalPorEspia: { Ana: true, Bea: false } }));
-    const muertos = 3;
-    expect(espias(r)).toEqual([9 + 4 * muertos + 15, 9 + 4 * muertos]);
+  it("10 jugadores, gana el rebelde con trío rey + espía + rebelde: sólo lo cobra quien llegó", () => {
+    const mesa = mesaDosEspias(10, "Rebel");
+    const datos = con({ trioFinalPorEspia: { Ana: true, Bea: false } });
+    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
+    const muertos = 3; // de 4 rebeldes vive uno
+    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([10 + 5 * muertos + 16, 10 + 5 * muertos]);
   });
 
   it("8 jugadores, gana el rebelde: cada espía cobra los rebeldes que mató él", () => {
@@ -289,23 +289,24 @@ describe("camposDatosAdicionales: las preguntas por espía", () => {
 describe("camposDatosAdicionales: cuándo se pregunta por el trío del espía muerto", () => {
   // Si la pregunta no sale cuando toca, el espía muerto se queda sin sus
   // puntos de trío sin que nadie lo note; si sale cuando no toca, confunde.
-  const nueve = (espias: number): JugadorRonda[] => [
+  /** Mesa de 8: Rey + 2 leales + 3 rebeldes y dos asientos de espía (o leal). */
+  const ocho = (espias: number): JugadorRonda[] => [
     j("King", false), j("Loyalist", false), j("Loyalist", false),
-    ...Array.from({ length: 4 }, () => j("Rebel", false)),
-    ...Array.from({ length: 9 - 7 }, (_, i) => j(i < espias ? "Spy" : "Loyalist", i === 0)),
+    ...Array.from({ length: 3 }, () => j("Rebel", false)),
+    ...Array.from({ length: 2 }, (_, i) => j(i < espias ? "Spy" : "Loyalist", i === 0)),
   ];
 
   it("victoria del espía con dos espías: se añade a lo de config.ts", () => {
-    const campos = camposDatosAdicionales(nueve(2), "Spy");
+    const campos = camposDatosAdicionales(ocho(2), "Spy");
     expect(campos).toEqual(["loyalDeathOnLastRebelDeath", CAMPO_TRIO_ESPIA_MUERTO]);
     // El mismo array en cada llamada: el modal memoriza el schema por él.
-    expect(camposDatosAdicionales(nueve(2), "Spy")).toBe(campos);
+    expect(camposDatosAdicionales(ocho(2), "Spy")).toBe(campos);
   });
 
   it("con un solo espía o con otro ganador no se pregunta", () => {
-    expect(camposDatosAdicionales(nueve(1), "Spy")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
-    expect(camposDatosAdicionales(nueve(2), "King")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
-    expect(camposDatosAdicionales(nueve(2), "Rebel")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(ocho(1), "Spy")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(ocho(2), "King")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(ocho(2), "Rebel")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
   });
 });
 
@@ -329,6 +330,26 @@ describe("validarRonda", () => {
       j("Rebel", true), j("Rebel", false), j("Rebel", false), j("Spy", false),
     ];
     expect(validarRonda(seis, "Rebel", con({ spyRebelKilled: -1 }))).not.toEqual([]);
+  });
+
+  /*
+   * Con 9 jugadores sólo cabe un reparto (Rey + 3 leales + 4 rebeldes + 1
+   * espía): es lo único que admiten role_distributions de la BD y el
+   * desplegable "Espías" de la mesa (opcionesEspias). Si el modal dejara
+   * cerrar la ronda con dos espías, el error saldría al guardar, no aquí.
+   */
+  it("9 jugadores: dos espías o dos leales no cuadran", () => {
+    const nueve = (espias: number, leales: number): JugadorRonda[] => [
+      j("King", true),
+      ...Array.from({ length: leales }, () => j("Loyalist", false)),
+      ...Array.from({ length: 4 }, () => j("Rebel", false)),
+      ...Array.from({ length: espias }, () => j("Spy", false)),
+    ];
+    expect(validarRonda(nueve(1, 3), "King", nada)).toEqual([]);
+    expect(validarRonda(nueve(2, 2), "King", nada)).toEqual([
+      "Loyalist must be between 3 and 3",
+      "Spy must be between 1 and 1",
+    ]);
   });
 
   it("un dato que el bando ganador no usa no se valida", () => {

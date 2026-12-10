@@ -76,6 +76,7 @@ import { ordenDelTorneo, reordenarPorNombre, rondasDeTorneo } from "./continuarT
 import PasoJugadores from "./PasoJugadores";
 import TablaPuntuaciones from "./TablaPuntuaciones";
 import ErrorDatosRanking from "./ErrorDatosRanking";
+import { despuesDePintar } from "../ui/despuesDePintar";
 
 /**
  * Sistema de puntuación con el que se calculan estos puntos.
@@ -357,6 +358,13 @@ const Ranking = () => {
   );
   const [currentRound, setCurrentRound] = useState<number>(0);
   const [isOpen, setIsOpen] = React.useState(false);
+  /**
+   * La ronda cuyo modal se está abriendo (el aviso "⏳ Abriendo…"), o null.
+   * `aperturaPendiente` cancela la apertura si Ranking se desmonta antes.
+   */
+  const [abriendoRonda, setAbriendoRonda] = useState<number | null>(null);
+  const aperturaPendiente = useRef<(() => void) | null>(null);
+  useEffect(() => () => aperturaPendiente.current?.(), []);
   const [gameDescription, setGameDescription] = useLocalStorage<string>(
     "gameDescription-v1",
     ""
@@ -798,8 +806,18 @@ const Ranking = () => {
    */
   function openModal(round: number) {
     if (rondaGuardada(playerScores[round - 1])) return;
-    setCurrentRound(round);
-    setIsOpen(true);
+    // Un segundo toque mientras se abre no abre otra (ni otra ronda).
+    if (aperturaPendiente.current) return;
+    // Montar el modal tarda segundos en el móvil: primero se pinta
+    // "⏳ Abriendo la ronda N…" y luego se monta (ver despuesDePintar). Los
+    // tres cambios de abajo llegan juntos: el aviso se va cuando sale el modal.
+    setAbriendoRonda(round);
+    aperturaPendiente.current = despuesDePintar(() => {
+      aperturaPendiente.current = null;
+      setCurrentRound(round);
+      setIsOpen(true);
+      setAbriendoRonda(null);
+    });
   }
 
   function closeModal() {
@@ -1295,10 +1313,19 @@ const Ranking = () => {
                 </p>
                 <button
                   type="button"
-                  className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
+                  className={
+                    "px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg " +
+                    (abriendoRonda !== null
+                      ? "opacity-60 cursor-wait"
+                      : "hover:bg-blue-800")
+                  }
                   onClick={() => openModal(rondaPendiente)}
+                  disabled={abriendoRonda !== null}
+                  aria-busy={abriendoRonda === rondaPendiente}
                 >
-                  ✍️ Cerrar la ronda {rondaPendiente}
+                  {abriendoRonda === rondaPendiente
+                    ? `⏳ Abriendo la ronda ${rondaPendiente}…`
+                    : `✍️ Cerrar la ronda ${rondaPendiente}`}
                 </button>
               </>
             )}
@@ -1328,7 +1355,12 @@ const Ranking = () => {
         </a>
       </p>
       <div className="table w-full p-2">
-        <TablaPuntuaciones jugadores={playerChoice} playerScores={playerScores} onAbrirRonda={openModal} />
+        <TablaPuntuaciones
+          jugadores={playerChoice}
+          playerScores={playerScores}
+          onAbrirRonda={openModal}
+          rondaAbriendo={abriendoRonda}
+        />
         <Modal
           isOpen={isOpen}
           onRequestClose={closeModal}

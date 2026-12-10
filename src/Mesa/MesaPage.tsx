@@ -9,6 +9,8 @@ import type { Personaje } from "../data";
 import { cargarPersonajes } from "../data/catalogo";
 import { isSupabaseConfigured } from "../supabase/client";
 import {
+  anteriorEnCarrusel,
+  anteriorExcelIdFicha,
   crearSearchFicha,
   leerCarruselDeEstado,
   leerExcelIdFicha,
@@ -16,13 +18,21 @@ import {
   siguienteEnCarrusel,
   siguienteExcelIdFicha,
 } from "./mesa";
-import { asientosParaPintar, leerIdMesa } from "./estadoMesa";
+import {
+  asientosParaPintar,
+  indicePerspectivaDe,
+  leerIdMesa,
+  leerMiAsiento,
+} from "./estadoMesa";
 import { guardarEstadoPanel, leerEstadoPanel } from "./estadoPanel";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
 import { buscarFondo, escribirFondo, leerFondo, urlFondo } from "./fondos";
+import { escribirMostrarDinastias, leerMostrarDinastias } from "./dinastias";
 import { useHorizontal } from "./useHorizontal";
 import { usePantallaCompleta } from "./usePantallaCompleta";
+import { useTemporizador } from "./useTemporizador";
+import TemporizadorMesa from "./TemporizadorMesa";
 import { escribirIndiceTamano, leerIndiceTamano } from "./tamanoFicha";
 import TableroMesa from "./TableroMesa";
 import FichaPersonaje, { type PanelFicha } from "./FichaPersonaje";
@@ -37,8 +47,9 @@ export default function MesaPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const horizontal = useHorizontal();
-  // Aquí y no en TableroMesa: abrir una ficha desmonta el tablero y no debe
-  // sacar de la pantalla completa (ver usePantallaCompleta.ts).
+  // Aquí y no en el panel (el interruptor de Gestionar): abrir una ficha
+  // desmonta el panel y no debe sacar de la pantalla completa (ver
+  // usePantallaCompleta.ts).
   const pantallaCompleta = usePantallaCompleta();
   /*
    * `/mesa` sólo funciona con `?m=<uuid>`: la Mesa compartida, guardada en la
@@ -48,9 +59,30 @@ export default function MesaPage() {
    */
   const idMesa = leerIdMesa(location.search);
   const compartida = useMesaCompartida(idMesa);
+  // Aquí y no en el tablero: con la ficha abierta la cuenta sigue y el
+  // pitido suena (ver useTemporizador.ts).
+  const temporizador = useTemporizador(
+    compartida.mesa,
+    compartida.desfaseMs,
+    compartida.recargar
+  );
   const asientos = useMemo(
     () => (compartida.mesa ? asientosParaPintar(compartida.mesa) : null),
     [compartida.mesa]
+  );
+  /*
+   * La mesa se mira desde el asiento de este móvil (abajo); sin identidad, con
+   * el rey arriba. La identidad la lleva PanelMesaCompartida, que avisa de cada
+   * cambio; el valor inicial se lee aquí de `mesaIdentidad-v1` para que, al
+   * recargar o al volver de una ficha (que desmonta el panel), la mesa ya
+   * salga girada.
+   */
+  const [miPosicion, setMiPosicion] = useState<number | null>(() =>
+    idMesa ? leerMiAsiento(idMesa)?.posicion ?? null : null
+  );
+  const indicePerspectiva = useMemo(
+    () => (compartida.mesa ? indicePerspectivaDe(compartida.mesa, miPosicion) : null),
+    [compartida.mesa, miPosicion]
   );
   const excelIdSeleccionado = leerExcelIdFicha(location.search);
   /*
@@ -62,21 +94,29 @@ export default function MesaPage() {
     typeof location.state === "object" && location.state !== null
       ? (location.state as Record<string, unknown>)
       : null;
-  const desdeMesa =
-    estadoNavegacion?.desdeMesa === true ||
-    estadoNavegacion?.desdeEstadisticas === true;
+  const desdeEstadisticas = estadoNavegacion?.desdeEstadisticas === true;
+  const desdeMesa = estadoNavegacion?.desdeMesa === true || desdeEstadisticas;
+  /*
+   * El texto del botón de volver de la ficha: "Mesa" si vuelve a la mesa
+   * (abierta desde ella o con `?m=` en un enlace pegado), "Volver" si vuelve
+   * a Estadísticas o, sin mesa, a Ranking.
+   */
+  const textoVolver = desdeEstadisticas || !idMesa ? "Volver" : "Mesa";
   const [personajes, setPersonajes] = useState<Personaje[] | null>(null);
   const [errorCarga, setErrorCarga] = useState("");
   const [panelFicha, setPanelFicha] = useState<PanelFicha | null>(null);
   const [menuInformacionVisible, setMenuInformacionVisible] = useState(false);
-  const [jugadorPerspectiva, setJugadorPerspectiva] = useState<string | null>(null);
-  const [selectorPerspectivaAbierto, setSelectorPerspectivaAbierto] = useState(false);
   const [indiceTamano, setIndiceTamano] = useState(leerIndiceTamano);
   const [ilustracionAmpliada, setIlustracionAmpliada] = useState(false);
   const [fondoId, setFondoId] = useState(leerFondo);
   const cambiarFondo = useCallback((id: string | null) => {
     setFondoId(id);
     escribirFondo(id);
+  }, []);
+  const [mostrarDinastias, setMostrarDinastias] = useState(leerMostrarDinastias);
+  const cambiarMostrarDinastias = useCallback((mostrar: boolean) => {
+    setMostrarDinastias(mostrar);
+    escribirMostrarDinastias(mostrar);
   }, []);
 
   /*
@@ -117,40 +157,56 @@ export default function MesaPage() {
     ? undefined
     : personajesPorExcelId.get(excelIdSeleccionado);
   /*
-   * "Siguiente". Con la ficha abierta desde el carrusel de la mesa automática
-   * (`carrusel` en el estado de la navegación, con la carta abierta dentro),
-   * recorre esas cartas en bucle; si no, los asientos de la mesa.
+   * "Siguiente" y "Anterior". Con la ficha abierta desde el carrusel de la
+   * mesa automática (`carrusel` en el estado de la navegación, con la carta
+   * abierta dentro), recorren esas cartas en bucle; si no, los asientos de la
+   * mesa. Los dos recorren en círculo, así que existen a la vez.
    */
   const carrusel = useMemo(() => leerCarruselDeEstado(estadoNavegacion), [estadoNavegacion]);
-  const siguiente = useMemo((): { excelId: number; porCarrusel: boolean } | null => {
-    if (excelIdSeleccionado === null) return null;
-    if (carrusel?.includes(excelIdSeleccionado)) {
-      const excelId = siguienteEnCarrusel(carrusel, excelIdSeleccionado);
-      return excelId === null ? null : { excelId, porCarrusel: true };
-    }
-    const excelId = asientos ? siguienteExcelIdFicha(asientos, excelIdSeleccionado) : null;
-    return excelId === null ? null : { excelId, porCarrusel: false };
-  }, [asientos, carrusel, excelIdSeleccionado]);
-
-  const irAlSiguientePersonaje = useCallback(() => {
-    if (siguiente === null) return;
-    if (siguiente.porCarrusel && idMesa) {
-      // Al volver, el carrusel se centra en la última carta vista. Se parte de
-      // lo que guardó el panel para no perder la hoja ni las ocultas.
-      const guardado = leerEstadoPanel(idMesa);
-      if (guardado) guardarEstadoPanel({ ...guardado, carta: siguiente.excelId });
-    }
-    navigate(
-      {
-        pathname: location.pathname,
-        search: crearSearchFicha(location.search, siguiente.excelId),
-      },
-      {
-        replace: true,
-        state: siguiente.porCarrusel ? { desdeMesa: true, carrusel } : { desdeMesa: true },
+  const destinoFicha = useCallback(
+    (sentido: "siguiente" | "anterior"): { excelId: number; porCarrusel: boolean } | null => {
+      if (excelIdSeleccionado === null) return null;
+      if (carrusel?.includes(excelIdSeleccionado)) {
+        const excelId = (sentido === "siguiente" ? siguienteEnCarrusel : anteriorEnCarrusel)(
+          carrusel,
+          excelIdSeleccionado
+        );
+        return excelId === null ? null : { excelId, porCarrusel: true };
       }
-    );
-  }, [carrusel, idMesa, siguiente, location.pathname, location.search, navigate]);
+      if (!asientos) return null;
+      const excelId = (sentido === "siguiente" ? siguienteExcelIdFicha : anteriorExcelIdFicha)(
+        asientos,
+        excelIdSeleccionado
+      );
+      return excelId === null ? null : { excelId, porCarrusel: false };
+    },
+    [asientos, carrusel, excelIdSeleccionado]
+  );
+  const siguiente = useMemo(() => destinoFicha("siguiente"), [destinoFicha]);
+  const anterior = useMemo(() => destinoFicha("anterior"), [destinoFicha]);
+
+  const irAPersonaje = useCallback(
+    (destino: { excelId: number; porCarrusel: boolean } | null) => {
+      if (destino === null) return;
+      if (destino.porCarrusel && idMesa) {
+        // Al volver, el carrusel se centra en la última carta vista. Se parte de
+        // lo que guardó el panel para no perder la hoja ni las ocultas.
+        const guardado = leerEstadoPanel(idMesa);
+        if (guardado) guardarEstadoPanel({ ...guardado, carta: destino.excelId });
+      }
+      navigate(
+        {
+          pathname: location.pathname,
+          search: crearSearchFicha(location.search, destino.excelId),
+        },
+        {
+          replace: true,
+          state: destino.porCarrusel ? { desdeMesa: true, carrusel } : { desdeMesa: true },
+        }
+      );
+    },
+    [carrusel, idMesa, location.pathname, location.search, navigate]
+  );
 
   const volverAMesa = useCallback(() => {
     setPanelFicha(null);
@@ -203,19 +259,6 @@ export default function MesaPage() {
   useEffect(() => {
     escribirIndiceTamano(indiceTamano);
   }, [indiceTamano]);
-
-  // Con una ficha abierta, Escape es de la ficha (efecto de arriba): si este
-  // también actuara, un solo Escape cerraría la ficha y, por detrás, el menú.
-  // El menú sigue abierto al volver a la mesa, como lo dejó el usuario. El
-  // Deck (MazoModal) se queda su Escape antes de que llegue aquí.
-  useEffect(() => {
-    if (!selectorPerspectivaAbierto || excelIdSeleccionado !== null) return;
-    const cerrarConEscape = (evento: KeyboardEvent) => {
-      if (evento.key === "Escape") setSelectorPerspectivaAbierto(false);
-    };
-    window.addEventListener("keydown", cerrarConEscape);
-    return () => window.removeEventListener("keydown", cerrarConEscape);
-  }, [selectorPerspectivaAbierto, excelIdSeleccionado]);
 
   if (!idMesa && excelIdSeleccionado === null) {
     return (
@@ -286,9 +329,13 @@ export default function MesaPage() {
           recargar={compartida.recargar}
           fondo={fondoId}
           onCambiarFondo={cambiarFondo}
+          mostrarDinastias={mostrarDinastias}
+          onCambiarMostrarDinastias={cambiarMostrarDinastias}
+          pantallaCompleta={pantallaCompleta}
           errorLectura={compartida.error}
           errorCatalogo={errorCarga || null}
           onReintentarCatalogo={reintentarCatalogo}
+          onCambiarMiPosicion={setMiPosicion}
           abrirFicha={(excelId, carrusel) =>
             navigate(
               {
@@ -306,12 +353,20 @@ export default function MesaPage() {
           personajes={personajes}
           personajesPorExcelId={personajesPorExcelId}
           conFondo={Boolean(fondo)}
+          mostrarDinastias={mostrarDinastias}
           horizontal={horizontal}
-          jugadorPerspectiva={jugadorPerspectiva}
-          setJugadorPerspectiva={setJugadorPerspectiva}
-          selectorPerspectivaAbierto={selectorPerspectivaAbierto}
-          setSelectorPerspectivaAbierto={setSelectorPerspectivaAbierto}
-          pantallaCompleta={pantallaCompleta}
+          indicePerspectiva={indicePerspectiva}
+          temporizador={
+            compartida.mesa && (
+              <TemporizadorMesa
+                estado={temporizador.estado}
+                ahora={temporizador.ahora}
+                error={temporizador.error}
+                horizontal={horizontal}
+                onMover={temporizador.mover}
+              />
+            )
+          }
           onAbrirFicha={(excelId) => {
             navigate(
               {
@@ -336,7 +391,11 @@ export default function MesaPage() {
           indiceTamano={indiceTamano}
           setIndiceTamano={setIndiceTamano}
           haySiguiente={siguiente !== null}
-          onSiguiente={irAlSiguientePersonaje}
+          onSiguiente={() => irAPersonaje(siguiente)}
+          hayAnterior={anterior !== null}
+          onAnterior={() => irAPersonaje(anterior)}
+          textoVolver={textoVolver}
+          onVolver={volverAMesa}
         />
       )}
     </main>

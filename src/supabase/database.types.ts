@@ -685,6 +685,14 @@ export type Database = {
         Args: { p_id: string; p_muerto: boolean; p_posicion: number }
         Returns: number
       }
+      mover_temporizador: {
+        Args: { p_accion: string; p_id: string; p_marca?: string }
+        Returns: number
+      }
+      poner_temporizador: {
+        Args: { p_id: string; p_segundos: number }
+        Returns: number
+      }
       poner_rol: {
         Args: { p_id: string; p_posicion: number; p_rol: string }
         Returns: number

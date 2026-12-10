@@ -7,8 +7,8 @@ import {
   mazosParaMesa,
   probabilidadesDinastia,
   resolverDinastias,
-  separarHibrida,
 } from "./reparto";
+import { separarHibrida } from "./dinastias";
 
 /** Generador reproducible (mulberry32) para que los tests no dependan del azar. */
 function semilla(s: number): () => number {

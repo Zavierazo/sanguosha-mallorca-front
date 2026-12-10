@@ -7,6 +7,12 @@
  */
 import { esDinastiaLEValida, type DinastiaLE } from "./dinastias";
 import type { AsientoMesa } from "./mesa";
+import {
+  TEMPORIZADOR_MAX,
+  TEMPORIZADOR_MIN,
+  TEMPORIZADOR_POR_DEFECTO,
+  type EstadoTemporizador,
+} from "./temporizador";
 
 export type FaseMesa = "eligiendo" | "revelada";
 
@@ -66,6 +72,16 @@ export interface MesaCompartida {
    * antes del script 35.
    */
   impreso: string | null;
+  /**
+   * El temporizador del centro de la mesa (script 36): la duración y la
+   * cuenta, común a todos los móviles. Sin el 36, 45 s y parado.
+   */
+  temporizador: EstadoTemporizador;
+  /**
+   * La hora del servidor al leer la mesa (ms desde 1970), con la que cada
+   * móvil corrige su reloj (ver muestraReloj). Null sin el script 36.
+   */
+  ahoraMs: number | null;
   expira: string;
   fase: FaseMesa;
   asientos: AsientoCompartido[];
@@ -89,6 +105,29 @@ export function crearRutaMesaCompartida(baseUrl: string, id: string): string {
 
 const entero = (v: unknown): number | null =>
   typeof v === "number" && Number.isSafeInteger(v) ? v : null;
+
+/**
+ * El temporizador de la respuesta (script 36). Un valor raro no deja la mesa
+ * sin pintar: una duración fuera de 10..60 se toma por 45, y una cuenta que no
+ * se entiende (o que corre y está en pausa a la vez), por parada.
+ */
+function temporizadorDeRespuesta(m: Record<string, unknown>): EstadoTemporizador {
+  const duracion = entero(m.temporizador);
+  const fin = entero(m.temporizador_fin_ms);
+  const restante = entero(m.temporizador_restante_ms);
+  const finMs = fin !== null && fin > 0 ? fin : null;
+  const restanteMs = restante !== null && restante >= 0 ? restante : null;
+  const coherente = finMs === null || restanteMs === null;
+  return {
+    duracionS:
+      duracion !== null && duracion >= TEMPORIZADOR_MIN && duracion <= TEMPORIZADOR_MAX
+        ? duracion
+        : TEMPORIZADOR_POR_DEFECTO,
+    finMs: coherente ? finMs : null,
+    restanteMs: coherente ? restanteMs : null,
+    marca: esUuid(m.temporizador_marca) ? m.temporizador_marca.toLowerCase() : null,
+  };
+}
 
 /**
  * Valida la respuesta de leer_mesa / leer_mesa_host. Null si la mesa no existe,
@@ -150,6 +189,8 @@ export function parsearMesa(json: unknown): MesaCompartida | null {
     espias: (entero(m.espias) ?? 0) > 0 ? (m.espias as number) : null,
     // Otra cosa que un texto no vale la mesa entera: se toma por "Todos".
     impreso: typeof m.impreso === "string" && m.impreso.trim() ? m.impreso.trim() : null,
+    temporizador: temporizadorDeRespuesta(m),
+    ahoraMs: (entero(m.ahora_ms) ?? 0) > 0 ? (m.ahora_ms as number) : null,
     expira: typeof m.expira === "string" ? m.expira : "",
     fase: m.fase,
     asientos,
@@ -190,6 +231,21 @@ export function asientosParaPintar(mesa: MesaCompartida): AsientoMesa[] {
 }
 
 /**
+ * El índice en el círculo (el orden de asientosParaPintar, con el rey
+ * primero) del asiento con esa `posicion` de la BD: es el asiento desde el
+ * que se mira la mesa (abajo). Null sin posición o si la mesa no la tiene.
+ */
+export function indicePerspectivaDe(
+  mesa: Pick<MesaCompartida, "rey" | "asientos">,
+  posicion: number | null
+): number | null {
+  if (posicion === null) return null;
+  const total = mesa.asientos.length;
+  if (!mesa.asientos.some((a) => a.posicion === posicion)) return null;
+  return (posicion - mesa.rey + total) % total;
+}
+
+/**
  * ¿Hay que volver a leer? Sólo si el aviso trae una versión más nueva que la
  * que se tiene (los avisos pueden llegar repetidos o desordenados), o si el
  * aviso no trae versión legible (por si acaso, se relee).
@@ -206,6 +262,19 @@ export function debeReleer(versionActual: number | null, payload: unknown): bool
 /** Los asientos que aún puede elegir quien entra (los reclamados no salen). */
 export function asientosLibres(mesa: MesaCompartida): AsientoCompartido[] {
   return mesa.asientos.filter((a) => !a.reclamado);
+}
+
+/**
+ * La lista de "¿Quién eres?": TODOS los asientos, en el orden de la mesa, cada
+ * uno con si se puede elegir. No se filtran los ocupados: los jugadores se
+ * identifican casi a la vez y, si un botón desaparecía, los de detrás se
+ * corrían justo cuando otro iba a tocar el suyo, y entraba como otro jugador.
+ * Libre es lo mismo que `asientosLibres`.
+ */
+export function asientosParaIdentificarse(
+  mesa: MesaCompartida
+): { asiento: AsientoCompartido; libre: boolean }[] {
+  return mesa.asientos.map((asiento) => ({ asiento, libre: !asiento.reclamado }));
 }
 
 /**
@@ -385,29 +454,21 @@ export type BloqueoPersonaje =
   | "sinRol"
   /** El rey aún no ha elegido. */
   | "esperaRey"
-  /** Soy el rey y ya elegí: sólo una vez. */
+  /** Soy el rey y ya elegí: sólo una vez (sólo en la automática). */
   | "reyYaEligio"
-  /** La mesa está revelada: ya no se cambia. */
+  /** La mesa está revelada: ya no se cambia (sólo en la automática). */
   | "revelada";
 
 /**
- * ¿Puedo elegir (o cambiar) mi personaje desde "Tu personaje"? Las mismas
- * reglas en las dos mesas (script 34): el rey primero y una sola vez; el resto,
- * con su rol puesto, cuando ha elegido el rey y hasta la revelación. Después ya
- * no se cambia: Gestionar no toca cartas (decisión del cliente) y la salida es
- * reiniciar la mesa desde Ranking. La BD lo comprueba igual
- * (elegir_mi_personaje): esto sólo decide qué se enseña.
- *
- * Un rey stealth ya ha elegido aunque la mesa no enseñe su carta (`oculto`).
- *
- * `rolRecienPuesto`: la BD acaba de aceptar mi rol y la mesa leída todavía es
- * de antes (no lo sabe). Sin esto, el panel diría un momento "Primero pon tu
- * rol." justo después de ponerlo.
+ * Lo que rechaza `elegir_mi_personaje` de la BD (script 34), en las dos
+ * mesas: el rey primero y una sola vez; el resto, con su rol puesto, cuando
+ * ha elegido el rey y hasta la revelación. Un rey stealth ya ha elegido
+ * aunque la mesa no enseñe su carta (`oculto`).
  */
-export function puedeElegirMiPersonaje(
+function bloqueoDeLaBD(
   mesa: Pick<MesaCompartida, "rey" | "asientos" | "fase">,
   miPosicion: number,
-  rolRecienPuesto = false
+  rolRecienPuesto: boolean
 ): BloqueoPersonaje | null {
   const rey = mesa.asientos.find((a) => a.posicion === mesa.rey);
   const reyEligio = rey?.excelId != null || rey?.oculto === true;
@@ -417,6 +478,48 @@ export function puedeElegirMiPersonaje(
   if (!reyEligio) return "esperaRey";
   if (mesa.fase === "revelada") return "revelada";
   return null;
+}
+
+/**
+ * ¿Puedo elegir (o cambiar) mi personaje desde "Tu personaje"?
+ *
+ * - Automática: las reglas de la BD tal cual. Una carta equivocada se
+ *   arregla reiniciando la mesa desde Ranking.
+ * - Compartida (decisión del cliente, 2026-12-09): además se puede corregir
+ *   la carta en cualquier momento, también el rey tras elegir y todos tras
+ *   la revelación (hay varias cartas con el mismo nombre y es fácil
+ *   equivocarse). Siguen el rol y la espera al rey. Esas correcciones no
+ *   pasan por `elegir_mi_personaje`, que las rechazaría: ver `esCorreccion`.
+ *
+ * `rolRecienPuesto`: la BD acaba de aceptar mi rol y la mesa leída todavía es
+ * de antes (no lo sabe). Sin esto, el panel diría un momento "Primero pon tu
+ * rol." justo después de ponerlo.
+ */
+export function puedeElegirMiPersonaje(
+  mesa: Pick<MesaCompartida, "rey" | "asientos" | "fase" | "modo">,
+  miPosicion: number,
+  rolRecienPuesto = false
+): BloqueoPersonaje | null {
+  const b = bloqueoDeLaBD(mesa, miPosicion, rolRecienPuesto);
+  if (mesa.modo === "compartida" && (b === "reyYaEligio" || b === "revelada")) return null;
+  return b;
+}
+
+/**
+ * ¿Es una corrección? Sólo en la compartida: lo que `elegir_mi_personaje`
+ * rechazaría por "el rey ya eligió" o "la mesa está revelada". Entonces el
+ * panel llama a `elegir_personaje` (sin reglas, script 29) en vez de a
+ * `elegir_mi_personaje`. Tiene que coincidir con lo que rechaza la BD: si
+ * marca de menos, la BD rechaza la corrección; si marca de más, una elección
+ * normal se saltaría las reglas de la BD.
+ */
+export function esCorreccion(
+  mesa: Pick<MesaCompartida, "rey" | "asientos" | "fase" | "modo">,
+  miPosicion: number
+): boolean {
+  if (mesa.modo !== "compartida") return false;
+  const b = bloqueoDeLaBD(mesa, miPosicion, false);
+  return b === "reyYaEligio" || b === "revelada";
 }
 
 /** Qué enseña el panel "Tu personaje". */

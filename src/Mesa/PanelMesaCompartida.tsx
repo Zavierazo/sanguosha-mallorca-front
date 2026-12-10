@@ -3,20 +3,24 @@ import type { Personaje } from "../data";
 import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
 import { cartasDelMazo, mazoEfectivo } from "../data/mazos";
 import {
+  corregirMiPersonaje,
   elegirDinastia,
   elegirMiPersonaje,
   leerMano,
   liberarAsiento,
   MesaRechazoError,
   ponerRol,
+  ponerTemporizador,
   reclamarAsiento,
   revelarPersonaje,
 } from "../supabase/mesaCompartida";
 import type { DinastiaLE } from "./dinastias";
 import {
   asientosLibres,
+  asientosParaIdentificarse,
   controlesJugador,
   empezarEscritura,
+  esCorreccion,
   GUARDA_INICIAL,
   guardarMiAsiento,
   IMAGEN_CARTA_ROL,
@@ -42,6 +46,8 @@ import { guardarEstadoPanel, leerEstadoPanel, type Vista } from "./estadoPanel";
 import SelectorDinastia from "./SelectorDinastia";
 import SelectorFondo from "./SelectorFondo";
 import GestionarMesa from "./GestionarMesa";
+import { opcionesTemporizador } from "./temporizador";
+import type { PantallaCompleta } from "./usePantallaCompleta";
 
 interface Props {
   mesa: MesaCompartida;
@@ -51,6 +57,11 @@ interface Props {
   /** Id del fondo de este dispositivo (fondos.ts); null = sin fondo. */
   fondo: string | null;
   onCambiarFondo: (id: string | null) => void;
+  /** Borde con la dinastía de todos en el círculo (dinastias.ts), de este dispositivo. */
+  mostrarDinastias: boolean;
+  onCambiarMostrarDinastias: (mostrar: boolean) => void;
+  /** El interruptor "Pantalla completa" de Gestionar (usePantallaCompleta, en MesaPage). */
+  pantallaCompleta: PantallaCompleta;
   /**
    * Abre la ficha de una carta (la propia, aunque los demás no la vean).
    * `carrusel`: si se abre desde el carrusel, sus cartas a la vista, que
@@ -63,11 +74,21 @@ interface Props {
   errorCatalogo: string | null;
   /** Vuelve a pedir la lista de personajes. */
   onReintentarCatalogo: () => void;
+  /**
+   * El asiento de este móvil (`posicion` de la BD), o null sin identidad: la
+   * mesa se mira desde él (MesaPage, indicePerspectivaDe). Se avisa en cada
+   * cambio: identificarse, "No soy X", que me liberen o el reinicio.
+   */
+  onCambiarMiPosicion: (posicion: number | null) => void;
 }
 
 const mensajeError = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** Por qué "Tu personaje" no deja elegir ahora (ver puedeElegirMiPersonaje). */
+/**
+ * Por qué "Tu personaje" no deja elegir ahora (ver puedeElegirMiPersonaje).
+ * `reyYaEligio` y `revelada` sólo salen en la automática: en la compartida
+ * la carta se corrige siempre.
+ */
 const TEXTO_BLOQUEO: Readonly<Record<BloqueoPersonaje, string>> = {
   sinRol: "Primero pon tu rol.",
   esperaRey: "Espera a que elija el rey: después podrás elegir el tuyo.",
@@ -101,10 +122,14 @@ export default function PanelMesaCompartida({
   recargar,
   fondo,
   onCambiarFondo,
+  mostrarDinastias,
+  onCambiarMostrarDinastias,
+  pantallaCompleta,
   abrirFicha,
   errorLectura,
   errorCatalogo,
   onReintentarCatalogo,
+  onCambiarMiPosicion,
 }: Props) {
   const automatica = mesa.modo === "automatico";
   // El mazo que eligió el host (columna IMPRESO): en la compartida decide qué
@@ -149,21 +174,21 @@ export default function PanelMesaCompartida({
   const [ocupado, setOcupado] = useState(false);
 
   /*
-   * El rol. Un toque lo propone (`rolPropuesto`) y "Confirmar" lo pone: no se
-   * puede cambiar. `rolEnviado` tapa el hueco entre que la BD lo acepta y llega
-   * la mesa releída con `rolPuesto` (sin él, la hoja volvería a pedirlo un
-   * instante y un segundo toque daría error). Deja de contar en cuanto llega
-   * una mesa de esa versión: tras reiniciar la mesa, se vuelve a pedir.
-   * `rolRechazado`: la BD no lo admitió, y se avisa de que hay que pedir al
-   * host que reinicie la mesa.
+   * El rol. Un toque lo pone, sin confirmación (decisión del cliente): no se
+   * puede cambiar. `poniendoRol` frena un segundo toque que llegue antes de
+   * que React pinte las cartas deshabilitadas (sería un 23505 "ya tiene rol"
+   * con el rol ya puesto). `rolEnviado` tapa el hueco entre que la BD lo
+   * acepta y llega la mesa releída con `rolPuesto` (sin él, la hoja volvería a
+   * pedirlo un instante). Deja de contar en cuanto llega una mesa de esa
+   * versión: tras reiniciar la mesa, se vuelve a pedir. `rolRechazado`: la BD
+   * no lo admitió, y se avisa de que hay que pedir al host que reinicie la mesa.
    */
-  const [rolPropuesto, setRolPropuesto] = useState<RolElegible | null>(null);
+  const poniendoRol = useRef(false);
   const [rolEnviado, setRolEnviado] = useState<{ posicion: number; version: number } | null>(
     null
   );
   const [rolRechazado, setRolRechazado] = useState(false);
   const olvidarRol = () => {
-    setRolPropuesto(null);
     setRolRechazado(false);
   };
 
@@ -202,6 +227,9 @@ export default function PanelMesaCompartida({
   // Sólo con el asiento reclamado: la BD no da la de un asiento libre.
   const miPosicion = mio?.posicion ?? null;
   const miExcelId = mio?.excelId ?? null;
+  useEffect(() => {
+    onCambiarMiPosicion(miPosicion);
+  }, [miPosicion, onCambiarMiPosicion]);
   // Las ocultas son de la mano de este asiento: al dejarlo ("No soy X", me
   // liberan o el host reinicia la mesa) se vacían, para que una mano nueva no
   // nazca con cartas ocultas. Al montar no se tocan (vienen de volver de una
@@ -318,7 +346,10 @@ export default function PanelMesaCompartida({
       if (!mio || excelId === null) return null;
       const carta = cartaDe(personajes, excelId);
       if (!carta) return null;
-      const version = await elegirMiPersonaje(mesa.id, mio.posicion, {
+      // En la compartida, lo que elegir_mi_personaje ya no deja (el rey tras
+      // elegir, todos tras la revelación) va como corrección.
+      const elegir = esCorreccion(mesa, mio.posicion) ? corregirMiPersonaje : elegirMiPersonaje;
+      const version = await elegir(mesa.id, mio.posicion, {
         excelId,
         esStealth: carta.esStealth,
         esLe: carta.esLe,
@@ -342,23 +373,29 @@ export default function PanelMesaCompartida({
     mesa.version < rolEnviado.version;
   const tocaRol = pedirRol(mesa, mio) && !esperandoRol;
 
-  const ponerMiRol = (rol: RolElegible) =>
-    ejecutar(async () => {
-      if (!mio) return null;
-      try {
-        const version = await ponerRol(mesa.id, mio.posicion, rol);
-        setRolEnviado({ posicion: mio.posicion, version });
-        olvidarRol();
-        return version;
-      } catch (e: unknown) {
-        // El mensaje lo pinta `ejecutar`. Si la BD lo rechazó por una regla
-        // (22023: no cabe en el reparto), se avisa de lo que hay que hacer; si
-        // fue la red (sin conexión o sin respuesta), no.
-        setRolPropuesto(null);
-        setRolRechazado(e instanceof MesaRechazoError && e.codigo === "22023");
-        throw e;
-      }
-    });
+  const ponerMiRol = async (rol: RolElegible) => {
+    if (poniendoRol.current) return;
+    poniendoRol.current = true;
+    try {
+      await ejecutar(async () => {
+        if (!mio) return null;
+        try {
+          const version = await ponerRol(mesa.id, mio.posicion, rol);
+          setRolEnviado({ posicion: mio.posicion, version });
+          olvidarRol();
+          return version;
+        } catch (e: unknown) {
+          // El mensaje lo pinta `ejecutar`. Si la BD lo rechazó por una regla
+          // (22023: no cabe en el reparto), se avisa de lo que hay que hacer;
+          // si fue la red (sin conexión o sin respuesta), no.
+          setRolRechazado(e instanceof MesaRechazoError && e.codigo === "22023");
+          throw e;
+        }
+      });
+    } finally {
+      poniendoRol.current = false;
+    }
+  };
 
   const miCarta = cartaDe(personajes, mio?.excelId ?? null);
   const controles = controlesJugador(miCarta, miAsiento, mesa.fase);
@@ -384,8 +421,6 @@ export default function PanelMesaCompartida({
   // Con el rol recién aceptado (`esperandoRol`), la mesa leída aún no lo sabe.
   const bloqueo = mio ? puedeElegirMiPersonaje(mesa, mio.posicion, esperandoRol) : null;
   const textoBloqueo = bloqueo === null ? null : TEXTO_BLOQUEO[bloqueo];
-  const imagenRolPropuesto =
-    rolPropuesto === null ? null : IMAGEN_CARTA_ROL.find((c) => c.rol === rolPropuesto)?.imagen;
 
   return (
     <>
@@ -493,17 +528,35 @@ export default function PanelMesaCompartida({
                 {libres.length === 0 ? (
                   <p>Todos los jugadores ya se han identificado.</p>
                 ) : (
+                  /*
+                   * Todos los asientos, cada uno siempre en su hueco: los que
+                   * ya han entrado se quedan en gris y no se pueden pulsar. Si
+                   * desaparecieran, los botones se correrían mientras otro va
+                   * a tocar el suyo (ver asientosParaIdentificarse).
+                   */
                   <ul className="mesa-hoja-lista">
-                    {libres.map((a) => (
+                    {asientosParaIdentificarse(mesa).map(({ asiento: a, libre }) => (
                       <li key={a.posicion}>
-                        <button
-                          type="button"
-                          disabled={ocupado}
-                          onClick={() => void identificarme(a)}
-                        >
-                          {a.posicion === mesa.rey ? "👑 " : ""}
-                          {a.jugador}
-                        </button>
+                        {libre ? (
+                          <button
+                            type="button"
+                            disabled={ocupado}
+                            onClick={() => void identificarme(a)}
+                          >
+                            {a.posicion === mesa.rey ? "👑 " : ""}
+                            {a.jugador}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="mesa-hoja-jugador--dentro"
+                            disabled
+                            aria-label={`${a.jugador} ya ha entrado`}
+                          >
+                            {a.posicion === mesa.rey ? "👑 " : ""}
+                            {a.jugador}
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -517,65 +570,39 @@ export default function PanelMesaCompartida({
             {vista === "mio" && mio && miAsiento && (
               <>
                 {tocaRol ? (
-                  rolPropuesto === null ? (
-                    /*
-                     * Primero el rol (obligatorio, el que te ha tocado offline),
-                     * luego el personaje. La BD lo valida contra el reparto de
-                     * la mesa; si lo rechaza, su mensaje sale arriba y no se
-                     * puede seguir: o era otra carta de rol, o alguien puso uno
-                     * que no era y el host tiene que reiniciar la mesa.
-                     */
-                    <>
-                      <div className="mesa-rol-cartas">
-                        {IMAGEN_CARTA_ROL.map(({ rol, imagen }) => (
-                          <button
-                            key={rol}
-                            type="button"
-                            className="mesa-rol-carta"
-                            disabled={ocupado}
-                            aria-label={NOMBRE_ROL[rol]}
-                            onClick={() => {
-                              setError(null);
-                              setRolPropuesto(rol);
-                            }}
-                          >
-                            <img src={urlPublica(imagen)} alt="" />
-                            <span aria-hidden="true">{NOMBRE_ROL[rol]}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <p className="mesa-rol-nota">
-                        {automatica
-                          ? "Nadie verá tu rol, tampoco tú, y no se puede cambiar. Decide cuántos personajes te tocan y sirve para apuntar la partida al final."
-                          : "Nadie verá tu rol, tampoco tú, y no se puede cambiar: sólo sirve para apuntar la partida al final."}
-                      </p>
-                      {rolRechazado && <p className="mesa-hoja-aviso">{AVISO_ROL_RECHAZADO}</p>}
-                    </>
-                  ) : (
-                    <div className="mesa-rol-confirmar">
-                      {imagenRolPropuesto && <img src={urlPublica(imagenRolPropuesto)} alt="" />}
-                      <p>
-                        Vas a poner <strong>{NOMBRE_ROL[rolPropuesto]}</strong>. No se puede
-                        cambiar.
-                      </p>
-                      <button
-                        type="button"
-                        className="mesa-hoja-principal"
-                        disabled={ocupado}
-                        onClick={() => void ponerMiRol(rolPropuesto)}
-                      >
-                        Confirmar
-                      </button>
-                      <button
-                        type="button"
-                        className="mesa-hoja-secundario"
-                        disabled={ocupado}
-                        onClick={() => setRolPropuesto(null)}
-                      >
-                        Volver
-                      </button>
+                  /*
+                   * Primero el rol (obligatorio, el que te ha tocado offline),
+                   * luego el personaje. Un toque lo pone. La BD lo valida contra
+                   * el reparto de la mesa; si lo rechaza, su mensaje sale arriba
+                   * y no se puede seguir: o era otra carta de rol, o alguien
+                   * puso uno que no era y el host tiene que reiniciar la mesa.
+                   */
+                  <>
+                    <div className="mesa-rol-cartas">
+                      {IMAGEN_CARTA_ROL.map(({ rol, imagen }) => (
+                        <button
+                          key={rol}
+                          type="button"
+                          className="mesa-rol-carta"
+                          disabled={ocupado}
+                          aria-label={NOMBRE_ROL[rol]}
+                          onClick={() => {
+                            setError(null);
+                            void ponerMiRol(rol);
+                          }}
+                        >
+                          <img src={urlPublica(imagen)} alt="" />
+                          <span aria-hidden="true">{NOMBRE_ROL[rol]}</span>
+                        </button>
+                      ))}
                     </div>
-                  )
+                    <p className="mesa-rol-nota">
+                      {automatica
+                        ? "Nadie verá tu rol, tampoco tú, y no se puede cambiar. Decide cuántos personajes te tocan y sirve para apuntar la partida al final."
+                        : "Nadie verá tu rol, tampoco tú, y no se puede cambiar: sólo sirve para apuntar la partida al final."}
+                    </p>
+                    {rolRechazado && <p className="mesa-hoja-aviso">{AVISO_ROL_RECHAZADO}</p>}
+                  </>
                 ) : (
                   <>
                     {mio.posicion !== mesa.rey && asientoRey && (
@@ -704,9 +731,13 @@ export default function PanelMesaCompartida({
                         */}
                         <p className="mesa-hoja-estado">
                           {textoBloqueo ??
-                            (mesa.rey === mio.posicion
-                              ? "Eres el rey: eliges primero, y tu personaje se ve en cuanto lo eliges."
-                              : `Esperando a que elijan todos (${listos}/${mesa.asientos.length}).`)}
+                            (mesa.fase === "revelada"
+                              ? "La mesa ya está revelada. Si te has equivocado de personaje, puedes cambiarlo: todos verán el nuevo."
+                              : mesa.rey === mio.posicion
+                                ? esCorreccion(mesa, mio.posicion)
+                                  ? "Eres el rey: tu personaje ya se ve. Si te has equivocado, puedes cambiarlo."
+                                  : "Eres el rey: eliges primero, y tu personaje se ve en cuanto lo eliges."
+                                : `Esperando a que elijan todos (${listos}/${mesa.asientos.length}).`)}
                         </p>
                       </>
                     )}
@@ -766,6 +797,49 @@ export default function PanelMesaCompartida({
 
             {vista === "gestionar" && (
               <SelectorFondo valor={fondo} onElegir={onCambiarFondo} />
+            )}
+            {vista === "gestionar" && (
+              <label className="mesa-opcion-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={mostrarDinastias}
+                  onChange={(e) => onCambiarMostrarDinastias(e.target.checked)}
+                />
+                Mostrar la dinastía
+              </label>
+            )}
+            {/* En iPhone (y donde el navegador no la permita) no sale. */}
+            {vista === "gestionar" && pantallaCompleta.soportada && (
+              <label className="mesa-opcion-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={pantallaCompleta.activa}
+                  onChange={pantallaCompleta.alternar}
+                />
+                Pantalla completa
+              </label>
+            )}
+            {/* La duración es de la mesa: cambia en todos los móviles. */}
+            {vista === "gestionar" && (
+              <label className="mesa-opcion-temporizador">
+                Temporizador
+                <select
+                  value={mesa.temporizador.duracionS}
+                  disabled={ocupado}
+                  onChange={(e) => {
+                    const segundos = Number(e.target.value);
+                    void ejecutar(() => ponerTemporizador(mesa.id, segundos));
+                  }}
+                >
+                  {opcionesTemporizador(mesa.temporizador.duracionS).map((s) => (
+                    <option key={s} value={s}>
+                      {s} s
+                    </option>
+                  ))}
+                </select>
+              </label>
             )}
             {vista === "gestionar" && (
               <GestionarMesa

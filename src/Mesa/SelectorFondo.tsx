@@ -11,7 +11,7 @@ export default function SelectorFondo({
 }) {
   return (
     <fieldset className="mesa-fondos">
-      <legend>Fondo de la mesa (sólo en este dispositivo)</legend>
+      <legend>Fondo de la mesa</legend>
       <div>
         <button type="button" aria-pressed={valor === null} onClick={() => onElegir(null)}>
           <span className="mesa-fondos-muestra mesa-fondos-muestra--vacia" aria-hidden="true" />

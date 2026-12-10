@@ -13,13 +13,14 @@ const enPantallaCompleta = () =>
   typeof document !== "undefined" && document.fullscreenElement !== null;
 
 /**
- * La pantalla completa de la Mesa. Se usa en MesaPage y no en TableroMesa:
- * abrir una ficha desmonta el tablero, y eso no debe sacar de la pantalla
- * completa. Al salir de la Mesa (desmontar MesaPage) se sale de ella, para no
- * dejar al jugador en Ranking sin la barra del navegador.
+ * La pantalla completa de la Mesa. Se usa en MesaPage y no en el panel (que
+ * tiene el interruptor, en Gestionar): abrir una ficha desmonta el panel, y
+ * eso no debe sacar de la pantalla completa. Al salir de la Mesa (desmontar
+ * MesaPage) se sale de ella, para no dejar al jugador en Ranking sin la barra
+ * del navegador.
  *
  * Los navegadores sólo la conceden justo tras un toque del usuario: por eso
- * no se pide al entrar, sólo desde el menú del ojo.
+ * no se pide al entrar, sólo con el interruptor "Pantalla completa".
  */
 export function usePantallaCompleta(): PantallaCompleta {
   const soportada =

@@ -45,8 +45,7 @@ function Celdas({ cuenta, total }: { cuenta: CuentaPalos; total: number }) {
 /** Recuento de cartas del mazo por palo, agrupado por categoría. */
 export default function MazoModal({ onCerrar }: Props) {
   // En la fase de captura y sin propagar: el Deck está encima de todo, y su
-  // Escape no debe cerrar también el menú de perspectiva de MesaPage, que
-  // escucha el mismo evento en `window`.
+  // Escape no debe llegar a ningún otro oyente de `window`.
   useEffect(() => {
     const alTeclear = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;

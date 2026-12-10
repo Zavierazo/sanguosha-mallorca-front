@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isSupabaseConfigured } from "../supabase/client";
 import { leerMesa, leerMesaHost, suscribirMesa } from "../supabase/mesaCompartida";
 import { debeReleer, type MesaCompartida } from "./estadoMesa";
+import { mejorMuestra, muestraReloj, type MuestraReloj } from "./temporizador";
 
 /** Sin suscripción viva, se relee cada tanto. */
 const RELECTURA_SIN_TIEMPO_REAL_MS = 20_000;
@@ -15,6 +16,12 @@ export interface EstadoMesaCompartida {
   error: string | null;
   /** Suscripción de tiempo real viva. */
   enVivo: boolean;
+  /**
+   * Lo que hay que sumar a `Date.now()` para tener la hora del servidor, que
+   * es con la que va el temporizador (ver muestraReloj). 0 hasta la primera
+   * lectura con `ahora_ms` (script 36).
+   */
+  desfaseMs: number;
   recargar: () => Promise<void>;
 }
 
@@ -35,6 +42,7 @@ export function useMesaCompartida(
   const [noExiste, setNoExiste] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [enVivo, setEnVivo] = useState(false);
+  const [reloj, setReloj] = useState<MuestraReloj | null>(null);
   const version = useRef<number | null>(null);
   // Descarta respuestas de una lectura anterior que llegan tarde.
   const turno = useRef(0);
@@ -52,7 +60,14 @@ export function useMesaCompartida(
     }
     const mio = ++turno.current;
     try {
+      const envio = Date.now();
       const leida = claveHost ? await leerMesaHost(id, claveHost) : await leerMesa(id);
+      const recepcion = Date.now();
+      // También las lecturas que llegan tarde sirven para medir el reloj.
+      if (leida?.ahoraMs != null) {
+        const ahoraServidor = leida.ahoraMs;
+        setReloj((previa) => mejorMuestra(previa, muestraReloj(envio, recepcion, ahoraServidor)));
+      }
       if (mio !== turno.current) return;
       setError(null);
       setNoExiste(leida === null);
@@ -112,5 +127,5 @@ export function useMesaCompartida(
     return () => window.clearInterval(t);
   }, [enVivo, id, recargar]);
 
-  return { mesa, cargando, noExiste, error, enVivo, recargar };
+  return { mesa, cargando, noExiste, error, enVivo, desfaseMs: reloj?.desfaseMs ?? 0, recargar };
 }

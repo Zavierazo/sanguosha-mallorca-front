@@ -1,6 +1,7 @@
 import type { Personaje } from "../data/types";
 import { cartasDelMazo } from "../data/mazos";
 import { rangoSugerido } from "../Ranking/personajes";
+import { claveDinastia, separarHibrida } from "./dinastias";
 
 /*
  * Los mazos de la mesa con reparto automático. Los baraja el navegador del
@@ -29,7 +30,6 @@ export const DINASTIAS_IGUALADAS: readonly string[] = ["WEI", "WU", "QUN", "SHU"
 /** Un número entre 0 (incluido) y 1 (excluido), como Math.random. */
 export type Aleatorio = () => number;
 
-const claveDinastia = (d: string | null | undefined): string => (d ?? "").trim().toUpperCase();
 
 /**
  * Las cartas que pueden salir en una partida de `nivel` con el mazo `impreso`
@@ -43,17 +43,6 @@ export function cartasElegibles(
 ): Personaje[] {
   const { desde, hasta } = rangoSugerido(nivel);
   return cartasDelMazo(catalogo, impreso).filter((p) => p.nivel >= desde && p.nivel <= hasta);
-}
-
-/**
- * Las dos dinastías de una híbrida ("QUN&SHU", "qun & shu", "JIN / WEI"), en
- * el orden escrito y normalizadas; null si la celda no es una híbrida de
- * exactamente dos partes no vacías (entonces se trata tal cual).
- */
-export function separarHibrida(dinastia: string | null | undefined): [string, string] | null {
-  const partes = claveDinastia(dinastia).split(/[&/]/).map((p) => p.trim());
-  if (partes.length !== 2 || partes.some((p) => p === "")) return null;
-  return [partes[0], partes[1]];
 }
 
 /**

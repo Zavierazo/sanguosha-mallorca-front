@@ -9,6 +9,11 @@ interface TablaPuntuacionesProps {
   playerScores: PlayerScore[][];
   /** El "+" de cada fila: abre el modal de esa ronda. */
   onAbrirRonda: (ronda: number) => void;
+  /**
+   * La ronda cuyo modal se está abriendo, o null. Mientras, su «+» enseña ⏳ y
+   * ninguno se puede pulsar (abrir tarda segundos en el móvil).
+   */
+  rondaAbriendo?: number | null;
 }
 
 /**
@@ -24,6 +29,7 @@ const TablaPuntuaciones = ({
   jugadores: playerChoice,
   playerScores,
   onAbrirRonda: openModal,
+  rondaAbriendo = null,
 }: TablaPuntuacionesProps) => {
   const hayGuardadas = playerScores.some(rondaGuardada);
   return playerChoice.length < 5 || playerChoice.length > 10 ? (
@@ -56,9 +62,12 @@ const TablaPuntuaciones = ({
             (_, i) => i + 1
           ).map((round, index) => {
             const guardada = rondaGuardada(playerScores[index]);
+            const abriendo = rondaAbriendo === round;
             const etiqueta = guardada
               ? `Ronda ${round}: ya guardada, no se puede corregir`
-              : `Apuntar o corregir la ronda ${round}`;
+              : abriendo
+                ? `Abriendo la ronda ${round}…`
+                : `Apuntar o corregir la ronda ${round}`;
             return (
               <tr key={index} className="bg-gray-50 text-center">
                 <td className="p-2 border-r">
@@ -70,14 +79,17 @@ const TablaPuntuaciones = ({
                         "px-2 py-1 text-xs font-medium text-center rounded-lg " +
                         (guardada
                           ? "text-gray-500 bg-gray-200 cursor-not-allowed"
-                          : "text-white bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300")
+                          : rondaAbriendo !== null
+                            ? "text-white bg-blue-700 opacity-60 cursor-wait"
+                            : "text-white bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300")
                       }
-                      disabled={guardada}
+                      disabled={guardada || rondaAbriendo !== null}
                       onClick={() => openModal(round)}
                       aria-label={etiqueta}
+                      aria-busy={abriendo}
                       title={etiqueta}
                     >
-                      +
+                      {abriendo ? "⏳" : "+"}
                     </button>
                   </div>
                 </td>
