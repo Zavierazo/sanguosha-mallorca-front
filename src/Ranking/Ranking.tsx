@@ -1371,34 +1371,44 @@ const Ranking = () => {
           className="rm-content"
           overlayClassName="rm-overlay"
         >
-          <RankingModal
-            // Un montaje por ronda: el modal lee su borrador al montarse.
-            key={currentRound}
-            mesaRonda={mesaDeRonda(currentRound)}
-            personajes={personajes}
-            // Con mesa compartida, el mazo de la mesa (las mismas cartas que
-            // ven los jugadores); sin ella, el del desplegable del paso.
-            mazo={
-              mesaDeRonda(currentRound)
-                ? mazoEfectivo(personajes, mesaDeRonda(currentRound)?.impreso ?? null)
-                : mazoDesplegable
-            }
-            valoresIniciales={valoresInicialesRonda(
-              gameScores,
-              currentRound,
-              nivelAutomatico,
-              mesaDeRonda(currentRound)
-            )}
-            nivelAutomatico={nivelAutomatico}
-            avisoNivel={avisoNivel}
-            players={playerChoice}
-            currentRound={currentRound}
-            previousPoints={playerScores[currentRound - 1]}
-            previousScore={gameScores[currentRound - 1]}
-            handleClose={closeModal}
-            submitRoundData={submitRoundData}
-            esUltimaRonda={esUltimaRonda(playerScores, currentRound, playerChoice.length)}
-          />
+          {/*
+            Sólo con una ronda abierta. Al cerrar, `closeModal` pone la ronda a
+            0 y react-modal aún pinta sus hijos un render más (cierra en su
+            componentDidUpdate): sin esta guarda, con key={0} se montaba un
+            modal entero de la "ronda 0" para tirarlo en el acto, y cerrar
+            costaba lo mismo que abrir (medido con Edge el 2026-12-09). Además
+            dejaba en borradorRonda-v4 un borrador de la ronda 0.
+          */}
+          {currentRound > 0 && (
+            <RankingModal
+              // Un montaje por ronda: el modal lee su borrador al montarse.
+              key={currentRound}
+              mesaRonda={mesaDeRonda(currentRound)}
+              personajes={personajes}
+              // Con mesa compartida, el mazo de la mesa (las mismas cartas que
+              // ven los jugadores); sin ella, el del desplegable del paso.
+              mazo={
+                mesaDeRonda(currentRound)
+                  ? mazoEfectivo(personajes, mesaDeRonda(currentRound)?.impreso ?? null)
+                  : mazoDesplegable
+              }
+              valoresIniciales={valoresInicialesRonda(
+                gameScores,
+                currentRound,
+                nivelAutomatico,
+                mesaDeRonda(currentRound)
+              )}
+              nivelAutomatico={nivelAutomatico}
+              avisoNivel={avisoNivel}
+              players={playerChoice}
+              currentRound={currentRound}
+              previousPoints={playerScores[currentRound - 1]}
+              previousScore={gameScores[currentRound - 1]}
+              handleClose={closeModal}
+              submitRoundData={submitRoundData}
+              esUltimaRonda={esUltimaRonda(playerScores, currentRound, playerChoice.length)}
+            />
+          )}
         </Modal>
       </div>
     </div>

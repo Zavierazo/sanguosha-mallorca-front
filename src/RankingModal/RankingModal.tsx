@@ -61,8 +61,10 @@ import type { Personaje } from "../data";
 import { cartasDelMazo, type MazoEfectivo } from "../data/mazos";
 import { despuesDePintar } from "../ui/despuesDePintar";
 import {
+  ContextoCartasPersonaje,
   PersonajeControl,
   personajeControlTester,
+  type CartasPersonaje,
   type ConfigPersonaje,
 } from "./PersonajeControl";
 
@@ -400,8 +402,10 @@ const RankingModal = ({
     setJugadoresDesdeMesa(new Set(Object.keys(nombres)));
   }, [excelIdsMesa, personajes]);
 
-  // Memorizado: un objeto nuevo en cada render haría que JsonForms volviera a
-  // repartir el config a todos los controles en cada pulsación.
+  // Las cartas del campo Personaje van por contexto, NO por el config: los
+  // controles de material copian el config entero en cada render (ver
+  // `CartasPersonaje` en ./PersonajeControl.tsx). No meter nada grande en el
+  // config de JsonForms.
   //
   // El catálogo va tal cual, sin copiarlo: las sugerencias del selector se
   // guardan en caché por la identidad del array (sugerenciasPersonajeCompartidas),
@@ -410,17 +414,24 @@ const RankingModal = ({
   // Se ofrecen las cartas del mazo de la ronda (las mismas que la mesa); el
   // catálogo entero va aparte para que una carta ya apuntada fuera del mazo
   // no salga en rojo. `cartasDelMazo` devuelve siempre el mismo array.
+  const cartasPersonaje = useMemo<CartasPersonaje>(
+    () => ({
+      personajes: personajes ? cartasDelMazo(personajes, mazo.mazo) : null,
+      catalogo: personajes,
+    }),
+    [personajes, mazo.mazo]
+  );
+  // Memorizado: un objeto nuevo en cada render haría que JsonForms volviera a
+  // repartir el config a todos los controles en cada pulsación.
   const configJugadores = useMemo(
     () => ({
       generateId: true,
-      personajes: personajes ? cartasDelMazo(personajes, mazo.mazo) : null,
-      catalogo: personajes,
       nivel,
       excelIdsSeleccionados: excelIdsPersonaje,
       onCambiarExcelIdSeleccionado: cambiarExcelIdPersonaje,
       jugadoresDesdeMesa,
     } satisfies ConfigPersonaje & { generateId: boolean }),
-    [personajes, mazo.mazo, nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
+    [nivel, excelIdsPersonaje, cambiarExcelIdPersonaje, jugadoresDesdeMesa]
   );
   const [playersDataValid, setPlayersDataValid] = useState(true);
   const [dynamicData, setDynamicData] = useState<DatosAdicionales>(() => {
@@ -843,20 +854,22 @@ const RankingModal = ({
               : "⚠️ El mazo de esta ronda ya no está en la lista de personajes: se ofrecen todos."}
           </p>
         )}
-        <JsonForms
-          schema={playerRoleSchema}
-          uischema={playerRoleUISchema}
-          data={playersData}
-          renderers={renderers}
-          cells={materialCells}
-          onChange={({ errors, data }) => {
-            setPlayersDataValid((errors?.length ?? 0) === 0);
-            setPlayersData((actual) =>
-              igualesPorValor(actual, data) ? actual : data
-            );
-          }}
-          config={configJugadores}
-        />
+        <ContextoCartasPersonaje.Provider value={cartasPersonaje}>
+          <JsonForms
+            schema={playerRoleSchema}
+            uischema={playerRoleUISchema}
+            data={playersData}
+            renderers={renderers}
+            cells={materialCells}
+            onChange={({ errors, data }) => {
+              setPlayersDataValid((errors?.length ?? 0) === 0);
+              setPlayersData((actual) =>
+                igualesPorValor(actual, data) ? actual : data
+              );
+            }}
+            config={configJugadores}
+          />
+        </ContextoCartasPersonaje.Provider>
         <JsonForms
           schema={dynamicDataSchema}
           uischema={dynamicDataUISchema}

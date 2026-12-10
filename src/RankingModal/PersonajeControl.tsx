@@ -12,13 +12,15 @@ import type { PersonajeCatalogo } from "../Ranking/personajes";
 import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
 
 /**
- * Lo que el modal pasa en el `config` de JsonForms para este control.
- *
- * Va por `config` y no cerrando el renderer sobre las props del modal porque un
- * renderer nuevo en cada render obligaría a JsonForms a desmontar y volver a
- * montar el campo, y el Autocomplete perdería el foco a mitad de escribir.
+ * Las cartas del campo Personaje. Van por contexto y NO por el `config` de
+ * JsonForms: los controles de material-renderers hacen
+ * `merge({}, config, uischema.options)` (lodash, copia profunda) en cada
+ * render, y con ~1600 cartas en el config cada control copiaba el catálogo
+ * entero cada vez que se pintaba. Era ~90 % del tiempo de abrir, cerrar y
+ * cambiar algo en el modal (medido con Edge el 2026-12-09: abrir con 10
+ * jugadores pasó de ~20 s a menos de 1 s con la CPU 4× más lenta).
  */
-export interface ConfigPersonaje {
+export interface CartasPersonaje {
   /**
    * Las cartas que se ofrecen (las del mazo de la ronda). null: el catálogo
    * no ha cargado (o falló). El campo se deshabilita.
@@ -26,6 +28,21 @@ export interface ConfigPersonaje {
   personajes: PersonajeCatalogo[] | null;
   /** El catálogo entero: resuelve el valor ya apuntado (ver SelectorPersonaje). */
   catalogo: PersonajeCatalogo[] | null;
+}
+export const ContextoCartasPersonaje = React.createContext<CartasPersonaje>({
+  personajes: null,
+  catalogo: null,
+});
+
+/**
+ * Lo que el modal pasa en el `config` de JsonForms para este control. Sólo
+ * cosas pequeñas: ver `CartasPersonaje`.
+ *
+ * Va por `config` y no cerrando el renderer sobre las props del modal porque un
+ * renderer nuevo en cada render obligaría a JsonForms a desmontar y volver a
+ * montar el campo, y el Autocomplete perdería el foco a mitad de escribir.
+ */
+export interface ConfigPersonaje {
   /** El nivel del desplegable de la partida. */
   nivel: number;
   /** `excelID` de la carta seleccionada para cada jugador. */
@@ -40,7 +57,8 @@ export interface ConfigPersonaje {
 
 /**
  * El campo Personaje del modal de ronda: SelectorPersonaje adaptado a
- * JsonForms (el nombre va al `data` del formulario; la carta, por config).
+ * JsonForms (el nombre va al `data` del formulario; la carta elegida, por
+ * config; las cartas que se ofrecen, por `ContextoCartasPersonaje`).
  */
 const PersonajeControlBase = ({
   data,
@@ -51,9 +69,8 @@ const PersonajeControlBase = ({
   uischema,
   enabled,
 }: ControlProps) => {
+  const { personajes, catalogo } = React.useContext(ContextoCartasPersonaje);
   const {
-    personajes,
-    catalogo,
     nivel,
     excelIdsSeleccionados,
     onCambiarExcelIdSeleccionado,
