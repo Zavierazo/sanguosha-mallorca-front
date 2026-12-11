@@ -119,7 +119,7 @@ export interface DatosDesdeMesa {
   rey: string | null;
   /** Jugadores sin carta en la mesa. */
   sinPersonaje: string[];
-  /** LE que eligieron carta pero no dinastía (no impide guardar, sólo avisa). */
+  /** Cartas que eligen dinastía (LE, DE, WEST, híbridas) con carta pero sin dinastía (no impide guardar, sólo avisa). */
   sinDinastia: string[];
 }
 

@@ -5,7 +5,7 @@
  * enmascarada); aquí sólo se interpreta esa respuesta: se valida, se traduce a
  * lo que pinta cada asiento y se decide qué controles tiene el jugador.
  */
-import { esDinastiaLEValida, type DinastiaLE } from "./dinastias";
+import { dinastiaAlternativa, esDinastiaLEValida, type DinastiaLE } from "./dinastias";
 import type { AsientoMesa } from "./mesa";
 import {
   TEMPORIZADOR_MAX,
@@ -20,13 +20,13 @@ export interface AsientoCompartido {
   posicion: number;
   jugador: string;
   reclamado: boolean;
-  /** Tiene carta y, si es LE, dinastía. No dice cuál ni si es stealth. */
+  /** Tiene carta y, si elige dinastía, dinastía. No dice cuál ni si es stealth. */
   listo: boolean;
   /** La carta, si se puede ver. */
   excelId: number | null;
   /** Stealth sin revelar, en un momento en que la carta se vería. */
   oculto: boolean;
-  /** La dinastía elegida por un LE, si se puede ver. */
+  /** La dinastía elegida por un LE, DE, WEST o híbrido, si se puede ver. */
   dinastia: DinastiaLE | null;
   revelado: boolean;
   /** Sólo en la vista del host (leer_mesa_host). */
@@ -524,15 +524,27 @@ export function esCorreccion(
 
 /** Qué enseña el panel "Tu personaje". */
 export interface ControlesJugador {
-  /** Pedir la dinastía (la carta elegida es LE). */
+  /**
+   * Pedir la dinastía (la carta elegida es LE, DE, WEST o híbrida: `esLe`,
+   * ver cartaMesa.ts).
+   */
   pedirDinastia: boolean;
   /**
-   * La dinastía ya no se cambia: la mesa está revelada (decisión del cliente).
+   * La dinastía ya no se elige: la mesa está revelada (decisión del cliente).
    * El selector se enseña deshabilitado, con la que tiene la mesa. No hay
-   * riesgo de bloquear la mesa: no se revela mientras un LE no tenga dinastía.
-   * La BD no lo comprueba (elegir_dinastia); sólo lo hace la web.
+   * riesgo de bloquear la mesa: no se revela mientras una carta que elige no
+   * tenga dinastía. La BD no lo comprueba (elegir_dinastia); sólo lo hace la
+   * web.
    */
   dinastiaBloqueada: boolean;
+  /**
+   * Con la mesa revelada, un híbrido cambia a su otra dinastía con un botón
+   * ("Cambiar a dinastía X", decisión del cliente) en vez del selector
+   * deshabilitado: la de destino, o null si no toca (no es un híbrido, sólo
+   * le queda una a este nivel, o aún no se sabe la que tiene). Sólo con
+   * `dinastiaBloqueada`.
+   */
+  cambiarA: DinastiaLE | null;
   /** Recordar que los demás no ven la carta (stealth). */
   avisoStealth: boolean;
   /**
@@ -543,19 +555,30 @@ export interface ControlesJugador {
   puedeRevelar: boolean;
 }
 
+/**
+ * `dinastia`: las opciones de mi carta a este nivel (opcionesDinastia) y la
+ * que tiene ahora, para el botón de cambiar de un híbrido.
+ */
 export function controlesJugador(
   carta: { esStealth?: boolean; esLe: boolean } | null,
   asiento: AsientoCompartido | undefined,
-  fase: FaseMesa
+  fase: FaseMesa,
+  dinastia: { opciones: readonly DinastiaLE[]; actual: DinastiaLE | null } = {
+    opciones: [],
+    actual: null,
+  }
 ): ControlesJugador {
   const pedirDinastia = carta?.esLe === true;
-  const dinastiaBloqueada = fase === "revelada";
+  const revelada = fase === "revelada";
+  const cambiarA =
+    pedirDinastia && revelada ? dinastiaAlternativa(dinastia.opciones, dinastia.actual) : null;
+  const dinastiaBloqueada = revelada;
   // Si la mesa ya enseña mi carta, nadie ve "Stealth": es el rey stealth que
   // se reveló antes de la revelación general (la mesa enmascarada sólo manda
   // `revelado: true` en la fase revelada, pero ya manda su carta).
   const cartaVisible = asiento !== undefined && asiento.excelId !== null && !asiento.oculto;
   if (asiento === undefined || asiento.revelado || cartaVisible) {
-    return { pedirDinastia, dinastiaBloqueada, avisoStealth: false, puedeRevelar: false };
+    return { pedirDinastia, dinastiaBloqueada, cambiarA, avisoStealth: false, puedeRevelar: false };
   }
   // Revelar tiene sentido cuando la carta se vería si no fuera stealth: en
   // la fase revelada (o siendo el rey, cuya carta se ve desde el principio).
@@ -566,6 +589,7 @@ export function controlesJugador(
   return {
     pedirDinastia,
     dinastiaBloqueada,
+    cambiarA,
     avisoStealth: carta?.esStealth === true || oculto,
     puedeRevelar: oculto,
   };

@@ -3,7 +3,7 @@ import type { Personaje } from "../data";
 import { FORMA_MESA_HORIZONTAL, FORMA_MESA_VERTICAL, posicionAsiento, type AsientoMesa } from "./mesa";
 import { ILUSTRACION_STEALTH, nombreEnMesa } from "./ilustraciones";
 import IlustracionPersonaje from "./IlustracionPersonaje";
-import { COLOR_DINASTIA, dinastiasBordeAsiento } from "./dinastias";
+import { COLOR_DINASTIA, dinastiaBordeAsiento } from "./dinastias";
 
 interface TableroMesaProps {
   /** Los asientos en el orden en que se pintan (ver asientosParaPintar). */
@@ -13,7 +13,7 @@ interface TableroMesaProps {
   personajesPorExcelId: ReadonlyMap<Personaje["excelId"], Personaje>;
   /** Con fondo elegido no se pinta el óvalo de la mesa. */
   conFondo: boolean;
-  /** "Mostrar la dinastía de todos" (Gestionar): ver dinastiasBordeAsiento. */
+  /** "Mostrar la dinastía de todos" (Gestionar): ver dinastiaBordeAsiento. */
   mostrarDinastias: boolean;
   /** El móvil está en horizontal (useHorizontal). */
   horizontal: boolean;
@@ -83,20 +83,13 @@ export default function TableroMesa({
               ? "elegido"
               : "pendiente";
         const pendiente = asiento.excelIdPersonaje === null && !stealth;
-        const dinastiasBorde = dinastiasBordeAsiento({
+        const dinastiaVisible = dinastiaBordeAsiento({
           estado: asiento.estado,
           dinastiaElegida: asiento.dinastia,
           dinastiaCarta: personaje?.dinastia,
           mostrarTodas: mostrarDinastias,
         });
-        const colores = dinastiasBorde?.map((d) => COLOR_DINASTIA[d]);
-        // Dos colores (una híbrida): arriba e izquierda uno, derecha y abajo el otro.
-        const colorBorde = colores
-          ? colores.length === 1
-            ? colores[0]
-            : `${colores[0]} ${colores[1]} ${colores[1]} ${colores[0]}`
-          : undefined;
-        const dinastiaVisible = dinastiasBorde?.join(" y ") ?? "";
+        const colorBorde = dinastiaVisible ? COLOR_DINASTIA[dinastiaVisible] : undefined;
         const etiquetaEstado = stealth
           ? "Personaje con stealth, oculto"
           : listo

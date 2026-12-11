@@ -1385,6 +1385,7 @@ const Ranking = () => {
               key={currentRound}
               mesaRonda={mesaDeRonda(currentRound)}
               personajes={personajes}
+              catalogoFallido={catalogoFallido}
               // Con mesa compartida, el mazo de la mesa (las mismas cartas que
               // ven los jugadores); sin ella, el del desplegable del paso.
               mazo={

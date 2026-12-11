@@ -215,7 +215,7 @@ export async function liberarAsiento(id: string, posicion: number): Promise<numb
   );
 }
 
-/** La dinastía de mi carta LE ("Tu personaje"). */
+/** La dinastía de mi carta LE, DE, WEST o híbrida ("Tu personaje"); también el cambio de un híbrido tras la revelación. */
 export async function elegirDinastia(
   id: string,
   posicion: number,

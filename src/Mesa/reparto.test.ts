@@ -66,14 +66,15 @@ describe("probabilidadesDinastia", () => {
 });
 
 describe("separarHibrida", () => {
-  it("acepta & y /, con o sin espacios y sin distinguir mayúsculas", () => {
-    for (const celda of ["QUN&SHU", "qun & shu", "QUN / SHU", " Qun/Shu "]) {
+  it("separa por &, con o sin espacios y sin distinguir mayúsculas", () => {
+    for (const celda of ["QUN&SHU", "qun & shu", " Qun&Shu "]) {
       expect(separarHibrida(celda)).toEqual(["QUN", "SHU"]);
     }
   });
 
-  it("lo que no son exactamente dos partes no es híbrida", () => {
-    for (const celda of ["WEI", "WEI&", "&WEI", "WEI&WU&SHU", "", null]) {
+  // El Excel dejó de usar "/" como separador (2026-12): ya no es híbrida.
+  it("lo que no son exactamente dos partes separadas por & no es híbrida", () => {
+    for (const celda of ["WEI", "WEI&", "&WEI", "WEI&WU&SHU", "QUN / SHU", "JIN/WEI", "", null]) {
       expect(separarHibrida(celda)).toBeNull();
     }
   });
@@ -98,7 +99,7 @@ describe("resolverDinastias", () => {
   });
 
   it("una dinastía sin cartas puras cuenta 0 y se lleva la híbrida", () => {
-    const mazo = [...cartas(10, { dinastia: "QUN" }), carta({ dinastia: "QUN / SHU" })];
+    const mazo = [...cartas(10, { dinastia: "QUN" }), carta({ dinastia: "QUN & SHU" })];
     expect(resolverDinastias(mazo, nunca).at(-1)).toBe("SHU");
   });
 
@@ -108,7 +109,7 @@ describe("resolverDinastias", () => {
       ...cartas(10, { dinastia: "WEI" }),
       carta({ dinastia: "LE&WEI" }),
       ...cartas(2, { dinastia: "JIN" }),
-      carta({ dinastia: "jin / wei" }),
+      carta({ dinastia: "jin & wei" }),
     ];
     const efectivas = resolverDinastias(mazo, nunca);
     expect(efectivas[13]).toBe("LE");

@@ -79,6 +79,20 @@ body.ReactModal__Body--open {
   border-bottom: 1px solid #e5e7eb;
   font-size: 1.125rem;
   font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+
+/* "⏳ Leyendo la mesa…" junto a "Ronda N"; baja de línea si no cabe. */
+.rm-cargando {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #075985;
+}
+.rm-cargando:empty {
+  display: none;
 }
 
 .rm-body {

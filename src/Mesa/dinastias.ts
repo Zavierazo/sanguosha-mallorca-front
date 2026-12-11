@@ -1,38 +1,90 @@
 /**
- * Las dinastías que puede elegir un personaje de dinastía `LE` en la Mesa.
+ * Las dinastías que se eligen en la Mesa (`opcionesDinastia`). Las eligen los
+ * personajes de dinastía `LE`, `DE` o `WEST` y los híbridos ("QUN&SHU",
+ * "LE&DE"), éstos sólo entre sus dos partes.
  *
  * Regla del club: en partidas de nivel 9 o más se puede elegir JIN; en nivel 8
- * o menos (incluido el 6.5), no. La misma regla vive en
- * `public.elegir_dinastia()` (BD/migration/pg/27_mesas.sql): si cambia aquí,
- * cambiarla allí.
+ * o menos (incluido el 6.5), no. Vale también para los híbridos ("JIN&WEI" a
+ * nivel 8 sólo puede ser WEI). La misma regla vive en
+ * `public.elegir_dinastia()` (BD/migration/pg/37_mesas_dinastias_hibridas.sql),
+ * con la misma lista de dinastías: si cambia aquí, cambiarla allí.
  */
-export type DinastiaLE = "QUN" | "JIN" | "WU" | "SHU" | "WEI";
+export type DinastiaLE = "QUN" | "JIN" | "WU" | "SHU" | "WEI" | "LE" | "DE";
 
 export const NIVEL_MINIMO_JIN = 9;
 
-const TODAS: DinastiaLE[] = ["QUN", "JIN", "WU", "SHU", "WEI"];
+/** Las que eligen los LE, DE y WEST. */
+const CINCO: DinastiaLE[] = ["QUN", "JIN", "WU", "SHU", "WEI"];
+/** Todas las que puede tener un asiento: LE y DE, sólo de un híbrido "LE&DE". */
+const TODAS: DinastiaLE[] = [...CINCO, "LE", "DE"];
 
-export function dinastiasLE(nivel: number): DinastiaLE[] {
-  return nivel >= NIVEL_MINIMO_JIN ? TODAS : TODAS.filter((d) => d !== "JIN");
-}
-
-/** Borde con que la Mesa pinta la dinastía elegida (colores del cliente). */
+/** Borde con que la Mesa pinta la dinastía (colores del cliente). */
 export const COLOR_DINASTIA: Record<DinastiaLE, string> = {
-  QUN: "#111111",
+  QUN: "#a8a9ad",
   JIN: "#7b2fbe",
   WU: "#1f9d3a",
   SHU: "#d42020",
   WEI: "#1f5fd4",
+  LE: "#e0b000",
+  DE: "#111111",
 };
 
+/** Las dinastías del Excel cuyas cartas eligen entre las cinco. */
+const DINASTIAS_QUE_ELIGEN = ["LE", "DE", "WEST"];
+
+const sinJinSiNoToca = (opciones: DinastiaLE[], nivel: number): DinastiaLE[] =>
+  nivel >= NIVEL_MINIMO_JIN ? opciones : opciones.filter((d) => d !== "JIN");
+
 /**
- * La dinastía `LE` (columna `Dynasty` del Excel) obliga a elegir dinastía.
+ * Entre qué dinastías elige en la Mesa una carta (columna `Dynasty` del Excel)
+ * en una partida de ese nivel; [] si no elige.
+ *
+ *   * `LE`, `DE` y `WEST` (el valor exacto, sin distinguir mayúsculas): las
+ *     cinco, en el orden de siempre.
+ *   * Un híbrido de dos dinastías ("WEI&QUN"): sus dos partes, en el orden
+ *     escrito. "LE&DE": LE o DE.
+ *   * Lo demás (una dinastía normal, "LE&WEI", tres partes...): [].
+ *
+ * En los dos primeros casos JIN sólo a nivel 9 o más, así que "JIN&WEI" a
+ * nivel 8 se queda con WEI (y no hay nada que alternar).
+ *
  * Vive aquí y no en ../data/personajes.ts porque ése es el lector del Excel,
  * que corre al compilar: importarlo desde la web metería read-excel-file en
  * lo que descarga el navegador.
  */
-export function esDinastiaLE(dinastia: string | null | undefined): boolean {
-  return dinastia?.trim().toUpperCase() === "LE";
+export function opcionesDinastia(
+  dinastia: string | null | undefined,
+  nivel: number
+): DinastiaLE[] {
+  if (DINASTIAS_QUE_ELIGEN.includes(claveDinastia(dinastia))) return sinJinSiNoToca(CINCO, nivel);
+  const partes = separarHibrida(dinastia);
+  if (partes === null || partes[0] === partes[1]) return [];
+  const reales = partes.every((p) => (CINCO as string[]).includes(p));
+  const leDe = partes.every((p) => p === "LE" || p === "DE");
+  return reales || leDe ? sinJinSiNoToca(partes as DinastiaLE[], nivel) : [];
+}
+
+/**
+ * La carta elige dinastía en la Mesa a algún nivel (`opcionesDinastia`). En
+ * la BD es la columna `es_le` de la carta del asiento, que quiere decir "elige
+ * dinastía" (también para los híbridos, sin script nuevo).
+ */
+export function pideDinastia(dinastia: string | null | undefined): boolean {
+  return opcionesDinastia(dinastia, Infinity).length > 0;
+}
+
+/**
+ * El botón "Cambiar a dinastía X" de un híbrido: la otra de sus dos opciones
+ * (la primera si la que tiene no es ninguna de las dos). Null sin dinastía o
+ * si no hay exactamente dos opciones (LE, DE y WEST eligen entre más y no
+ * cambian; "JIN&WEI" a nivel 8 sólo tiene una).
+ */
+export function dinastiaAlternativa(
+  opciones: readonly DinastiaLE[],
+  actual: DinastiaLE | null
+): DinastiaLE | null {
+  if (opciones.length !== 2 || actual === null) return null;
+  return opciones[0] === actual ? opciones[1] : opciones[0];
 }
 
 export function esDinastiaLEValida(valor: unknown): valor is DinastiaLE {
@@ -44,12 +96,12 @@ export const claveDinastia = (d: string | null | undefined): string =>
   (d ?? "").trim().toUpperCase();
 
 /**
- * Las dos dinastías de una híbrida ("QUN&SHU", "qun & shu", "JIN / WEI"), en
+ * Las dos dinastías de una híbrida ("QUN&SHU", "qun & shu", "LE&DE"), en
  * el orden escrito y normalizadas; null si la celda no es una híbrida de
- * exactamente dos partes no vacías (entonces se trata tal cual).
+ * exactamente dos partes no vacías separadas por & (entonces se trata tal cual).
  */
 export function separarHibrida(dinastia: string | null | undefined): [string, string] | null {
-  const partes = claveDinastia(dinastia).split(/[&/]/).map((p) => p.trim());
+  const partes = claveDinastia(dinastia).split("&").map((p) => p.trim());
   if (partes.length !== 2 || partes.some((p) => p === "")) return null;
   return [partes[0], partes[1]];
 }
@@ -58,18 +110,17 @@ export function separarHibrida(dinastia: string | null | undefined): [string, st
 const DINASTIA_STEALTH: DinastiaLE = "JIN";
 
 /**
- * Las dinastías del borde de un asiento del círculo: null (sin borde), una o
- * dos (una híbrida: un color en cada mitad).
+ * La dinastía del borde de un asiento del círculo, o null (sin borde).
  *
- *   * La dinastía elegida por un LE (ya visible: la BD sólo la manda tras la
- *     revelación) manda siempre, con el interruptor encendido o apagado.
- *   * Apagado ("Mostrar la dinastía de todos" en Gestionar), nada más: lo de
- *     siempre.
- *   * Encendido: un stealth sin revelar es JIN; una carta a la vista, la
- *     dinastía del Excel (las partes sin color, como el LE de "LE&WEI", se
- *     descartan). Pendiente y "elegido" no llevan borde: no se ve la carta.
+ *   * La elegida por una carta que elige dinastía (LE, DE, WEST o híbrida; ya
+ *     visible: la BD sólo la manda tras la revelación) manda siempre, con el
+ *     interruptor encendido o apagado.
+ *   * Apagado ("Mostrar la dinastía de todos" en Gestionar), nada más.
+ *   * Encendido: un stealth sin revelar es JIN; una carta a la vista que no
+ *     elige dinastía, la del Excel. Una que elige y aún no se ve la elegida,
+ *     sin borde. Pendiente y "elegido" tampoco: no se ve la carta.
  */
-export function dinastiasBordeAsiento({
+export function dinastiaBordeAsiento({
   estado,
   dinastiaElegida,
   dinastiaCarta,
@@ -79,14 +130,15 @@ export function dinastiasBordeAsiento({
   dinastiaElegida: DinastiaLE | null;
   dinastiaCarta: string | null | undefined;
   mostrarTodas: boolean;
-}): DinastiaLE[] | null {
-  if (dinastiaElegida) return [dinastiaElegida];
+}): DinastiaLE | null {
+  if (dinastiaElegida) return dinastiaElegida;
   if (!mostrarTodas) return null;
-  if (estado === "stealth") return [DINASTIA_STEALTH];
-  if (estado !== "carta") return null;
-  const partes = separarHibrida(dinastiaCarta) ?? [claveDinastia(dinastiaCarta)];
-  const dinastias = Array.from(new Set(partes.filter(esDinastiaLEValida)));
-  return dinastias.length > 0 ? dinastias : null;
+  if (estado === "stealth") return DINASTIA_STEALTH;
+  if (estado !== "carta" || pideDinastia(dinastiaCarta)) return null;
+  // Una "híbrida" con las dos partes iguales ("QUN&QUN") es esa dinastía.
+  const partes = separarHibrida(dinastiaCarta);
+  const d = partes && partes[0] === partes[1] ? partes[0] : claveDinastia(dinastiaCarta);
+  return (CINCO as string[]).includes(d) ? (d as DinastiaLE) : null;
 }
 
 /**

@@ -18,7 +18,7 @@ import { claveDinastia, separarHibrida } from "./dinastias";
  *     peso (decisión del cliente). También están en el mazo general, como
  *     offline, donde cada carta de rey tiene una copia en cada mazo.
  *
- * Las dinastías híbridas ("QUN&SHU", "JIN / WEI", "LE&WEI") no tienen peso
+ * Las dinastías híbridas ("QUN&SHU", "LE&WEI") no tienen peso
  * propio: cada una cuenta como una carta más de la de sus dos dinastías que
  * tenga MENOS cartas puras en el conjunto elegible (`resolverDinastias`), y a
  * partir de ahí sigue la regla de esa dinastía.

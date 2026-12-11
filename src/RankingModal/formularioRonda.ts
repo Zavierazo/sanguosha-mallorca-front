@@ -268,9 +268,12 @@ export function uiEsquemaJugadores(
                 scope: `#/properties/${player}_alive`,
                 // Lo que viene de la Mesa no se toca aquí: se corrige en la
                 // Mesa (Gestionar) y se relee con "Actualizar desde la mesa".
+                // La etiqueta es la misma con mesa y sin ella (decisión del
+                // cliente: en el modal ya se sabe que viene de la mesa).
+                label: "Alive?",
                 ...(aliveDesdeMesa.has(player)
-                  ? { label: "Alive? (de la mesa)", options: { readonly: true } }
-                  : { label: "Alive?" }),
+                  ? { options: { readonly: true } }
+                  : {}),
               },
               {
                 type: "Control",

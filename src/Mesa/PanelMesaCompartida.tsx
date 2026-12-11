@@ -14,7 +14,7 @@ import {
   reclamarAsiento,
   revelarPersonaje,
 } from "../supabase/mesaCompartida";
-import type { DinastiaLE } from "./dinastias";
+import { claveDinastia, opcionesDinastia, type DinastiaLE } from "./dinastias";
 import {
   asientosLibres,
   asientosParaIdentificarse,
@@ -102,7 +102,7 @@ const AVISO_ROL_RECHAZADO =
 
 /**
  * Los controles de la mesa, iguales en la compartida y en la automática
- * (script 34): quién soy, mi rol, mi personaje (con dinastía si es LE y
+ * (script 34): quién soy, mi rol, mi personaje (con dinastía si es LE, DE, WEST o híbrida y
  * "Revelar" si es stealth) y "Gestionar mesa", abierto a cualquiera (confianza
  * total) para marcar muertos y liberar jugadores. Las cartas, dinastías y
  * revelaciones sólo las pone cada uno en su asiento.
@@ -191,6 +191,17 @@ export default function PanelMesaCompartida({
   const olvidarRol = () => {
     setRolRechazado(false);
   };
+  /*
+   * La dinastía recién puesta, como `rolEnviado`: tapa el hueco entre que la
+   * BD la acepta y llega la mesa releída. Sin ella, tras "Cambiar a dinastía
+   * SHU" el botón volvería a decir un momento "Cambiar a dinastía SHU", y
+   * otro toque en ese rato no cambiaría nada.
+   */
+  const [dinastiaEnviada, setDinastiaEnviada] = useState<{
+    posicion: number;
+    dinastia: DinastiaLE;
+    version: number;
+  } | null>(null);
 
   const miAsiento: AsientoCompartido | undefined =
     mio === null ? undefined : mesa.asientos.find((a) => a.posicion === mio.posicion);
@@ -363,6 +374,7 @@ export default function PanelMesaCompartida({
       if (!mio) return null;
       const version = await elegirDinastia(mesa.id, mio.posicion, d);
       guardarMio({ ...mio, dinastia: d });
+      setDinastiaEnviada({ posicion: mio.posicion, dinastia: d, version });
       return version;
     });
 
@@ -398,7 +410,22 @@ export default function PanelMesaCompartida({
   };
 
   const miCarta = cartaDe(personajes, mio?.excelId ?? null);
-  const controles = controlesJugador(miCarta, miAsiento, mesa.fase);
+  // Entre qué dinastías elige mi carta a este nivel, y la que tiene: la de la
+  // mesa (la que ven todos) o, mientras no llega releída, la recién puesta.
+  const opcionesDeMiDinastia = miCarta
+    ? opcionesDinastia(miCarta.personaje.dinastia, mesa.nivel)
+    : [];
+  const miDinastia =
+    mio !== null &&
+    dinastiaEnviada !== null &&
+    dinastiaEnviada.posicion === mio.posicion &&
+    mesa.version < dinastiaEnviada.version
+      ? dinastiaEnviada.dinastia
+      : miAsiento?.dinastia ?? mio?.dinastia ?? null;
+  const controles = controlesJugador(miCarta, miAsiento, mesa.fase, {
+    opciones: opcionesDeMiDinastia,
+    actual: miDinastia,
+  });
   const listos = mesa.asientos.filter((a) => a.listo).length;
   const libres = asientosLibres(mesa);
 
@@ -742,19 +769,20 @@ export default function PanelMesaCompartida({
                       </>
                     )}
                     {/*
-                      Con la mesa revelada la dinastía ya no se cambia: se
+                      Con la mesa revelada la dinastía ya no se elige: se
                       enseña la de la mesa (la que ven todos), aunque este
-                      móvil no la recuerde.
+                      móvil no la recuerde. Un híbrido, en cambio, la cambia
+                      a la otra con un botón (controles.cambiarA).
                     */}
                     {controles.pedirDinastia && (
                       <SelectorDinastia
-                        nivel={mesa.nivel}
-                        valor={
-                          controles.dinastiaBloqueada
-                            ? miAsiento.dinastia ?? mio.dinastia
-                            : mio.dinastia
+                        opciones={opcionesDeMiDinastia}
+                        dinastiaCarta={claveDinastia(miCarta?.personaje.dinastia)}
+                        valor={controles.dinastiaBloqueada ? miDinastia : mio.dinastia}
+                        cambiarA={controles.cambiarA}
+                        deshabilitado={
+                          ocupado || (controles.dinastiaBloqueada && controles.cambiarA === null)
                         }
-                        deshabilitado={ocupado || controles.dinastiaBloqueada}
                         onElegir={(d) => void elegirMiDinastia(d)}
                       />
                     )}

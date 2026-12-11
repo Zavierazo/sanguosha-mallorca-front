@@ -223,9 +223,9 @@
   color: #6b6257;
 }
 
-/* Dinastía del asiento (la elegida por un LE o, con "Mostrar la dinastía de
-   todos", la de la carta; ver dinastiasBordeAsiento): el color va en línea
-   (COLOR_DINASTIA de dinastias.ts, dos en una híbrida); aquí sólo se engorda
+/* Dinastía del asiento (la elegida por un LE, DE, WEST o híbrido o, con
+   "Mostrar la dinastía de todos", la de la carta; ver dinastiaBordeAsiento):
+   el color va en línea (COLOR_DINASTIA de dinastias.ts); aquí sólo se engorda
    el borde para que se note. */
 .mesa-asiento--dinastia {
   border-width: 4px;

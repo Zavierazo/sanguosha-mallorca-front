@@ -60,6 +60,7 @@ import {
 import type { Personaje } from "../data";
 import { cartasDelMazo, type MazoEfectivo } from "../data/mazos";
 import { despuesDePintar } from "../ui/despuesDePintar";
+import { faseCargaMesa } from "./cargaMesa";
 import {
   ContextoCartasPersonaje,
   PersonajeControl,
@@ -85,6 +86,12 @@ interface RankingModalProps {
   mesaRonda: MesaRondaGuardada | null;
   /** El catálogo, o null si no ha cargado: el campo sale deshabilitado. */
   personajes: Personaje[] | null;
+  /**
+   * La descarga del catálogo ha fallado: con `personajes` null, distingue "aún
+   * no ha llegado" de "no va a llegar", para no esperarlo para siempre
+   * (./cargaMesa.ts).
+   */
+  catalogoFallido: boolean;
   /**
    * El mazo de esta ronda (el de su mesa, o sin mesa el del desplegable del
    * paso), ya comprobado contra el catálogo: el campo Personaje sólo ofrece
@@ -128,6 +135,7 @@ interface RankingModalProps {
 const RankingModal = ({
   mesaRonda,
   personajes,
+  catalogoFallido,
   mazo,
   valoresIniciales,
   nivelAutomatico,
@@ -259,7 +267,9 @@ const RankingModal = ({
     avisoGanador: string | null;
     errorFinal: string | null;
   }>({
-    cargando: false,
+    // Con mesa, ya "cargando" desde el primer pintado: el efecto que la lee
+    // corre después, y entretanto el recuadro decía "0 de N".
+    cargando: mesaRonda !== null,
     error: null,
     sinPersonaje: [],
     sinDinastia: [],
@@ -401,6 +411,17 @@ const RankingModal = ({
     });
     setJugadoresDesdeMesa(new Set(Object.keys(nombres)));
   }, [excelIdsMesa, personajes]);
+
+  // Qué falta de la mesa: el aviso de la cabecera y el bloqueo de los botones
+  // que apuntan la ronda (lo que llega sobrescribe vivos, rey, roles y ganador).
+  const faseCarga = faseCargaMesa({
+    hayMesa: mesaRonda !== null,
+    cargando: estadoMesaRonda.cargando,
+    error: estadoMesaRonda.error,
+    excelIdsMesa,
+    hayCatalogo: personajes !== null,
+    catalogoFallido,
+  });
 
   // Las cartas del campo Personaje van por contexto, NO por el config: los
   // controles de material copian el config entero en cada render (ver
@@ -683,18 +704,21 @@ const RankingModal = ({
   const [accionPendiente, setAccionPendiente] = useState<
     DestinoTrasRonda | "cerrar" | null
   >(null);
-  const acciones = useRef({ submitModal, handleClose });
-  acciones.current = { submitModal, handleClose };
+  const acciones = useRef({ submitModal, handleClose, faseCarga });
+  acciones.current = { submitModal, handleClose, faseCarga };
   const cancelarPendiente = useRef<(() => void) | null>(null);
   useEffect(() => () => cancelarPendiente.current?.(), []);
   function pulsarPie(accion: DestinoTrasRonda | "cerrar"): void {
     if (cancelarPendiente.current) return;
+    // Apuntar espera a la mesa (ver faseCargaMesa); "Save & Close", no.
+    if (accion !== "cerrar" && faseCarga !== null) return;
     setAccionPendiente(accion);
     cancelarPendiente.current = despuesDePintar(() => {
       cancelarPendiente.current = null;
       try {
         if (accion === "cerrar") acciones.current.handleClose();
-        else acciones.current.submitModal(accion);
+        // Una lectura de la mesa lanzada entre el toque y ahora: no se apunta.
+        else if (acciones.current.faseCarga === null) acciones.current.submitModal(accion);
       } finally {
         // Si se ha cerrado, el modal se desmonta en el mismo render y da igual.
         setAccionPendiente(null);
@@ -703,10 +727,29 @@ const RankingModal = ({
   }
   const piePendiente = accionPendiente !== null;
   const clasePendiente = piePendiente ? " opacity-60 cursor-wait" : "";
+  // "Siguiente ronda" y "Guardar sesión": también mientras llega la mesa.
+  const apuntarBloqueado = piePendiente || faseCarga !== null;
+  const claseApuntar = (hover: string) =>
+    piePendiente ? clasePendiente : faseCarga !== null ? " opacity-50 cursor-not-allowed" : hover;
+  const tituloEsperandoMesa = "Esperando los datos de la mesa";
 
   return (
     <div className="RankingModal-component">
-      <div className="rm-header">Ronda {currentRound}</div>
+      {/*
+        El aviso de carga va en la cabecera fija: se ve aunque se haga scroll,
+        y mientras sale no se puede apuntar la ronda (ver faseCargaMesa).
+      */}
+      <div className="rm-header">
+        Ronda {currentRound}
+        {/* Siempre montado (vacío sin carga) para que se anuncie al cambiar. */}
+        <span className="rm-cargando" role="status" aria-live="polite">
+          {faseCarga === "mesa"
+            ? "⏳ Leyendo la mesa…"
+            : faseCarga === "personajes"
+              ? "⏳ Esperando la lista de personajes…"
+              : ""}
+        </span>
+      </div>
       <div className="rm-body">
         {/*
           Nivel y ranked de esta partida. Antes eran uno para toda la sesión,
@@ -915,12 +958,16 @@ const RankingModal = ({
               type="button"
               className={
                 "px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-blue-700 rounded-lg focus:ring-4 focus:outline-none focus:ring-blue-300" +
-                (piePendiente ? clasePendiente : " hover:bg-blue-800")
+                claseApuntar(" hover:bg-blue-800")
               }
               onClick={() => pulsarPie("mesa")}
-              disabled={piePendiente}
+              disabled={apuntarBloqueado}
               aria-busy={accionPendiente === "mesa"}
-              title="Apunta la ronda y pasa a la mesa de la siguiente"
+              title={
+                faseCarga !== null
+                  ? tituloEsperandoMesa
+                  : "Apunta la ronda y pasa a la mesa de la siguiente"
+              }
             >
               {accionPendiente === "mesa" ? "⏳ Apuntando…" : "Siguiente ronda"}
             </button>
@@ -929,12 +976,16 @@ const RankingModal = ({
             type="button"
             className={
               "px-2 sm:px-3 py-1.5 text-sm sm:text-base font-medium text-center text-white bg-green-700 rounded-lg focus:ring-4 focus:outline-none focus:ring-green-300" +
-              (piePendiente ? clasePendiente : " hover:bg-green-800")
+              claseApuntar(" hover:bg-green-800")
             }
             onClick={() => pulsarPie("guardar")}
-            disabled={piePendiente}
+            disabled={apuntarBloqueado}
             aria-busy={accionPendiente === "guardar"}
-            title="Apunta la ronda y pasa a guardar la sesión"
+            title={
+              faseCarga !== null
+                ? tituloEsperandoMesa
+                : "Apunta la ronda y pasa a guardar la sesión"
+            }
           >
             {accionPendiente === "guardar" ? "⏳ Apuntando…" : "Guardar sesión"}
           </button>

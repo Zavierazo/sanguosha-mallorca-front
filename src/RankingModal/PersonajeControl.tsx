@@ -91,7 +91,7 @@ const PersonajeControlBase = ({
         handleChange(path, nombre ?? undefined);
       }}
       disabled={!enabled || desdeMesa}
-      label={desdeMesa ? `${label || "Personaje"} (de la mesa)` : label}
+      label={label}
       ariaLabel={jugador ? `Personaje de ${jugador}` : "Personaje"}
     />
   );

@@ -9,7 +9,7 @@ export interface AsientoMesa {
   /** La carta, si se puede ver; null si está pendiente, sin revelar o stealth. */
   excelIdPersonaje: number | null;
   estado: "pendiente" | "listo" | "stealth" | "carta";
-  /** Dinastía elegida por un personaje LE, ya visible para todos. */
+  /** Dinastía elegida por un personaje LE, DE, WEST o híbrido, ya visible para todos. */
   dinastia: DinastiaLE | null;
   esRey: boolean;
   /**
