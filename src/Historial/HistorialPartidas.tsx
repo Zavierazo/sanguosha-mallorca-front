@@ -284,10 +284,8 @@ const HistorialPartidas = () => {
         <div className="mx-auto max-w-3xl px-3 py-8 sm:px-6">
           <h1 className="mb-1 text-3xl font-bold text-slate-800">Historial de partidas</h1>
           <p className="mb-6 text-sm text-slate-600">
-            Las rondas con personajes apuntados. Arriba, el torneo que se ha
-            jugado más recientemente (también si es una continuación).
-            Toca un personaje para ver su ficha. Quién murió (💀) sólo
-            sale en las partidas guardadas desde diciembre de 2026.
+            Solo partidas con personajes apuntados. 
+            Quién murió (💀) sólo sale en las partidas guardadas desde diciembre de 2026.
           </p>
 
           {errorCatalogo && (

@@ -269,8 +269,7 @@ const Estadisticas = () => {
               Estadísticas
             </h1>
             <p className="text-slate-600">
-              Clasificación de la temporada: división, winrate por rol y con
-              quién se gana y se pierde.
+              Clasificación de la temporada.
             </p>
           </div>
 

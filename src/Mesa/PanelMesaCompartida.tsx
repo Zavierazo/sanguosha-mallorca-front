@@ -468,6 +468,9 @@ export default function PanelMesaCompartida({
           {miAsiento ? `👤 ${miAsiento.jugador}` : "👤 ¿Quién eres?"}
         </button>
         <div className="mesa-esquina mesa-esquina--sup-der">
+          <button type="button" onClick={() => setVista("gestionar")}>
+            ⚙️ Gestionar
+          </button>
           <button
             type="button"
             className="mesa-boton-icono"
@@ -475,9 +478,6 @@ export default function PanelMesaCompartida({
             onClick={() => setVista("fondo")}
           >
             👕
-          </button>
-          <button type="button" onClick={() => setVista("gestionar")}>
-            ⚙️ Gestionar
           </button>
         </div>
         <div className="mesa-esquina mesa-esquina--inf-izq">

@@ -271,11 +271,18 @@
   right: max(0.4rem, env(safe-area-inset-right));
 }
 
-/* Los contenedores de la derecha (👕 + Gestionar; 🔄 + estado) no son una
-   pastilla: lo son sus hijos. */
+/* Los contenedores de la derecha (Gestionar y, debajo, 👕; 🔄 + estado) no
+   son una pastilla: lo son sus hijos. */
 .mesa-esquina--sup-der,
 .mesa-esquina--inf-der {
   justify-content: flex-end;
+}
+
+/* 👕 va debajo de Gestionar, no a su izquierda: a su lado tapaba la carta
+   del asiento de esa esquina. */
+.mesa-esquina--sup-der {
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .mesa-barra a,
@@ -297,8 +304,8 @@
   cursor: pointer;
 }
 
-/* 👕 (el fondo de la mesa): redondo y sólo con el icono, para que quepa con
-   Gestionar en la mitad derecha de un móvil de 320 px. */
+/* 👕 (el fondo de la mesa): redondo y sólo con el icono, para que tape lo
+   menos posible bajo Gestionar. */
 .mesa-barra .mesa-boton-icono {
   flex: none;
   width: 2.25rem;

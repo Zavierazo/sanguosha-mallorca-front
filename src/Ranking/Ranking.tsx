@@ -1402,7 +1402,16 @@ const Ranking = () => {
           {reglasPartida.reglamento.texto}
         </a>
       </p>
-      <div className="table w-full p-2">
+      {/*
+        La tabla se desplaza dentro de su caja (overflow-x-auto). Con una
+        columna por jugador no cabe en el móvil, y antes ("table w-full",
+        display: table, que crece con su contenido) ensanchaba la página
+        entera: a 360 px el navegador la ponía a 790 con 10 jugadores (412 con
+        5), todo salía cortado a la derecha y el modal de la ronda, que es
+        `position: fixed` a todo el ancho, medía esos 790 px, con su pie
+        cortado y la lista de Personaje igual de ancha.
+      */}
+      <div className="overflow-x-auto p-2">
         <TablaPuntuaciones
           jugadores={playerChoice}
           playerScores={playerScores}
