@@ -35,8 +35,8 @@ const ErrorDatosRanking = ({
       reintentando={reintentando}
     >
       <p>
-        Puedes seguir apuntando la partida y copiarla con el botón{" "}
-        <strong>📋 Raw Data</strong> del paso Guardar, pero <strong>no</strong>{" "}
+        Puedes seguir apuntando la partida y copiar su texto (Raw Data) en el
+        paso «Guardar», pero <strong>no</strong>{" "}
         se podrá guardar en la base de datos hasta que vuelva.
       </p>
       <ul className="mt-1 list-disc pl-5">

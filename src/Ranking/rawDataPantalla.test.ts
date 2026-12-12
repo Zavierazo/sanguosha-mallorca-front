@@ -5,6 +5,7 @@ import { buildFilas, emparejarFilas, personajesSinResolver } from "../supabase/c
 import { rondasDeTorneo } from "./continuarTorneo";
 import { formatRawData, parseRawData, type RawDataPartida } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
+import { SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 import type { PlayerScore } from "./tipos";
 import {
   filasRawData,
@@ -62,7 +63,7 @@ function ciclo(playerScores: PlayerScore[][], catalogoImportador: Personaje[] | 
     filas: filasRawData(emparejarFilas(playerScores, JUGADORES)),
   };
   const leido = parseRawData(formatRawData(partida), {
-    sistemaEsperado: "2024-01-01",
+    sistemasValidos: SISTEMAS_CON_REGLAS,
     nivelesValidos: NIVELES_PARTIDA,
     excelIdsValidos:
       catalogoImportador === null

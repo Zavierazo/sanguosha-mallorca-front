@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanguosha Mallorca · Scoring 2020</title>
+<!--
+  Written by hand from src/RankingModal/config2020.ts (the 2021 table, FILAS_2021, except one cell). If a number
+  changes there, change it here too: nothing checks that they match.
+-->
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 1rem; max-width: 46rem; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0 0.25rem; }
+  h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  p, li { font-size: 0.95rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { border: 1px solid #9ca3af; padding: 0.4rem 0.5rem; text-align: center; vertical-align: middle; }
+  th { background: #f3f4f6; }
+  td:first-child { font-weight: 600; background: #f9fafb; }
+  ul { padding-left: 1.2rem; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<p><a href="/ranking">← Back to the scoring generator</a></p>
+<h1>Scoring system 2020</h1>
+<p>The scoring used by tournaments with <code>scoring_system = 2020-01-01</code>. It is the 2021 scoring except for 8 players when the King wins with 3 alive (12 instead of 11).</p>
+
+<h2>Notes</h2>
+<ul>
+  <li>The number in brackets is how many players of that side are alive when the game ends. For the King's side it counts the King.</li>
+  <li>Final duel: the spy who reaches the final duel against the King scores those points; otherwise 0.</li>
+  <li>With 6 and 8 players the spy also scores 1 point for each rebel he killed (added to the final duel, if any).</li>
+  <li>With 10 players there are two spies. If a spy wins, the other one scores 0. Only the spy who reached the final duel scores it.</li>
+</ul>
+
+<h2>5 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>8 (2), 7 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>8 (2), 7 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 4, otherwise 0</td><td>0</td><td>10</td></tr>
+</table>
+
+<h2>6 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>10 (2), 8 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>8 (3), 6 (2), 5 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 6, otherwise 0<br>+ 1 per rebel killed</td><td>1 per rebel killed</td><td>19</td></tr>
+</table>
+
+<h2>7 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>10 (3), 8 (2), 6 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>11 (3), 9 (2), 8 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 7, otherwise 0</td><td>0</td><td>19</td></tr>
+</table>
+
+<h2>8 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>12 (3), 10 (2), 8 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>8 (4), 7 (3), 6 (2), 5 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 10, otherwise 0<br>+ 1 per rebel killed</td><td>1 per rebel killed</td><td>22</td></tr>
+</table>
+
+<h2>9 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>12 (4), 10 (3), 8 (2), 6 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>11 (4), 10 (3), 9 (2), 8 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 11, otherwise 0</td><td>0</td><td>22</td></tr>
+</table>
+
+<h2>10 players (two spies)</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>12 (4), 10 (3), 8 (2), 6 (1)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>11 (4), 10 (3), 9 (2), 8 (0–1)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 12, otherwise 0</td><td>0</td><td>25 (the other spy, 0)</td></tr>
+</table>
+</body>
+</html>

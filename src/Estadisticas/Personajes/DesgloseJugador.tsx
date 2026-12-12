@@ -121,7 +121,7 @@ export default function DesgloseJugador({
         descripcion={`Cartas con las que ${jugador} tiene mejor win-rate`}
         cartas={desglose.mejorWinrate}
         total={desglose.totalMejorWinrate}
-        vacia={`Ninguna de sus cartas llega a ${minimo} ${plural(minimo)}.`}
+        vacia="Ninguna." // El mínimo ya va en el título de la lista.
         {...comun}
       />
     </div>

@@ -1,35 +1,43 @@
 import { describe, expect, it } from "vitest";
 import { createAjv } from "@jsonforms/core";
 import { playerScoreVacio } from "../Ranking/rawDataPantalla";
-import type { PlayerScore } from "../Ranking/tipos";
+import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
+  conRey,
   datosConBorrador,
   datosConEspias,
   datosInicialesJugadores,
   esquemaDatosAdicionales,
   jugadoresParaBorrador,
+  killsDelFormulario,
   PROPIEDADES_DATOS_ADICIONALES,
   uiEsquemaDatosAdicionales,
   uiEsquemaJugadores,
+  datosConAsesino,
 } from "./formularioRonda";
 import {
   CAMPO_MATADOS_POR_ESPIA,
+  CAMPO_QUIEN_MATO_AL_REY,
   camposDatosAdicionales,
   claveEspia,
   nombresEspias,
+  nombresRebeldes,
   puntuarRonda,
+  SIN_ASESINO,
   type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
+import { REGLAS_ACTUALES as R2024, reglasDe } from "./sistemas";
 
 /*
  * El formulario de jugadores del modal de ronda. Dos acoplamientos que no se
  * ven desde este fichero:
  *
- * - RankingModal.css pone a ancho completo el TERCER control de cada fila
- *   (`.MuiGrid-direction-xs-row > :nth-child(3)`) para que, en el móvil,
- *   Personaje baje a su línea y Role y Alive compartan la de arriba. Si el
- *   orden cambia o se añade un control, esa regla se aplica a otro campo.
+ * - RankingModal.css pone a ancho completo el ÚLTIMO control de cada fila
+ *   (`.MuiGrid-direction-xs-row > :last-child`) para que, en el móvil,
+ *   Personaje baje a su línea y Role y Alive (y en 2011 Kills) compartan la de
+ *   arriba. Si Personaje deja de ser el último, esa regla se aplica a otro
+ *   campo.
  * - `personajeControlTester` elige el renderer del personaje por
  *   `options.personaje === true`, y PersonajeControl saca el jugador de
  *   `options.jugador`. Sin ellas el campo sale como texto libre.
@@ -73,6 +81,101 @@ describe("uiEsquemaJugadores", () => {
       (f.elements ?? []).filter((c) => c.options?.readonly === true).map((c) => c.scope)
     );
     expect(soloLectura).toEqual(["#/properties/Bob_alive"]);
+  });
+});
+
+/*
+ * 2011 (`killsPorJugador`): la fila lleva Kills entre Alive y Personaje. El
+ * CSS del móvil pone a todo el ancho el ÚLTIMO control (Personaje), y el
+ * campo se oculta si el jugador es espía: si la regla cayera en otro control,
+ * se ocultaría el rol o el personaje del espía.
+ */
+describe("uiEsquemaJugadores con kills (2011)", () => {
+  const filas = (uiEsquemaJugadores(["Ana"], new Set(), true).elements as {
+    type: string;
+    elements?: (Control & { rule?: { effect: string; condition: { scope: string; schema: unknown } } })[];
+  }[]).filter((e) => e.type === "HorizontalLayout");
+
+  it("Role, Alive, Kills y Personaje, el personaje el último", () => {
+    expect(filas[0].elements?.map((c) => c.scope)).toEqual([
+      "#/properties/Ana_role",
+      "#/properties/Ana_alive",
+      "#/properties/Ana_kills",
+      "#/properties/Ana_personaje",
+    ]);
+    expect(filas[0].elements?.at(-1)?.options).toEqual({ personaje: true, jugador: "Ana" });
+  });
+
+  it("Kills se oculta cuando el rol del jugador es Spy", () => {
+    const conRegla = (filas[0].elements ?? []).filter((c) => c.rule);
+    expect(conRegla.map((c) => [c.scope, c.rule])).toEqual([
+      [
+        "#/properties/Ana_kills",
+        { effect: "HIDE", condition: { scope: "#/properties/Ana_role", schema: { const: "Spy" } } },
+      ],
+    ]);
+  });
+
+  it("unas kills vaciadas no vuelven desde la ronda enviada al reabrir", () => {
+    const jugadores = ["Ana", "Bob", "Cid", "Dan", "Eva"];
+    const previo = { killsPorJugador: { Ana: 2, Bob: 1 } } as unknown as GameScore;
+    const inicial = datosInicialesJugadores(jugadores, undefined, previo, 1, true) as Record<string, unknown>;
+    expect([inicial.Ana_kills, inicial.Bob_kills, inicial.Cid_kills]).toEqual([2, 1, 0]);
+    const editado = { ...inicial };
+    delete editado.Ana_kills;
+    const guardado = JSON.parse(
+      JSON.stringify(jugadoresParaBorrador(jugadores, editado, true))
+    ) as Record<string, unknown>;
+    const reabierto = datosConBorrador(
+      datosInicialesJugadores(jugadores, undefined, previo, 1, true) as Record<string, unknown>,
+      guardado
+    );
+    expect("Ana_kills" in reabierto).toBe(false);
+    expect(reabierto.Bob_kills).toBe(1);
+    expect(killsDelFormulario(jugadores, reabierto)).toEqual({ Ana: 0, Bob: 1, Cid: 0, Dan: 0, Eva: 0 });
+  });
+});
+
+/*
+ * "Who killed the King?" (2011, victoria rebelde): el campo lo pide la tabla
+ * de 2011 (`required`), sus opciones son los rebeldes marcados, y el valor
+ * que queda tiene que ser una de ellas o JsonForms no deja enviar.
+ */
+describe("quién mató al Rey (2011)", () => {
+  const R2011 = reglasDe("2011-01-01")!;
+  const mesa: JugadorRonda[] = [
+    { rol: "King", vivo: false, nombre: "Rey" },
+    { rol: "Loyalist", vivo: false, nombre: "Leal" },
+    { rol: "Rebel", vivo: true, nombre: "Dr. V" },
+    { rol: "Rebel", vivo: false, nombre: "V2" },
+    { rol: "Spy", vivo: false, nombre: "Espia" },
+  ];
+
+  it("se pregunta sólo cuando ganan los rebeldes, con los rebeldes de opciones", () => {
+    expect(camposDatosAdicionales(R2011, mesa, "King")).not.toContain(CAMPO_QUIEN_MATO_AL_REY);
+    const campos = camposDatosAdicionales(R2011, mesa, "Rebel");
+    expect(campos).toContain(CAMPO_QUIEN_MATO_AL_REY);
+    const schema = esquemaDatosAdicionales(campos, [], nombresRebeldes(mesa));
+    const propiedad = (schema.properties as unknown as Record<string, { oneOf: { const: string }[] }>)[
+      CAMPO_QUIEN_MATO_AL_REY
+    ];
+    expect(propiedad.oneOf.map((o) => o.const)).toEqual(["Dr. V", "V2", SIN_ASESINO]);
+  });
+
+  it("un asesino que ya no es rebelde vuelve a None, y entonces el schema lo admite", () => {
+    const base = { loyalDeathOnLastRebelDeath: 0, spyRebelKilled: 0, spyFinalDuel: false,
+      spyFinalTrio: false, spyDeadFinalTrio: false } satisfies DatosAdicionales;
+    const viejo = { ...base, quienMatoAlRey: "Leal" };
+    const arreglado = datosConAsesino(viejo, nombresRebeldes(mesa));
+    expect(arreglado.quienMatoAlRey).toBe(SIN_ASESINO);
+    const bueno = { ...base, quienMatoAlRey: "Dr. V" };
+    expect(datosConAsesino(bueno, nombresRebeldes(mesa))).toBe(bueno);
+
+    const campos = camposDatosAdicionales(R2011, mesa, "Rebel");
+    const ajv = createAjv();
+    const schema = esquemaDatosAdicionales(campos, [], nombresRebeldes(mesa));
+    expect(ajv.validate(schema, arreglado)).toBe(true);
+    expect(ajv.validate(schema, viejo)).toBe(false);
   });
 });
 
@@ -131,6 +234,37 @@ describe("datosInicialesJugadores", () => {
  * una marca, al reabrir la ronda (Save & Close o una recarga del móvil) se
  * mezcla encima de los datos de la ronda enviada y el personaje borrado vuelve.
  */
+/*
+ * El rey de la mesa y, sin mesa, el del paso «Mesa de la ronda» entran en el
+ * formulario con la misma función. Si quedaran dos King, `validarRonda`
+ * rechazaría la ronda; si se tocara otro rol, se perdería lo marcado.
+ */
+describe("conRey", () => {
+  const players = ["Ana", "Bea", "Carl"];
+  const datos = {
+    winner: "King",
+    Ana_role: "King",
+    Ana_alive: true,
+    Bea_role: "Spy",
+    Bea_alive: false,
+    Carl_role: "Loyalist",
+    Carl_alive: true,
+  };
+
+  it("deja un único King y no toca los demás roles", () => {
+    expect(conRey(datos, players, "Carl")).toEqual({
+      ...datos,
+      Ana_role: "Rebel",
+      Carl_role: "King",
+    });
+    expect(conRey(datos, players, "Ana")).toEqual(datos);
+  });
+
+  it("un rey que no está en la mesa no cambia nada", () => {
+    expect(conRey(datos, players, "Zoe")).toBe(datos);
+  });
+});
+
 describe("personaje vaciado en el borrador", () => {
   const jugadores = ["Ana", "Bob", "Cid", "Dan", "Eva"];
   const celda = (role: string, personaje: string | null = null): PlayerScore => ({
@@ -209,7 +343,7 @@ describe("datos de cada espía: del formulario a los puntos", () => {
   it("con dos espías, cada control apunta a un dato que existe y que cuenta en los puntos", () => {
     const jugadores = mesa("Spy");
     const espias = nombresEspias(jugadores);
-    const campos = camposDatosAdicionales(jugadores, "Rebel");
+    const campos = camposDatosAdicionales(R2024, jugadores, "Rebel");
     const schema = esquemaDatosAdicionales(campos, espias);
     const datos = datosConEspias(base, espias);
     const rutas = scopes(uiEsquemaDatosAdicionales(campos, espias)).map(ruta);
@@ -229,7 +363,7 @@ describe("datos de cada espía: del formulario a los puntos", () => {
       ...datos,
       trioFinalPorEspia: { ...datos.trioFinalPorEspia, [trioBea[1]]: true },
     };
-    const puntos = puntuarRonda(jugadores, "Rebel", marcados).map((p) => p.puntos);
+    const puntos = puntuarRonda(R2024, jugadores, "Rebel", marcados).map((p) => p.puntos);
     expect(puntos[7] - puntos[6]).toBe(15);
   });
 
@@ -251,12 +385,12 @@ describe("datos de cada espía: del formulario a los puntos", () => {
     const conHueco = { ...datos, rebeldesMatadosPorEspia: resto };
 
     // Gana el Rey: en la mesa de 8 no se preguntan.
-    const rey = camposDatosAdicionales(jugadores, "King");
+    const rey = camposDatosAdicionales(R2024, jugadores, "King");
     expect(rey).not.toContain(CAMPO_MATADOS_POR_ESPIA);
     expect(ajv.validate(esquemaDatosAdicionales(rey, espias), conHueco)).toBe(true);
 
     // Ganan los rebeldes: se preguntan, y vacío no vale 0.
-    const rebelde = camposDatosAdicionales(jugadores, "Rebel");
+    const rebelde = camposDatosAdicionales(R2024, jugadores, "Rebel");
     expect(rebelde).toContain(CAMPO_MATADOS_POR_ESPIA);
     expect(ajv.validate(esquemaDatosAdicionales(rebelde, espias), conHueco)).toBe(false);
     expect(ajv.validate(esquemaDatosAdicionales(rebelde, espias), datos)).toBe(true);
@@ -265,7 +399,7 @@ describe("datos de cada espía: del formulario a los puntos", () => {
   it("con un solo espía, el formulario es el de siempre", () => {
     const jugadores = mesa("Rebel");
     const espias = nombresEspias(jugadores);
-    const campos = camposDatosAdicionales(jugadores, "Rebel");
+    const campos = camposDatosAdicionales(R2024, jugadores, "Rebel");
     expect(esquemaDatosAdicionales(campos, espias).properties).toBe(PROPIEDADES_DATOS_ADICIONALES);
     expect(scopes(uiEsquemaDatosAdicionales(campos, espias))).toEqual(
       campos.map((c) => `#/properties/${c}`)

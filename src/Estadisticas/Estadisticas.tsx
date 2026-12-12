@@ -316,7 +316,11 @@ const Estadisticas = () => {
               </span>
             )}
 
-            {errorTemporadas && (
+            {/*
+              Con el aviso rojo general a la vista sobra: su Reintentar repite
+              también esta lectura.
+            */}
+            {errorTemporadas && !error && (
               <span role="alert" className="text-sm text-amber-700" title={errorTemporadas}>
                 ⚠️ No se ha podido leer la lista de temporadas.{" "}
                 <button
@@ -473,9 +477,16 @@ const Estadisticas = () => {
             </p>
             <p>
               El orden es por Elo, que no se muestra: 1200 de base, más los
-              puntos de la temporada, menos 50 por cada mes sin jugar. Con menos
-              de 10 partidas la división queda como Provisional y el jugador va
-              al final de la tabla.
+              puntos de la temporada, menos 50 por cada mes sin jugar. En una
+              temporada ya acabada, los meses sin jugar se cuentan sólo hasta el
+              31 de diciembre de esa temporada. Con menos de 10 partidas la
+              división queda como Provisional y el jugador va al final de la
+              tabla.
+            </p>
+            <p>
+              Las partidas jugadas con los sistemas de puntuación antiguos (2011,
+              2020 y 2021) se escalan para que valgan más o menos lo mismo que
+              las del sistema de 2024.
             </p>
             <p>
               El rango es histórico, por experiencia acumulada, y no depende de la

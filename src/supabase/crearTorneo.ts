@@ -39,6 +39,12 @@ interface FilaBase {
 export interface FilaPuntuacion extends FilaBase {
   /** La carta que llevaba, o null si no se apuntó. */
   personaje: CartaPersonaje | null;
+  /**
+   * Había muerto al acabar la partida (`puntuaciones.muerto`, desde
+   * BD/migration/pg/39_puntuaciones_muerto.sql). Una BD anterior al 39 lo
+   * ignora.
+   */
+  muerto: boolean;
 }
 
 /**
@@ -164,11 +170,12 @@ export function datosDePartidas(
 }
 
 /**
- * Una fila con lo que la base de datos no guarda pero la pantalla sí muestra.
+ * Una fila tal como la muestra la pantalla (resumen, Raw Data, aviso).
  *
- * `vive` no existe en `puntuaciones`: quién sobrevivió sólo se usa para calcular
- * los puntos (y ya están calculados) y para pintar el nombre en rojo. Va aparte
- * de `FilaPuntuacion` para que no pueda colarse en el payload de crear_torneo().
+ * `vive` sale de `alive` del modal (o de la Mesa, o del "muere" del Raw Data).
+ * Se guarda como `muerto` (su contrario) desde el script 39: `buildFilas` lo
+ * traduce. El personaje va como nombre y excelID; `buildFilas` lo convierte en
+ * la carta.
  */
 export interface FilaPuntuacionDetalle extends FilaBase {
   vive: boolean;
@@ -250,7 +257,7 @@ export function buildFilas(
 ): FilaPuntuacion[] {
   const cartas = porExcelId(catalogo);
   return emparejarFilas(playerScores, players).map(
-    ({ num_partida, jugador, rol, puntos, ganada, excelIdPersonaje }) => {
+    ({ num_partida, jugador, rol, puntos, ganada, excelIdPersonaje, vive }) => {
       const personaje = excelIdPersonaje === null ? undefined : cartas.get(excelIdPersonaje);
       return {
         num_partida,
@@ -259,6 +266,7 @@ export function buildFilas(
         puntos,
         ganada,
         personaje: personaje ? cartaDe(personaje) : null,
+        muerto: !vive,
       };
     }
   );
@@ -345,7 +353,7 @@ export async function jugadoresDesconocidos(
   return buscados.filter((n) => !conocidos.has(n.toLocaleLowerCase()));
 }
 
-/** Un jugador que murió en una ronda. Sólo para pintar "muere" en el aviso. */
+/** Un jugador que murió en una ronda, para pintar "muere" en el aviso. */
 export interface MuertoAviso {
   num_partida: number;
   jugador: string;
@@ -359,12 +367,11 @@ export interface MuertoAviso {
  * salen de las tablas, no del navegador, para que quien inserta no pueda
  * guardar una cosa y anunciar otra.
  *
- * `muertos` es la excepción, y a propósito: quién sobrevivió **no se guarda** en
- * `puntuaciones` (ver crear_torneo), así que la función no puede recomponerlo.
- * Viaja desde el cliente y es **sólo informativo** (contexto del estado final de
- * la mesa). Esa línea no es, por tanto, testigo de nada: a diferencia de los
- * puntos, nadie puede contrastarla contra la base de datos. Se asume porque las
- * muertes no afectan al ranking.
+ * `muertos` es la excepción: hasta el script 39 quién sobrevivió no se
+ * guardaba en `puntuaciones`, y la función (desplegada antes) no lo lee de
+ * ahí. Viaja desde el cliente y es sólo informativo (contexto del estado final
+ * de la mesa): no afecta al ranking. Sale de las mismas filas que el
+ * `muerto` que se guarda, así que dicen lo mismo.
  *
  * El token del bot vive en los secretos de Edge Functions, nunca aquí: todo lo
  * que empieza por `VITE_` acaba en el bundle, y el bundle está en un repositorio

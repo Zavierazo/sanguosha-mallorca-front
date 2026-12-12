@@ -5,7 +5,8 @@
  *
  * Regla del club: en partidas de nivel 9 o más se puede elegir JIN; en nivel 8
  * o menos (incluido el 6.5), no. Vale también para los híbridos ("JIN&WEI" a
- * nivel 8 sólo puede ser WEI). La misma regla vive en
+ * nivel 8 sólo puede elegir WEI) y para su cambio tras la revelación
+ * (`opcionesCambioDinastia`). La misma regla vive en
  * `public.elegir_dinastia()` (BD/migration/pg/37_mesas_dinastias_hibridas.sql),
  * con la misma lista de dinastías: si cambia aquí, cambiarla allí.
  */
@@ -25,7 +26,7 @@ export const COLOR_DINASTIA: Record<DinastiaLE, string> = {
   WU: "#1f9d3a",
   SHU: "#d42020",
   WEI: "#1f5fd4",
-  LE: "#e0b000",
+  LE: "#d4af37",
   DE: "#111111",
 };
 
@@ -74,17 +75,27 @@ export function pideDinastia(dinastia: string | null | undefined): boolean {
 }
 
 /**
- * El botón "Cambiar a dinastía X" de un híbrido: la otra de sus dos opciones
- * (la primera si la que tiene no es ninguna de las dos). Null sin dinastía o
- * si no hay exactamente dos opciones (LE, DE y WEST eligen entre más y no
- * cambian; "JIN&WEI" a nivel 8 sólo tiene una).
+ * A qué dinastías puede cambiar una carta con la mesa ya revelada (decisión
+ * del cliente: hay híbridos que durante la partida pasan a cualquier
+ * dinastía). [] si no cambia.
+ *
+ *   * Un híbrido de dos dinastías normales ("QUN&SHU", "JIN&WEI"): las cinco,
+ *     con JIN sólo a nivel 9 o más (la regla de siempre; la BD la aplica).
+ *   * "LE&DE": LE o DE, nada más.
+ *   * LE, DE, WEST y lo demás: [] (siguen bloqueadas tras la revelación).
+ *
+ * Contiene siempre lo que `opcionesDinastia` ofrece antes de revelar: la
+ * dinastía elegida sale marcada entre los botones del cambio.
  */
-export function dinastiaAlternativa(
-  opciones: readonly DinastiaLE[],
-  actual: DinastiaLE | null
-): DinastiaLE | null {
-  if (opciones.length !== 2 || actual === null) return null;
-  return opciones[0] === actual ? opciones[1] : opciones[0];
+export function opcionesCambioDinastia(
+  dinastia: string | null | undefined,
+  nivel: number
+): DinastiaLE[] {
+  const partes = separarHibrida(dinastia);
+  if (partes === null || partes[0] === partes[1]) return [];
+  if (partes.every((p) => (CINCO as string[]).includes(p))) return sinJinSiNoToca(CINCO, nivel);
+  if (partes.every((p) => p === "LE" || p === "DE")) return opcionesDinastia(dinastia, nivel);
+  return [];
 }
 
 export function esDinastiaLEValida(valor: unknown): valor is DinastiaLE {

@@ -6,7 +6,8 @@ import { nombreEnMesa } from "../../Mesa/ilustraciones";
 import type { EstadisticaCarta } from "./agregarPersonajes";
 
 interface Props {
-  carta: EstadisticaCarta;
+  /** Lo que se enseña de la carta guardada (también la usa ../../Historial). */
+  carta: Pick<EstadisticaCarta, "nombre" | "expansion" | "version">;
   /** La carta del Excel; null si no se encontró o el catálogo no ha cargado. */
   personaje: Personaje | null;
   /** El catálogo aún se está cargando: no se pide imagen todavía. */

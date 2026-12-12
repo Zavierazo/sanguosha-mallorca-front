@@ -1,9 +1,11 @@
-import { pointByNumberPlayers, type PointsData, type RoleConfig } from "./config";
+import type { DatosJugadorPuntos, PointsData, RoleConfig } from "./config";
+import type { ReglasSistema } from "./sistemas";
 
 /**
  * El cálculo de puntos y la validación del modal de ronda, fuera del
- * componente para poder probarlos. Las fórmulas están en ./config.ts y salen
- * de public/docs/Puntuaciones_2024_v2.pdf.
+ * componente para poder probarlos. Las fórmulas son las del sistema de
+ * puntuación del torneo (`reglas`, ver ./sistemas.ts): las de 2024 están en
+ * ./config.ts y las de 2021 en ./config2021.ts.
  *
  * Los roles van con los nombres del formulario (King, Loyalist, Rebel, Spy) y
  * el ganador es un bando (King, Rebel, Spy). Lo que se guarda es el rol
@@ -19,6 +21,11 @@ export interface JugadorRonda {
    * no por asiento: Randomize reordena las columnas de las rondas apuntadas).
    */
   nombre?: string;
+  /**
+   * Los enemigos que mató (campo "Kills" del formulario). Sólo en los sistemas
+   * con `killsPorJugador` (2011); sin él no se pregunta y cuenta 0.
+   */
+  kills?: number;
 }
 
 /** Los "datos adicionales" del formulario. */
@@ -47,6 +54,12 @@ export interface DatosAdicionales {
   trioFinalPorEspia?: Record<string, boolean>;
   /** Los rebeldes que mató cada espía. Por `claveEspia`. */
   rebeldesMatadosPorEspia?: Record<string, number>;
+  /**
+   * En los sistemas con kills por jugador (2011) y victoria rebelde: el nombre
+   * del rebelde que mató al Rey (+2), o `SIN_ASESINO`. Opcional: sólo existe
+   * en esos sistemas.
+   */
+  quienMatoAlRey?: string | null;
 }
 
 /** Lo que se apunta de cada jugador al enviar la ronda. */
@@ -73,24 +86,15 @@ export const ROL_DE_ABREVIATURA: Record<string, string> = {
 };
 
 /**
- * Lo que cobra el espía que no gana en una victoria del espía.
- *
- * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
- * siempre llevan dos (es el único reparto de `role_distributions`) y las de 6
- * y 8 pueden llevarlos (la de 9, no: un solo espía). Cuando gana uno, el otro (el muerto) cobra una base por
- * tamaño de mesa, más `trio` si llegó al trío final rey + espía + espía
- * (decisión del cliente, 2026-12-06; antes eran 48 fijos).
+ * Los puntos del espía muerto cuando gana el otro espía (`espiaNoGanador` del
+ * sistema). 0 en las mesas sin fila.
  */
-export const ESPIA_NO_GANADOR: Readonly<Record<number, { base: number; trio: number }>> = {
-  // 6 con dos espías: decisión del cliente, 2026-12-08.
-  6: { base: 4, trio: 14 },
-  8: { base: 19, trio: 15 },
-  10: { base: 28, trio: 16 },
-};
-
-/** Los puntos del espía muerto cuando gana el otro espía. 0 en las mesas sin fila. */
-export function puntosEspiaNoGanador(numJugadores: number, trio: boolean): number {
-  const fila = ESPIA_NO_GANADOR[numJugadores];
+export function puntosEspiaNoGanador(
+  reglas: ReglasSistema,
+  numJugadores: number,
+  trio: boolean
+): number {
+  const fila = reglas.espiaNoGanador[numJugadores];
   if (!fila) return 0;
   return fila.base + (trio ? fila.trio : 0);
 }
@@ -117,10 +121,23 @@ const POR_ESPIA: Readonly<Record<string, string>> = {
  */
 export const SIN_ESPIA = "None";
 
+/**
+ * "Who killed the King?" (sistemas con kills por jugador, victoria rebelde):
+ * el campo, y el valor de "no fue un rebelde". No vacío, por lo mismo que
+ * `SIN_ESPIA`.
+ */
+export const CAMPO_QUIEN_MATO_AL_REY = "quienMatoAlRey";
+export const SIN_ASESINO = "None";
+
+/** Los nombres de los jugadores marcados de rebelde, en orden de asiento. */
+export function nombresRebeldes(jugadores: readonly JugadorRonda[]): string[] {
+  return jugadores.filter((j) => j.rol === "Rebel").map((j) => j.nombre ?? "");
+}
+
 /*
- * Una lista derivada por cada lista base de config.ts, siempre la misma: el
- * modal memoriza el schema por identidad del array, y una lista nueva en cada
- * render lo rehace en cada pulsación.
+ * Una lista derivada por cada lista base de las tablas (cada sistema tiene
+ * las suyas), siempre la misma: el modal memoriza el schema por identidad del
+ * array, y una lista nueva en cada render lo rehace en cada pulsación.
  */
 const conTrioEspiaMuerto = new WeakMap<readonly string[], string[]>();
 const conDatosPorEspia = new WeakMap<readonly string[], string[]>();
@@ -132,18 +149,20 @@ export function hayDosEspias(jugadores: readonly JugadorRonda[]): boolean {
 
 /**
  * Las preguntas de "Additional data" que tocan: las que pide el bando ganador
- * en config.ts y, con dos espías marcados, las suyas: si gana el espía, la del
- * trío final del espía muerto; si gana el Rey o los rebeldes, las de cada
- * espía en lugar de las de la mesa. Sin cambios devuelve el array de config.ts
- * tal cual.
+ * en la tabla del sistema y, con dos espías marcados, las suyas: si gana el
+ * espía, la del trío final del espía muerto (si el sistema le da puntos por
+ * él, `espiaNoGanador`); si gana el Rey o los rebeldes, las de cada espía en
+ * lugar de las de la mesa. Sin cambios devuelve el array de la tabla tal cual.
  */
 export function camposDatosAdicionales(
+  reglas: ReglasSistema,
   jugadores: readonly JugadorRonda[],
   ganador: string | null | undefined,
   sinCampos: string[] = []
 ): string[] {
-  const base = configDeRonda(jugadores.length, ganador)?.required ?? sinCampos;
+  const base = configDeRonda(reglas, jugadores.length, ganador)?.required ?? sinCampos;
   if (!hayDosEspias(jugadores)) return base;
+  if (ganador === "Spy" && !reglas.espiaNoGanador[jugadores.length]) return base;
   const cache = ganador === "Spy" ? conTrioEspiaMuerto : conDatosPorEspia;
   let derivada = cache.get(base);
   if (!derivada) {
@@ -179,10 +198,11 @@ const entero = (v: unknown): number => (typeof v === "number" && Number.isIntege
  * como hacía el formulario. undefined fuera de 5 a 10 jugadores.
  */
 export function configDeRonda(
+  reglas: ReglasSistema,
   numJugadores: number,
   ganador: string | null | undefined
 ): RoleConfig | undefined {
-  const tabla = pointByNumberPlayers[numJugadores];
+  const tabla = reglas.tabla[numJugadores];
   if (!tabla) return undefined;
   if (ganador === "King") return tabla.king;
   if (ganador === "Rebel") return tabla.rebel;
@@ -220,13 +240,49 @@ export function datosPuntos(
   };
 }
 
+/**
+ * Las kills de los sistemas que las preguntan (2011): no negativas, y no más
+ * de las muertes que pudo causar cada bando. Las del espía no cuentan (no
+ * cobra kills y su campo no se ve).
+ *
+ * El bando del Rey mata rebeldes y espías; los rebeldes, leales y espías (el
+ * Rey va aparte, con "Who killed the King?"). Los mismos topes usa el
+ * análisis de las partidas guardadas (BD\migration\analisis_2011).
+ */
+function erroresKills(jugadores: readonly JugadorRonda[], d: PointsData): string[] {
+  const conKills = jugadores.filter((j) => j.rol !== "Spy");
+  if (conKills.some((j) => entero(j.kills) < 0)) return ["Kills can't be negative"];
+  const suma = (roles: string[]) =>
+    conKills.filter((j) => j.rol != null && roles.includes(j.rol)).reduce((a, j) => a + entero(j.kills), 0);
+  const ladoRey = suma(["King", "Loyalist"]);
+  const rebeldes = suma(["Rebel"]);
+  const lealesMuertos = contar(jugadores, ["Loyalist"], false);
+  const errores: string[] = [];
+  if (ladoRey > d.rebelDeath + d.spyDeath) {
+    errores.push(
+      `The King and loyalists have ${ladoRey} kills, more than the dead rebels and spies (${d.rebelDeath + d.spyDeath})`
+    );
+  }
+  if (rebeldes > lealesMuertos + d.spyDeath) {
+    errores.push(
+      `The rebels have ${rebeldes} kills, more than the dead loyalists and spies (${lealesMuertos + d.spyDeath}, the King doesn't count)`
+    );
+  }
+  const muertos = d.rebelDeath + d.spyDeath + lealesMuertos;
+  if (errores.length === 0 && ladoRey + rebeldes > muertos) {
+    errores.push(`There are ${ladoRey + rebeldes} kills and only ${muertos} dead players (the King doesn't count)`);
+  }
+  return errores;
+}
+
 /** Los errores que impiden enviar la ronda. Vacío: se puede enviar. */
 export function validarRonda(
+  reglas: ReglasSistema,
   jugadores: readonly JugadorRonda[],
   ganador: string | null | undefined,
   adicionales: DatosAdicionales
 ): string[] {
-  const tabla = pointByNumberPlayers[jugadores.length];
+  const tabla = reglas.tabla[jugadores.length];
   if (!tabla) return [];
   const d = datosPuntos(jugadores, adicionales);
   const errors: string[] = [];
@@ -242,7 +298,7 @@ export function validarRonda(
   // bando ganador, o son los de cada espía con dos espías): si no, ni se ven
   // ni entran en los puntos, y un valor que quedó en el formulario de antes no
   // debe impedir enviar.
-  const pide = camposDatosAdicionales(jugadores, ganador);
+  const pide = camposDatosAdicionales(reglas, jugadores, ganador);
   const espias = nombresEspias(jugadores);
   if (pide.includes(CAMPO_DUELO_POR_ESPIA)) {
     const elegido = adicionales.espiaDueloFinal ?? SIN_ESPIA;
@@ -278,6 +334,23 @@ export function validarRonda(
       errors.push(
         `Loyalists dead when the last rebel died can't be more than the dead loyalists (${lealesMuertos}, the King doesn't count)`
       );
+    }
+  }
+  if (reglas.killsPorJugador) {
+    errors.push(...erroresKills(jugadores, d));
+    // El duelo final es el Rey contra el espía solos: no queda ningún leal.
+    // En 2011 importa porque el Rey cobra por leales vivos.
+    const duelo = pide.includes(CAMPO_DUELO_POR_ESPIA)
+      ? (adicionales.espiaDueloFinal ?? SIN_ESPIA) !== SIN_ESPIA
+      : pide.includes("spyFinalDuel") && adicionales.spyFinalDuel;
+    if (ganador === "King" && duelo && d.loyalistAlive - d.kingAlive > 0) {
+      errors.push("If the spy reached the final duel, no loyalist can be alive");
+    }
+  }
+  if (pide.includes(CAMPO_QUIEN_MATO_AL_REY)) {
+    const asesino = adicionales.quienMatoAlRey ?? SIN_ASESINO;
+    if (asesino !== SIN_ASESINO && !nombresRebeldes(jugadores).includes(asesino)) {
+      errors.push("The player who killed the King must be one of the rebels");
     }
   }
   if (d.rebel < tabla.minRebel || d.rebel > tabla.maxRebel) {
@@ -329,42 +402,57 @@ export function validarRonda(
 /**
  * Los puntos de cada jugador, en el mismo orden que `jugadores`. Se llama
  * después de `validarRonda`: con una ronda inválida el resultado no significa
- * nada. El Leal cobra lo mismo que el Rey (la tabla es "Rey/Leal").
+ * nada. El Leal cobra lo mismo que el Rey (la tabla es "Rey/Leal"), salvo
+ * que el sistema le dé fórmula propia (`loyalist`, 2011).
  *
  * Victoria del espía con dos espías: gana el vivo (la validación exige que
  * quede exactamente uno) y el muerto cobra `puntosEspiaNoGanador`.
  */
 export function puntuarRonda(
+  reglas: ReglasSistema,
   jugadores: readonly JugadorRonda[],
   ganador: string | null | undefined,
   adicionales: DatosAdicionales
 ): PuntuacionJugador[] {
-  const config = configDeRonda(jugadores.length, ganador);
+  const config = configDeRonda(reglas, jugadores.length, ganador);
   const d = datosPuntos(jugadores, adicionales);
   // Con dos espías y victoria del Rey o rebelde, cada espía con SUS bonus.
   const bonusPorEspia = ganador !== "Spy" && hayDosEspias(jugadores);
-  return jugadores.map(({ rol, vivo, nombre }) => {
+  return jugadores.map(({ rol, vivo, nombre, kills }) => {
     const abreviatura = (rol && ABREVIATURA[rol]) ?? "?";
     if (ganador === "Spy" && rol === "Spy" && !vivo) {
       return {
         rol: abreviatura,
-        puntos: puntosEspiaNoGanador(jugadores.length, adicionales.spyDeadFinalTrio),
+        puntos: puntosEspiaNoGanador(reglas, jugadores.length, adicionales.spyDeadFinalTrio),
         ganador: false,
       };
     }
+    // Lo del propio jugador: sólo lo miran las fórmulas de 2011.
+    const jugador: DatosJugadorPuntos = {
+      vivo,
+      kills: reglas.killsPorJugador ? Math.max(0, entero(kills)) : 0,
+      matoAlRey:
+        reglas.killsPorJugador === true &&
+        nombre !== undefined &&
+        (adicionales.quienMatoAlRey ?? SIN_ASESINO) === nombre,
+    };
     let puntos = 0;
     if (config) {
-      if (rol === "King" || rol === "Loyalist") puntos = config.king.points(d);
-      else if (rol === "Rebel") puntos = config.rebel.points(d);
+      if (rol === "King") puntos = config.king.points(d, jugador);
+      else if (rol === "Loyalist") puntos = (config.loyalist ?? config.king).points(d, jugador);
+      else if (rol === "Rebel") puntos = config.rebel.points(d, jugador);
       else if (rol === "Spy" && bonusPorEspia) {
         const clave = claveEspia(nombre ?? "");
-        puntos = config.spy.points({
-          ...d,
-          spyFinalDuel: nombre !== undefined && adicionales.espiaDueloFinal === nombre,
-          spyFinalTrio: adicionales.trioFinalPorEspia?.[clave] === true,
-          spyRebelKilled: entero(adicionales.rebeldesMatadosPorEspia?.[clave]),
-        });
-      } else if (rol === "Spy") puntos = config.spy.points(d);
+        puntos = config.spy.points(
+          {
+            ...d,
+            spyFinalDuel: nombre !== undefined && adicionales.espiaDueloFinal === nombre,
+            spyFinalTrio: adicionales.trioFinalPorEspia?.[clave] === true,
+            spyRebelKilled: entero(adicionales.rebeldesMatadosPorEspia?.[clave]),
+          },
+          jugador
+        );
+      } else if (rol === "Spy") puntos = config.spy.points(d, jugador);
     }
     return {
       rol: abreviatura,

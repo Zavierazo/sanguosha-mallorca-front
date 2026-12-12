@@ -121,10 +121,10 @@ body.ReactModal__Body--open {
 
 /*
  * La fila de cada jugador es un HorizontalLayout de JsonForms, que se pinta
- * como un Grid de MUI con direction="row" y los tres hijos (Role, Alive,
- * Personaje) con size="grow", o sea a partes iguales en una sola línea. En el
- * móvil no caben: Role y Alive se quedan en la misma línea y Personaje pasa a
- * la siguiente, a todo el ancho.
+ * como un Grid de MUI con direction="row" y los hijos (Role, Alive, en 2011
+ * Kills, y Personaje) con size="grow", o sea a partes iguales en una sola
+ * línea. En el móvil no caben: los primeros se quedan en la misma línea y
+ * Personaje, el último, pasa a la siguiente, a todo el ancho.
  *
  * Sólo afecta a las filas de jugador: el resto del formulario son
  * VerticalLayout (direction="column").
@@ -134,7 +134,7 @@ body.ReactModal__Body--open {
     flex-wrap: wrap;
   }
 
-  .rm-body .MuiGrid-direction-xs-row > :nth-child(3) {
+  .rm-body .MuiGrid-direction-xs-row > :last-child {
     flex-basis: 100%;
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  dinastiaAlternativa,
   dinastiaBordeAsiento,
+  opcionesCambioDinastia,
   opcionesDinastia,
   pideDinastia,
   type DinastiaLE,
@@ -70,22 +70,36 @@ describe("leerEsStealth / pideDinastia", () => {
   });
 });
 
-describe("dinastiaAlternativa", () => {
-  it("un híbrido alterna entre sus dos dinastías", () => {
-    expect(dinastiaAlternativa(["QUN", "SHU"], "QUN")).toBe("SHU");
-    expect(dinastiaAlternativa(["QUN", "SHU"], "SHU")).toBe("QUN");
-    expect(dinastiaAlternativa(["LE", "DE"], "DE")).toBe("LE");
+// Decisión del cliente: tras la revelación un híbrido de dinastías normales
+// puede pasar a cualquiera de las cinco (JIN con la regla de siempre, que
+// también aplica la BD); "LE&DE" sólo entre LE y DE; LE, DE y WEST no cambian.
+describe("opcionesCambioDinastia", () => {
+  it("un híbrido de dinastías normales cambia a cualquiera de las cinco", () => {
+    expect(opcionesCambioDinastia("QUN&SHU", 9)).toEqual(["QUN", "JIN", "WU", "SHU", "WEI"]);
+    expect(opcionesCambioDinastia("QUN&SHU", 8)).toEqual(["QUN", "WU", "SHU", "WEI"]);
+    expect(opcionesCambioDinastia("JIN&WEI", 8)).toEqual(["QUN", "WU", "SHU", "WEI"]);
   });
 
-  it("con una dinastía que no es de las dos (puesta por la API), propone la primera", () => {
-    expect(dinastiaAlternativa(["QUN", "SHU"], "WU")).toBe("QUN");
+  it("LE&DE sólo cambia entre LE y DE", () => {
+    expect(opcionesCambioDinastia("LE&DE", 15)).toEqual(["LE", "DE"]);
   });
 
-  it("no hay cambio sin dinastía, con una sola opción o con las de un LE", () => {
-    expect(dinastiaAlternativa(["QUN", "SHU"], null)).toBeNull();
-    expect(dinastiaAlternativa(opcionesDinastia("JIN&WEI", 8), "WEI")).toBeNull();
-    expect(dinastiaAlternativa(opcionesDinastia("LE", 9), "WEI")).toBeNull();
-    expect(dinastiaAlternativa(opcionesDinastia("LE", 8), "WEI")).toBeNull();
+  it("LE, DE, WEST y lo que no elige dinastía no cambian", () => {
+    for (const celda of ["LE", "DE", "WEST", "QUN", "LE&WEI", "QUN&QUN", "", null]) {
+      expect(opcionesCambioDinastia(celda, 15)).toEqual([]);
+    }
+  });
+
+  // Lo que se protege: que la dinastía elegida antes de revelar salga marcada
+  // entre los botones del cambio. Si el cambio dejara fuera una de las
+  // opciones de elegir, el jugador vería los botones sin ninguno marcado.
+  it("contiene siempre lo que se ofrece al elegir", () => {
+    for (const celda of ["QUN&SHU", "WEI&QUN", "JIN&WEI", "LE&DE"]) {
+      for (const nivel of [1, 6.5, 8, 9, 15]) {
+        const cambio = opcionesCambioDinastia(celda, nivel);
+        expect(opcionesDinastia(celda, nivel).every((d) => cambio.includes(d))).toBe(true);
+      }
+    }
   });
 });
 

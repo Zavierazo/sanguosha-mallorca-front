@@ -206,7 +206,11 @@ const Torneos = () => {
               </span>
             )}
 
-            {errorTorneos && (
+            {/*
+              Con el aviso rojo general a la vista sobra: su Reintentar repite
+              también esta lectura.
+            */}
+            {errorTorneos && !error && (
               <span role="alert" className="text-sm text-amber-700" title={errorTorneos}>
                 ⚠️ No se ha podido leer la lista de temporadas.{" "}
                 <button

@@ -3,9 +3,11 @@ import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
   CAMPO_DUELO_POR_ESPIA,
   CAMPO_MATADOS_POR_ESPIA,
+  CAMPO_QUIEN_MATO_AL_REY,
   CAMPO_TRIO_POR_ESPIA,
   claveEspia,
   ROL_DE_ABREVIATURA,
+  SIN_ASESINO,
   SIN_ESPIA,
   type DatosAdicionales,
   type JugadorRonda,
@@ -108,15 +110,50 @@ export function datosConEspias<T extends DatosAdicionales>(datos: T, espias: rea
 }
 
 /**
+ * Los datos de "Who killed the King?" con un valor válido para los `rebeldes`
+ * marcados ahora: el elegido si sigue siendo rebelde y, si no (o no había),
+ * `SIN_ASESINO`. Los mismos datos si ya estaba bien.
+ *
+ * El modal lo aplica cada vez que cambian los rebeldes en un sistema con kills
+ * por jugador: el campo se exige cuando ganan los rebeldes, y sin valor
+ * Submit diría "Hay campos vacíos".
+ */
+export function datosConAsesino<T extends DatosAdicionales>(datos: T, rebeldes: readonly string[]): T {
+  const actual = datos.quienMatoAlRey;
+  if (actual === SIN_ASESINO || (typeof actual === "string" && rebeldes.includes(actual))) return datos;
+  return { ...datos, [CAMPO_QUIEN_MATO_AL_REY]: SIN_ASESINO };
+}
+
+/** La clave de las kills de un jugador en el formulario de jugadores. */
+export const claveKills = (player: string) => `${player}_kills`;
+
+/**
+ * Las kills de cada jugador del formulario, por nombre (lo que se guarda en
+ * `GameScore.killsPorJugador`). Vacío o no entero cuenta 0.
+ */
+export function killsDelFormulario(
+  players: readonly string[],
+  playersData: Record<string, unknown>
+): Record<string, number> {
+  return Object.fromEntries(
+    players.map((p) => {
+      const v = playersData[claveKills(p)];
+      return [p, typeof v === "number" && Number.isInteger(v) ? v : 0];
+    })
+  );
+}
+
+/**
  * Los datos con que nace el formulario de jugadores: lo que la ronda tenía
  * guardado o, si no, el jugador de la ronda como Rey y el resto rebeldes, y
- * King como ganador.
+ * King como ganador. Con `conKills` (2011), las kills de la ronda enviada, o 0.
  */
 export function datosInicialesJugadores(
   players: string[],
   previousPoints: PlayerScore[] | undefined,
   previousScore: GameScore | undefined,
-  currentRound: number
+  currentRound: number,
+  conKills = false
 ) {
   return {
     ...players.reduce(
@@ -135,6 +172,9 @@ export function datosInicialesJugadores(
           // undefined y no null cuando está vacío: el schema dice "string" y
           // un null haría fallar la validación de JsonForms.
           ...(playerPersonaje ? { [`${player}_personaje`]: playerPersonaje } : {}),
+          ...(conKills
+            ? { [claveKills(player)]: previousScore?.killsPorJugador?.[player] ?? 0 }
+            : {}),
         };
       },
       {
@@ -142,6 +182,29 @@ export function datosInicialesJugadores(
       }
     ),
   };
+}
+
+/**
+ * El formulario de jugadores con `rey` de Rey: pasa a King, y cualquier otro
+ * King a Rebel (sólo puede haber uno). El resto de roles no se toca. Un `rey`
+ * que no está en la mesa no cambia nada.
+ *
+ * Lo usan el rey de la mesa compartida y, sin mesa, el elegido en el paso
+ * «Mesa de la ronda».
+ */
+export function conRey<T extends Record<string, unknown>>(
+  datos: T,
+  players: readonly string[],
+  rey: string
+): T {
+  if (!players.includes(rey)) return datos;
+  const siguiente: Record<string, unknown> = { ...datos };
+  for (const jugador of players) {
+    const clave = `${jugador}_role`;
+    if (jugador === rey) siguiente[clave] = "King";
+    else if (siguiente[clave] === "King") siguiente[clave] = "Rebel";
+  }
+  return siguiente as T;
 }
 
 /*
@@ -154,16 +217,22 @@ export function datosInicialesJugadores(
  * volvía a aparecer. La marca es un `null` explícito en el borrador.
  */
 
-/** El data del formulario de jugadores tal como se guarda en el borrador. */
+/**
+ * El data del formulario de jugadores tal como se guarda en el borrador. Con
+ * `conKills`, unas kills vaciadas llevan la misma marca que el personaje: si
+ * no, al reabrir volverían las de la ronda enviada.
+ */
 export function jugadoresParaBorrador(
   players: readonly string[],
-  playersData: Record<string, unknown>
+  playersData: Record<string, unknown>,
+  conKills = false
 ): Record<string, unknown> {
   const copia: Record<string, unknown> = { ...playersData };
   for (const player of players) {
     const clave = `${player}_personaje`;
     const valor = copia[clave];
     if (typeof valor !== "string" || valor.trim() === "") copia[clave] = null;
+    if (conKills && typeof copia[claveKills(player)] !== "number") copia[claveKills(player)] = null;
   }
   return copia;
 }
@@ -186,8 +255,11 @@ export function datosConBorrador<T extends Record<string, unknown>>(
   return mezcla as T;
 }
 
-/** El schema del formulario de jugadores: ganador, y rol, vivo y personaje de cada uno. */
-export function esquemaJugadores(players: string[]): JsonSchema {
+/**
+ * El schema del formulario de jugadores: ganador, y rol, vivo y personaje de
+ * cada uno; con `conKills` (2011), también sus kills.
+ */
+export function esquemaJugadores(players: string[], conKills = false): JsonSchema {
   return {
     type: "object",
     properties: players.reduce(
@@ -206,6 +278,10 @@ export function esquemaJugadores(players: string[]): JsonSchema {
           [`${player}_personaje`]: {
             type: "string",
           },
+          // Sin `minimum`: un negativo lo dice validarRonda en el pie (con
+          // `minimum`, JsonForms lo marcaría en rojo aunque el campo esté
+          // oculto, el del espía).
+          ...(conKills ? { [claveKills(player)]: { type: "integer" } } : {}),
         };
       },
       {
@@ -222,18 +298,23 @@ export function esquemaJugadores(players: string[]): JsonSchema {
 /**
  * El uischema del formulario de jugadores.
  *
- * El orden Role, Alive, Personaje de cada fila no es libre: en el móvil,
- * RankingModal.css pone a ancho completo el TERCER control de la fila para que
- * Personaje baje a su propia línea. Si se cambia el orden o se añade un
- * control, hay que revisar esa regla (y el test de formularioRonda.test.ts).
+ * El orden de cada fila no es libre: Role, Alive, (Kills,) Personaje. En el
+ * móvil, RankingModal.css pone a ancho completo el ÚLTIMO control de la fila
+ * para que Personaje baje a su propia línea. Si se cambia el orden o se añade
+ * un control detrás de Personaje, hay que revisar esa regla (y el test de
+ * formularioRonda.test.ts).
  *
  * `aliveDesdeMesa`: los jugadores cuyo Alive viene de la Mesa compartida
  * (script 33). Su casilla sale en sólo lectura (`options.readonly`, que
  * JsonForms convierte en deshabilitada).
+ *
+ * `conKills` (2011): un campo "Kills" entre Alive y Personaje, oculto si el
+ * jugador es espía (el espía no cobra kills).
  */
 export function uiEsquemaJugadores(
   players: string[],
-  aliveDesdeMesa: ReadonlySet<string> = new Set()
+  aliveDesdeMesa: ReadonlySet<string> = new Set(),
+  conKills = false
 ) {
   return {
     type: "VerticalLayout",
@@ -275,6 +356,22 @@ export function uiEsquemaJugadores(
                   ? { options: { readonly: true } }
                   : {}),
               },
+              ...(conKills
+                ? [
+                    {
+                      type: "Control",
+                      scope: `#/properties/${claveKills(player)}`,
+                      label: "Kills",
+                      rule: {
+                        effect: "HIDE",
+                        condition: {
+                          scope: `#/properties/${player}_role`,
+                          schema: { const: "Spy" },
+                        },
+                      },
+                    },
+                  ]
+                : []),
               {
                 type: "Control",
                 scope: `#/properties/${player}_personaje`,
@@ -345,18 +442,33 @@ const CAMPOS_CON_CONTROL_POR_ESPIA = new Set([CAMPO_TRIO_POR_ESPIA, CAMPO_MATADO
  * (`camposDatosAdicionales`). `espias`: los nombres de los jugadores marcados de
  * espía; con dos, se añaden las propiedades de cada uno.
  */
-export function esquemaDatosAdicionales(requeridos: string[], espias: readonly string[] = []) {
-  return {
-    type: "object",
-    properties:
-      espias.length === 2
-        ? {
-            ...PROPIEDADES_DATOS_ADICIONALES,
-            ...propiedadesPorEspia(espias, requeridos.includes(CAMPO_MATADOS_POR_ESPIA)),
-          }
-        : PROPIEDADES_DATOS_ADICIONALES,
-    required: requeridos,
-  };
+export function esquemaDatosAdicionales(
+  requeridos: string[],
+  espias: readonly string[] = [],
+  rebeldes: readonly string[] = []
+) {
+  const base =
+    espias.length === 2
+      ? {
+          ...PROPIEDADES_DATOS_ADICIONALES,
+          ...propiedadesPorEspia(espias, requeridos.includes(CAMPO_MATADOS_POR_ESPIA)),
+        }
+      : PROPIEDADES_DATOS_ADICIONALES;
+  // "Who killed the King?" (2011, victoria rebelde): los rebeldes marcados.
+  const properties = requeridos.includes(CAMPO_QUIEN_MATO_AL_REY)
+    ? {
+        ...base,
+        [CAMPO_QUIEN_MATO_AL_REY]: {
+          type: "string",
+          title: "Who killed the King?",
+          oneOf: [
+            ...rebeldes.map((nombre) => ({ const: nombre, title: nombre })),
+            { const: SIN_ASESINO, title: "None (not a rebel)" },
+          ],
+        },
+      }
+    : base;
+  return { type: "object", properties, required: requeridos };
 }
 
 /**
@@ -381,8 +493,9 @@ export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly
               {
                 type: "Control",
                 scope: `#/properties/${requiredField}`,
-                // Un desplegable y no un autocompletar (el espía del duelo).
-                ...(requiredField === CAMPO_DUELO_POR_ESPIA
+                // Un desplegable y no un autocompletar (el espía del duelo,
+                // quién mató al Rey).
+                ...(requiredField === CAMPO_DUELO_POR_ESPIA || requiredField === CAMPO_QUIEN_MATO_AL_REY
                   ? { options: { autocomplete: false } }
                   : {}),
               },

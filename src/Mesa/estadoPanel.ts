@@ -1,5 +1,5 @@
 /** Qué hoja del panel está abierta (null: ninguna). */
-export type Vista = "identificar" | "mio" | "gestionar" | null;
+export type Vista = "identificar" | "mio" | "gestionar" | "fondo" | null;
 
 /*
  * MesaPage desmonta el panel (PanelMesaCompartida) mientras hay una ficha
@@ -19,7 +19,7 @@ export interface EstadoPanel {
   ocultas: number[];
 }
 
-const VISTAS: readonly Vista[] = ["identificar", "mio", "gestionar", null];
+const VISTAS: readonly Vista[] = ["identificar", "mio", "gestionar", "fondo", null];
 
 const esId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
 

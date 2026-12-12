@@ -4,7 +4,13 @@ import type { Personaje } from "../data/types";
 import { avisarMesa } from "../supabase/crearTorneo";
 import { crearMesa, reiniciarMesa } from "../supabase/mesaCompartida";
 import { isSupabaseConfigured } from "../supabase/client";
-import { crearRutaMesaCompartida, type ModoMesa } from "../Mesa/estadoMesa";
+import {
+  crearRutaMesaCompartida,
+  DETALLE_MODO_MESA,
+  ICONO_MODO_MESA,
+  NOMBRE_MODO_MESA,
+  type ModoMesa,
+} from "../Mesa/estadoMesa";
 import { mazosParaMesa } from "../Mesa/reparto";
 import { mazoEfectivo, nombresDeMazos, type MazoEfectivo } from "../data/mazos";
 import { useMesaCompartida } from "../Mesa/useMesaCompartida";
@@ -14,26 +20,35 @@ import { listarNombres, type AvisoNivel } from "./datosRonda";
 import {
   mesaVigente,
   opcionesEspias,
-  reyPorDefecto,
+  type EleccionMesa,
   type MesaRondaGuardada,
 } from "./mesaRonda";
+import type { ReglasSistema } from "../RankingModal/sistemas";
 
 interface Props {
   auth: AuthState;
   ronda: number;
   jugadores: string[];
-  /** Nivel y ranked con que se propone la mesa (los de la ronda anterior o el automático). */
-  nivelInicial: number;
-  isRankedInicial: boolean;
+  /**
+   * Rey, nivel y ranked de la ronda (`eleccionDelPaso`). Los guarda Ranking
+   * (`eleccionMesa-v1`): sin mesa, el modal los usa sin enseñarlos.
+   */
+  eleccion: EleccionMesa;
+  onCambiarEleccion: (cambio: Partial<EleccionMesa>) => void;
   avisoNivel: AvisoNivel | null;
   torneoId: number | null;
   /** La mesa ya creada para esta ronda, si la hay (vigente o no). */
   mesaGuardada: MesaRondaGuardada | null;
   onCreada: (mesa: MesaRondaGuardada) => void;
-  /** Olvida la mesa de esta ronda (caducada o perdida) para crear otra. */
+  /**
+   * Olvida la mesa de esta ronda para crear otra: caducada o perdida, o con
+   * «Cambiar tipo de mesa».
+   */
   onDescartar: () => void;
-  /** Al paso de cerrar la ronda (también "Jugar sin mesa compartida"). */
+  /** Abre el modal de la ronda: «Cerrar la ronda» y «Jugar sin mesa». */
   onCerrarRonda: () => void;
+  /** El modal se está abriendo ("⏳ Abriendo la ronda N…"). */
+  abriendo: boolean;
   /** El catálogo, o null si no ha cargado: sin él no hay reparto automático. */
   personajes: Personaje[] | null;
   /**
@@ -43,6 +58,8 @@ interface Props {
   mazo: MazoEfectivo;
   /** null: "Todos". */
   onCambiarMazo: (mazo: string | null) => void;
+  /** El sistema de puntuación de la partida: dice cuántos espías caben. */
+  reglas: ReglasSistema;
 }
 
 const escapar = (t: string) =>
@@ -62,8 +79,8 @@ export function mensajeMesaTelegram(
     .map((j, i) => (i === rey ? `<b>${escapar(j)}</b> 👑` : escapar(j)))
     .join(", ");
   return (
-    `🀄️ <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
-    `${isRanked ? "" : " · no ranked"}${modo === "automatico" ? " · reparto automático" : ""}` +
+    `${ICONO_MODO_MESA[modo]} <b>Ronda ${ronda}</b> · Nivel ${formatearNivel(nivel)}` +
+    `${isRanked ? "" : " · no ranked"} · ${DETALLE_MODO_MESA[modo]}` +
     ` (${jugadores.length} jugadores)\n` +
     `${lista}\n` +
     // La identidad no viaja entre navegadores (ver ../Mesa/estadoMesa.ts):
@@ -74,41 +91,48 @@ export function mensajeMesaTelegram(
 }
 
 /**
- * Paso «Mesa de la ronda» del asistente: la Mesa compartida de la ronda.
+ * Paso «Mesa de la ronda» del asistente: la Mesa compartida de la ronda (en
+ * la web, «Mesa: selección manual de personaje» o «Mesa: reparto automático
+ * de personaje»; ver NOMBRE_MODO_MESA).
  *
  * El host elige rey, nivel, ranked, (con 6 y 8 jugadores) espías y el mazo
  * de personajes (columna IMPRESO: ../data/mazos.ts), y crea la
  * mesa (un enlace fijo para toda la ronda). Cada jugador pone allí su rol y su
- * personaje; aquí se ve cuántos van listos. El modal de la ronda (paso «Cerrar
- * la ronda») toma de la mesa el rey, el nivel, el ranked, los personajes,
- * quién murió y, al terminar, los roles y el ganador. Crear la mesa no pide
- * sesión; publicarla en el grupo, sí (sólo organizadores).
+ * personaje; aquí se ve cuántos van listos. «✍️ Cerrar la ronda» abre el modal
+ * de la ronda, que toma de la mesa el rey, el nivel, el ranked, los
+ * personajes, quién murió y, al terminar, los roles y el ganador. Crear la
+ * mesa no pide sesión; publicarla en el grupo, sí (sólo organizadores).
+ *
+ * «Jugar sin mesa» abre el modal sin mesa: el modal usa el rey, el
+ * nivel, el ranked y el mazo elegidos aquí, y no enseña el nivel ni el ranked
+ * (sólo al corregir una ronda ya apuntada; ver `valoresParaModal`). Por eso
+ * los controles salen también sin base de datos.
  */
 export default function MesaDeRonda({
   auth,
   ronda,
   jugadores,
-  nivelInicial,
-  isRankedInicial,
+  eleccion,
+  onCambiarEleccion,
   avisoNivel,
   torneoId,
   mesaGuardada,
   onCreada,
   onDescartar,
   onCerrarRonda,
+  abriendo,
   personajes,
   mazo,
   onCambiarMazo,
+  reglas,
 }: Props) {
   const vigente = mesaVigente(mesaGuardada, jugadores) ? mesaGuardada : null;
-  const [rey, setRey] = useState(() => reyPorDefecto(ronda, jugadores.length));
-  const [nivel, setNivel] = useState(nivelInicial);
-  const [nivelTocado, setNivelTocado] = useState(false);
-  const [isRanked, setIsRanked] = useState(isRankedInicial);
+  const { rey, nivel, isRanked } = eleccion;
   // Con 6 y 8 jugadores hay dos repartos: el host dice cuántos espías hay, y
-  // la mesa lo usa para validar el rol que pone cada jugador. Con el resto, el
-  // reparto único: no se manda nada.
-  const opcionesDeEspias = opcionesEspias(jugadores.length);
+  // la mesa lo usa para validar el rol que pone cada jugador. Con el resto, o
+  // si el sistema de la partida sólo puntúa un espía (2021), no se manda nada
+  // y la BD usa el reparto de menos espías.
+  const opcionesDeEspias = opcionesEspias(jugadores.length, reglas);
   const mazos = personajes ? nombresDeMazos(personajes) : null;
   const [espias, setEspias] = useState<number | null>(() => opcionesDeEspias?.[0] ?? null);
   const [estado, setEstado] = useState<
@@ -117,14 +141,9 @@ export default function MesaDeRonda({
   const [aviso, setAviso] = useState<{ texto: string; error: boolean } | null>(null);
   const temporizador = useRef<number | null>(null);
 
-  // El nivel propuesto puede llegar después (los niveles vienen de la BD):
-  // mientras nadie toque el desplegable, se sigue.
-  useEffect(() => {
-    if (!nivelTocado) setNivel(nivelInicial);
-  }, [nivelInicial, nivelTocado]);
-  // El rey no necesita efecto: Ranking monta un MesaDeRonda nuevo (`key`) al
-  // cambiar la ronda, los jugadores o su orden, y el useState de arriba vuelve
-  // a proponer el jugador del puesto de la ronda.
+  // Rey, nivel y ranked no son estado de aquí: los guarda Ranking por ronda y
+  // orden de asiento (`eleccionDelPaso`), y un nivel sin tocar sigue al
+  // automático cuando llegan los niveles de la BD.
   useEffect(
     () => () => {
       if (temporizador.current !== null) window.clearTimeout(temporizador.current);
@@ -262,16 +281,132 @@ export default function MesaDeRonda({
     }
   };
 
+  /*
+   * Rey, nivel, ranked y mazo de la ronda: van a la mesa al crearla y, sin
+   * mesa, al modal de la ronda, que no enseña el nivel ni el ranked. Los
+   * espías, sólo para la mesa (sin base de datos no hay mesa).
+   */
+  const controles = (
+    <>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          Rey
+          <select
+            value={rey}
+            onChange={(e) => onCambiarEleccion({ rey: Number(e.target.value) })}
+            className="rounded border border-gray-300 px-2 py-1"
+          >
+            {jugadores.map((j, i) => (
+              <option key={j} value={i}>
+                {j}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          Nivel de la partida
+          <select
+            value={nivel}
+            onChange={(e) => onCambiarEleccion({ nivel: Number(e.target.value) })}
+            className="rounded border border-gray-300 px-2 py-1"
+          >
+            {NIVELES_PARTIDA.map((n) => (
+              <option key={n} value={n}>
+                {formatearNivel(n)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={isRanked}
+            onChange={(e) => onCambiarEleccion({ isRanked: e.target.checked })}
+            className="h-4 w-4"
+          />
+          Ranked
+        </label>
+        {isSupabaseConfigured && opcionesDeEspias && (
+          <label className="flex items-center gap-2 text-sm font-medium">
+            Espías
+            <select
+              value={espias ?? opcionesDeEspias[0]}
+              onChange={(e) => setEspias(Number(e.target.value))}
+              className="rounded border border-gray-300 px-2 py-1"
+            >
+              {opcionesDeEspias.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {/*
+          Qué cartas se ofrecen: las impresas por ese jugador (columna
+          IMPRESO). Vale para la mesa y, sin mesa, para el modal. Sin
+          catálogo no se sabe qué mazos hay: deshabilitado con el recordado.
+        */}
+        <label className="flex items-center gap-2 text-sm font-medium">
+          Mazo
+          <select
+            value={mazo.mazo ?? ""}
+            onChange={(e) => onCambiarMazo(e.target.value || null)}
+            disabled={!mazos}
+            className="rounded border border-gray-300 px-2 py-1"
+          >
+            <option value="">Todos</option>
+            {(mazos ?? (mazo.mazo ? [mazo.mazo] : [])).map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {mazo.desconocido && (
+        <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
+          ⚠️ El mazo que se eligió la última vez ya no está en la lista de
+          personajes: se usa «Todos».
+        </p>
+      )}
+      {avisoNivel !== null && nivel < avisoNivel.siguiente && (
+        <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
+          ⚠️ {listarNombres(avisoNivel.jugadores)}{" "}
+          {avisoNivel.jugadores.length === 1 ? "está" : "están"} al 100 % de
+          experiencia y {avisoNivel.jugadores.length === 1 ? "tiene" : "tienen"}{" "}
+          desbloqueado al menos el nivel {formatearNivel(avisoNivel.desbloqueado)}.
+          Comprueba si esta partida es de nivel {formatearNivel(avisoNivel.nivelMesa)} o
+          de {formatearNivel(avisoNivel.siguiente)}.
+        </p>
+      )}
+    </>
+  );
+
+  const textoCerrar = abriendo ? `⏳ Abriendo la ronda ${ronda}…` : `✍️ Cerrar la ronda ${ronda}`;
+  const claseCerrar =
+    "px-3 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg " +
+    (abriendo ? "opacity-60 cursor-wait" : "hover:bg-blue-800");
+
   if (!isSupabaseConfigured) {
     return (
-      <p className="text-sm text-gray-700">
-        La mesa compartida necesita la base de datos, y este despliegue no la tiene
-        configurada. Puedes cerrar la ronda directamente y apuntar los personajes en
-        el formulario.{" "}
-        <button type="button" className="text-blue-700 underline" onClick={onCerrarRonda}>
-          Cerrar la ronda →
+      <div className="space-y-3 text-left">
+        {controles}
+        <p className="text-sm text-gray-700">
+          La mesa necesita la base de datos, y este despliegue no la tiene
+          configurada. Puedes cerrar la ronda directamente y apuntar los personajes en
+          el formulario.
+        </p>
+        <button
+          type="button"
+          className={claseCerrar}
+          disabled={abriendo}
+          aria-busy={abriendo}
+          onClick={onCerrarRonda}
+        >
+          {textoCerrar}
         </button>
-      </p>
+      </div>
     );
   }
 
@@ -291,101 +426,7 @@ export default function MesaDeRonda({
 
       {!vigente ? (
         <>
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <label className="flex items-center gap-2 text-sm font-medium">
-              Rey
-              <select
-                value={rey}
-                onChange={(e) => setRey(Number(e.target.value))}
-                className="rounded border border-gray-300 px-2 py-1"
-              >
-                {jugadores.map((j, i) => (
-                  <option key={j} value={i}>
-                    {j}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm font-medium">
-              Nivel de la partida
-              <select
-                value={nivel}
-                onChange={(e) => {
-                  setNivel(Number(e.target.value));
-                  setNivelTocado(true);
-                }}
-                className="rounded border border-gray-300 px-2 py-1"
-              >
-                {NIVELES_PARTIDA.map((n) => (
-                  <option key={n} value={n}>
-                    {formatearNivel(n)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input
-                type="checkbox"
-                checked={isRanked}
-                onChange={(e) => setIsRanked(e.target.checked)}
-                className="h-4 w-4"
-              />
-              Ranked
-            </label>
-            {opcionesDeEspias && (
-              <label className="flex items-center gap-2 text-sm font-medium">
-                Espías
-                <select
-                  value={espias ?? opcionesDeEspias[0]}
-                  onChange={(e) => setEspias(Number(e.target.value))}
-                  className="rounded border border-gray-300 px-2 py-1"
-                >
-                  {opcionesDeEspias.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {/*
-              Qué cartas se ofrecen: las impresas por ese jugador (columna
-              IMPRESO). Vale para la mesa y, sin mesa, para el modal. Sin
-              catálogo no se sabe qué mazos hay: deshabilitado con el recordado.
-            */}
-            <label className="flex items-center gap-2 text-sm font-medium">
-              Mazo
-              <select
-                value={mazo.mazo ?? ""}
-                onChange={(e) => onCambiarMazo(e.target.value || null)}
-                disabled={!mazos}
-                className="rounded border border-gray-300 px-2 py-1"
-              >
-                <option value="">Todos</option>
-                {(mazos ?? (mazo.mazo ? [mazo.mazo] : [])).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {mazo.desconocido && (
-            <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
-              ⚠️ El mazo que se eligió la última vez ya no está en la lista de
-              personajes: se usa «Todos».
-            </p>
-          )}
-          {avisoNivel !== null && nivel < avisoNivel.siguiente && (
-            <p role="status" className="rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800">
-              ⚠️ {listarNombres(avisoNivel.jugadores)}{" "}
-              {avisoNivel.jugadores.length === 1 ? "está" : "están"} al 100 % de
-              experiencia y {avisoNivel.jugadores.length === 1 ? "tiene" : "tienen"}{" "}
-              desbloqueado al menos el nivel {formatearNivel(avisoNivel.desbloqueado)}.
-              Comprueba si esta partida es de nivel {formatearNivel(avisoNivel.nivelMesa)} o
-              de {formatearNivel(avisoNivel.siguiente)}.
-            </p>
-          )}
+          {controles}
           {/*
             Tres formas de jugar la ronda, según cuántos usan la web. Las tres
             explicaciones son del cliente: la diferencia es quién apunta los
@@ -395,11 +436,15 @@ export default function MesaDeRonda({
             <li className="rounded border border-gray-200 p-2">
               <button
                 type="button"
-                className="px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
-                disabled={ocupado}
+                className={
+                  "px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg disabled:opacity-50 " +
+                  (abriendo ? "cursor-wait" : "hover:bg-gray-200")
+                }
+                disabled={ocupado || abriendo}
+                aria-busy={abriendo}
                 onClick={onCerrarRonda}
               >
-                Jugar sin mesa compartida
+                {abriendo ? `⏳ Abriendo la ronda ${ronda}…` : "Jugar sin mesa"}
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 Sólo el host usa la web: los roles y los personajes se reparten offline
@@ -413,7 +458,9 @@ export default function MesaDeRonda({
                 disabled={ocupado}
                 onClick={() => void crear("compartida")}
               >
-                {estado === "creando" ? "Creando…" : "🀄️ Mesa compartida"}
+                {estado === "creando"
+                  ? "Creando…"
+                  : `${ICONO_MODO_MESA.compartida} ${NOMBRE_MODO_MESA.compartida}`}
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 El host y algunos jugadores usan la web: el reparto es offline, y cada
@@ -428,7 +475,9 @@ export default function MesaDeRonda({
                 disabled={ocupado || !personajes}
                 onClick={() => void crear("automatico")}
               >
-                {estado === "creandoAuto" ? "Creando…" : "🎴 Mesa con reparto automático"}
+                {estado === "creandoAuto"
+                  ? "Creando…"
+                  : `${ICONO_MODO_MESA.automatico} ${NOMBRE_MODO_MESA.automatico}`}
               </button>
               <p className="mt-1 text-sm text-gray-700">
                 Todos los jugadores usan la web: los roles se reparten offline, cada uno
@@ -445,21 +494,23 @@ export default function MesaDeRonda({
         </>
       ) : (
         <>
-          <p className="text-sm">
-            Mesa {mesa?.modo === "automatico" ? "con reparto automático " : ""}de la ronda {ronda}
-            {mesa ? (
-              <>
-                {" "}· nivel {formatearNivel(mesa.nivel)}
-                {mesa.isRanked ? "" : " · no ranked"}
-                {opcionesDeEspias && mesa.espias !== null
-                  ? ` · ${mesa.espias} ${mesa.espias === 1 ? "espía" : "espías"}`
-                  : ""}
-                {mesa.impreso ? ` · mazo de ${mesa.impreso}` : ""}{" "}
-                · rey{" "}
-                <strong>{mesa.asientos.find((a) => a.posicion === mesa.rey)?.jugador}</strong>
-              </>
-            ) : null}
-          </p>
+          {/*
+            El tipo de mesa primero: los botones de elegirlo ya no se ven. La
+            ronda no, porque ya la dice el título del paso.
+          */}
+          {mesa && (
+            <p className="text-sm">
+              {ICONO_MODO_MESA[mesa.modo]} {NOMBRE_MODO_MESA[mesa.modo]}
+              {" "}· nivel {formatearNivel(mesa.nivel)}
+              {mesa.isRanked ? "" : " · no ranked"}
+              {opcionesDeEspias && mesa.espias !== null
+                ? ` · ${mesa.espias} ${mesa.espias === 1 ? "espía" : "espías"}`
+                : ""}
+              {mesa.impreso ? ` · mazo de ${mesa.impreso}` : ""}{" "}
+              · rey{" "}
+              <strong>{mesa.asientos.find((a) => a.posicion === mesa.rey)?.jugador}</strong>
+            </p>
+          )}
           {enlace && (
             <p className="break-all text-sm">
               <a href={enlace} target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">
@@ -485,16 +536,19 @@ export default function MesaDeRonda({
                   ? "📋✈️ Copiar y enviar al grupo"
                   : "📋 Copiar enlace"}
             </button>
+          </div>
+          {/*
+            Tres filas, en el orden en que se usan: mandar el enlace, rehacer la
+            mesa si algo sale mal y, al acabar, cerrar la ronda (decisión del
+            cliente, 2026-12-12). Entre la segunda y la tercera, el recuento de
+            conectados: se ve quién falta antes de cerrar. En el móvil, menos
+            relleno y hueco en la segunda para que sus dos botones quepan en
+            una línea a 375 px.
+          */}
+          <div className="flex flex-wrap gap-1.5 sm:gap-2">
             <button
               type="button"
-              className="px-3 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700"
-              onClick={onCerrarRonda}
-            >
-              Siguiente: cerrar la ronda →
-            </button>
-            <button
-              type="button"
-              className="px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+              className="px-2 sm:px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
               disabled={
                 estado !== "idle" || !mesa || (mesa.modo === "automatico" && !personajes)
               }
@@ -502,6 +556,28 @@ export default function MesaDeRonda({
               title="Todos vuelven a identificarse y a poner rol y personaje, con el mismo enlace"
             >
               {estado === "reiniciando" ? "Reiniciando…" : "🔄 Reiniciar la mesa"}
+            </button>
+            {/*
+              Para pasar a otro tipo de mesa (p. ej. de reparto automático a
+              selección manual porque a alguien no le va el móvil). La BD no
+              cambia el modo de una mesa: se olvida ésta y se crea otra, con
+              otro enlace (decisión del cliente). La vieja caduca sola.
+            */}
+            <button
+              type="button"
+              className="px-2 sm:px-3 py-2 text-sm font-medium text-gray-800 bg-gray-100 border border-gray-300 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+              disabled={estado !== "idle"}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    "¿Cambiar el tipo de mesa? Se creará otra mesa con otro enlace, que habrá que volver a mandar al grupo. La de ahora deja de usarse."
+                  )
+                ) {
+                  onDescartar();
+                }
+              }}
+            >
+              Cambiar tipo de mesa
             </button>
           </div>
           {mesa?.modo === "automatico" && !personajes && (
@@ -530,6 +606,17 @@ export default function MesaDeRonda({
               Descartar esta mesa
             </button>
           )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={claseCerrar}
+              disabled={abriendo}
+              aria-busy={abriendo}
+              onClick={onCerrarRonda}
+            >
+              {textoCerrar}
+            </button>
+          </div>
         </>
       )}
       <div aria-live="polite">

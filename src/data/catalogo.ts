@@ -53,6 +53,15 @@ export class CatalogoDesfasadoError extends Error {
   }
 }
 
+/**
+ * Todo fallo sale como una frase completa que ya dice qué ha fallado: las
+ * pantallas (la Mesa, Estadísticas › Personajes) pintan el mensaje tal cual,
+ * sin ponerle delante "No se pudo cargar…". El error original va en `cause`.
+ */
+const PREFIJO_FALLO = "No se pudo cargar la lista de personajes";
+const fallo = (motivo: string, cause?: unknown) =>
+  new Error(`${PREFIJO_FALLO}: ${motivo}`, cause === undefined ? undefined : { cause });
+
 async function descargarCatalogo(): Promise<Personaje[]> {
   // La señal cubre también la lectura del cuerpo.
   const signal = AbortSignal.timeout(TIEMPO_MAXIMO_CATALOGO_MS);
@@ -60,21 +69,28 @@ async function descargarCatalogo(): Promise<Personaje[]> {
   try {
     const respuesta = await fetch(urlCatalogo, { signal });
     if (!respuesta.ok) {
-      throw new Error(`No se pudo cargar la lista de personajes (HTTP ${respuesta.status}).`);
+      throw fallo(`el servidor ha respondido HTTP ${respuesta.status}.`);
     }
     texto = await respuesta.text();
   } catch (error) {
     // Se reconoce por la señal y no por el nombre del error (TimeoutError o
     // AbortError según el navegador).
     if (signal.aborted) {
-      throw new Error(
-        `La lista de personajes no ha llegado en ${TIEMPO_MAXIMO_CATALOGO_MS / 1000} s.`
-      );
+      throw fallo(`no ha llegado en ${TIEMPO_MAXIMO_CATALOGO_MS / 1000} s.`, error);
     }
-    throw error;
+    if (error instanceof Error && error.message.startsWith(PREFIJO_FALLO)) throw error;
+    // fetch rechaza con un TypeError ("Failed to fetch", "NetworkError…")
+    // que no explica nada a quien lo lee.
+    throw fallo("no hay conexión o el servidor no responde.", error);
   }
   if (texto.trimStart().startsWith("<")) throw new CatalogoDesfasadoError();
-  return comprobarCatalogo(JSON.parse(texto));
+  let datos: unknown;
+  try {
+    datos = JSON.parse(texto);
+  } catch (error) {
+    throw fallo("ha llegado incompleta. Recarga la página.", error);
+  }
+  return comprobarCatalogo(datos);
 }
 
 /**
@@ -94,7 +110,7 @@ function comprobarCatalogo(datos: unknown): Personaje[] {
         p.excelId > 0
     );
   if (!valida) {
-    throw new Error("La lista de personajes no tiene la forma esperada: recarga la página.");
+    throw fallo("no tiene la forma esperada. Recarga la página.");
   }
   return datos as Personaje[];
 }

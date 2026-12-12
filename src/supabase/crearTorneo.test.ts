@@ -6,7 +6,13 @@ import {
   muertosDeFilas,
   personajesSinResolver,
 } from "./crearTorneo";
-import { playerScoreVacio } from "../Ranking/rawDataPantalla";
+import {
+  filasRawData,
+  playerScoreVacio,
+  puntuacionesDesdeRawData,
+} from "../Ranking/rawDataPantalla";
+import { formatRawData, parseRawData } from "../Ranking/formatoRawData";
+import { NIVELES_PARTIDA } from "../Ranking/niveles";
 import type { PlayerScore } from "../Ranking/tipos";
 import type { Personaje } from "../data/types";
 
@@ -176,9 +182,9 @@ describe("emparejarFilas: el emparejado nombre-puntuación", () => {
 });
 
 describe("buildFilas: el payload que llega a crear_torneo()", () => {
-  it("emite las mismas filas que emparejarFilas pero sin la columna vive", () => {
-    // `vive` no existe en la tabla `puntuaciones`. Que no se cuele en el payload
-    // es el motivo de que haya dos funciones y no una.
+  it("emite las columnas de crear_torneo(): vive va como muerto, su contrario", () => {
+    // `puntuaciones` guarda `muerto` (script 39), no `vive`: si se mandara
+    // `vive`, crear_torneo() lo ignoraría y guardaría NULL ("no se sabe").
     const jugadores = ["Arcan", "Miquel"];
     const rondas: PlayerScore[][] = [
       [
@@ -197,6 +203,7 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
         puntos: 5,
         ganada: true,
         personaje: null,
+        muerto: true,
       },
       {
         num_partida: 1,
@@ -205,6 +212,7 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
         puntos: 2,
         ganada: false,
         personaje: null,
+        muerto: false,
       },
     ]);
     for (const fila of filas) {
@@ -223,9 +231,9 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
         puntuacion({ role: "V", score: 1, imported: true }),
       ],
       [
-        puntuacion({ role: "L", score: 2 }),
+        puntuacion({ role: "L", score: 2, alive: false }),
         puntuacion({ role: "R", score: 8, winner: true }),
-        puntuacion({ role: "A", score: 3 }),
+        puntuacion({ role: "A", score: 3, alive: false }),
       ],
     ];
 
@@ -235,10 +243,14 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
     expect(payload).toHaveLength(detalle.length);
     expect(payload).toEqual(
       detalle.map(({ vive, excelIdPersonaje, ...resto }) => {
-        void vive;
         void excelIdPersonaje;
-        return resto;
+        return { ...resto, muerto: !vive };
       })
+    );
+    // Lo que se guarda y lo que se anuncia en Telegram salen de las mismas
+    // filas: los muertos del aviso son los `muerto` del payload.
+    expect(muertosDeFilas(detalle)).toEqual(
+      payload.filter((f) => f.muerto).map(({ num_partida, jugador }) => ({ num_partida, jugador }))
     );
   });
 });
@@ -445,6 +457,46 @@ describe("muertosDeFilas: los muertos para el aviso de Telegram", () => {
 
     expect(muertosDeFilas(emparejarFilas(rondas, ["Arcan", "Miquel"]))).toEqual(
       []
+    );
+  });
+});
+
+describe("muerto: de quien apunta, por el Raw Data, a lo que se guarda", () => {
+  /*
+   * Quien no es organizador manda el Raw Data y otro lo importa y guarda. Lo
+   * único que lleva la muerte por ese camino es la marca "muere"
+   * (formatoRawData) que `puntuacionesDesdeRawData` convierte en `alive`. Si
+   * esa cadena se rompe, el organizador guarda a todos vivos sin que nada lo
+   * diga.
+   */
+  it("un jugador muerto en origen llega muerto al payload del que importa", () => {
+    const jugadores = ["Arcan", "Miquel", "AliG", "Zatara", "Han Jin"];
+    const ronda: PlayerScore[] = [
+      puntuacion({ role: "R", score: 5, winner: true }),
+      puntuacion({ role: "L", score: 3, winner: true, alive: false }),
+      puntuacion({ role: "V", alive: false }),
+      puntuacion({ role: "V", alive: false }),
+      puntuacion({ role: "A", score: 1 }),
+    ];
+    const texto = formatRawData({
+      fecha: "2026-12-12",
+      scoringSystem: "2024-01-01",
+      torneoId: null,
+      descripcion: "",
+      jugadores,
+      rondas: [{ numPartida: 1, nivel: 5, isRanked: true }],
+      filas: filasRawData(emparejarFilas([ronda], jugadores)),
+    });
+    const leido = parseRawData(texto, {
+      sistemasValidos: ["2024-01-01"],
+      nivelesValidos: NIVELES_PARTIDA,
+      excelIdsValidos: null,
+    });
+    if (!leido.ok) throw new Error(leido.errores.join(" "));
+    const { playerScores } = puntuacionesDesdeRawData(leido.partida, null);
+
+    expect(buildFilas(playerScores, jugadores, null).map((f) => f.muerto)).toEqual(
+      [false, true, true, true, false]
     );
   });
 });

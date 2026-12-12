@@ -5,6 +5,7 @@ import {
   listarNombres,
   nivelAutomaticoMesa,
   valoresInicialesRonda,
+  valoresParaModal,
 } from "./datosRonda";
 import type { PlayerLevel } from "../data";
 import type { GameScore } from "./tipos";
@@ -25,6 +26,49 @@ const juego = (parcial: Partial<GameScore> = {}): GameScore => ({
   nivel: null,
   isRanked: null,
   ...parcial,
+});
+
+/*
+ * Sin apuntar, el modal no enseña el nivel ni el ranked: lo que se guarda
+ * tiene que ser lo que se eligió en el paso «Mesa de la ronda» (o en la mesa).
+ * Si alguien vuelve a mezclar aquí la ronda anterior o el automático, se
+ * guardaría un nivel que nadie ha visto.
+ */
+describe("valoresParaModal", () => {
+  const gameScores = [juego({ nivel: 9, isRanked: false }), juego({ nivel: 10, isRanked: true })];
+  const paso = { nivel: 8, isRanked: false };
+
+  it("sin mesa ni apuntar: los del paso, ocultos", () => {
+    expect(
+      valoresParaModal({ apuntada: false, gameScores, ronda: 3, nivelAutomatico: 5, mesa: null, paso })
+    ).toEqual({ nivel: 8, isRanked: false, origenNivel: "paso", visibles: false });
+  });
+
+  it("con mesa y sin apuntar: los de la mesa, ocultos (no los del paso)", () => {
+    expect(
+      valoresParaModal({
+        apuntada: false,
+        gameScores,
+        ronda: 3,
+        nivelAutomatico: 5,
+        mesa: { nivel: 11, isRanked: true },
+        paso,
+      })
+    ).toEqual({ nivel: 11, isRanked: true, origenNivel: "mesa", visibles: false });
+  });
+
+  it("ronda apuntada (el «+»): los suyos y a la vista, aunque haya mesa o paso", () => {
+    expect(
+      valoresParaModal({
+        apuntada: true,
+        gameScores,
+        ronda: 1,
+        nivelAutomatico: 5,
+        mesa: { nivel: 11, isRanked: true },
+        paso,
+      })
+    ).toEqual({ nivel: 9, isRanked: false, origenNivel: "propia", visibles: true });
+  });
 });
 
 describe("valoresInicialesRonda con Mesa compartida", () => {

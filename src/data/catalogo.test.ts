@@ -49,6 +49,24 @@ describe("cargarPersonajes", () => {
   });
 
   /*
+   * La Mesa y Estadísticas › Personajes pintan el mensaje tal cual, sin
+   * explicar delante qué ha fallado (antes salía "No se pudo cargar el
+   * catálogo de personajes: No se pudo cargar la lista…"). Si un fallo de red
+   * se dejara pasar sin envolver, se leería sólo "Failed to fetch".
+   */
+  it("un fallo de red sale como una frase que dice qué ha fallado", async () => {
+    const deRed = new TypeError("Failed to fetch");
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(deRed)));
+    const { cargarPersonajes } = await import("./catalogo");
+
+    const error = await cargarPersonajes().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/^No se pudo cargar la lista de personajes: /);
+    expect((error as Error).cause).toBe(deRed);
+  });
+
+  /*
    * Una pestaña abierta antes de publicar pide la lista con el hash viejo, que
    * ya no existe. Cloudflare no da 404: contesta 200 con la página de la web
    * (not_found_handling "single-page-application"). Tiene que salir "recarga

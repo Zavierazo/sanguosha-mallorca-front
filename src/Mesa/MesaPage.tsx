@@ -27,7 +27,8 @@ import {
 import { guardarEstadoPanel, leerEstadoPanel } from "./estadoPanel";
 import { useMesaCompartida } from "./useMesaCompartida";
 import PanelMesaCompartida from "./PanelMesaCompartida";
-import { buscarFondo, escribirFondo, leerFondo, urlFondo } from "./fondos";
+import { buscarFondo, urlFondo } from "./fondos";
+import { useFondoMesa } from "./useFondoMesa";
 import { escribirMostrarDinastias, leerMostrarDinastias } from "./dinastias";
 import { useHorizontal } from "./useHorizontal";
 import { usePantallaCompleta } from "./usePantallaCompleta";
@@ -108,11 +109,8 @@ export default function MesaPage() {
   const [menuInformacionVisible, setMenuInformacionVisible] = useState(false);
   const [indiceTamano, setIndiceTamano] = useState(leerIndiceTamano);
   const [ilustracionAmpliada, setIlustracionAmpliada] = useState(false);
-  const [fondoId, setFondoId] = useState(leerFondo);
-  const cambiarFondo = useCallback((id: string | null) => {
-    setFondoId(id);
-    escribirFondo(id);
-  }, []);
+  // Aquí y no en el panel: una descarga en curso sigue al abrir una ficha.
+  const fondoMesa = useFondoMesa();
   const [mostrarDinastias, setMostrarDinastias] = useState(leerMostrarDinastias);
   const cambiarMostrarDinastias = useCallback((mostrar: boolean) => {
     setMostrarDinastias(mostrar);
@@ -140,7 +138,7 @@ export default function MesaPage() {
           setErrorCarga(
             error instanceof Error
               ? error.message
-              : "No se pudo cargar el catálogo de personajes."
+              : "No se pudo cargar la lista de personajes."
           );
         }
       });
@@ -306,7 +304,7 @@ export default function MesaPage() {
   }
 
   // El fondo elegido sólo se pinta en la vista de la mesa, no en la ficha.
-  const fondo = excelIdSeleccionado === null ? buscarFondo(fondoId) : null;
+  const fondo = excelIdSeleccionado === null ? buscarFondo(fondoMesa.fondoId) : null;
 
   return (
     <main
@@ -315,7 +313,8 @@ export default function MesaPage() {
     >
       {errorCarga && (
         <p className="mesa-error" role="alert">
-          No se pudo cargar el catálogo de personajes: {errorCarga}{" "}
+          {/* El mensaje ya dice qué ha fallado (../data/catalogo.ts). */}
+          {errorCarga}{" "}
           <button type="button" onClick={reintentarCatalogo}>
             Reintentar
           </button>
@@ -327,8 +326,8 @@ export default function MesaPage() {
           personajes={personajes}
           enVivo={compartida.enVivo}
           recargar={compartida.recargar}
-          fondo={fondoId}
-          onCambiarFondo={cambiarFondo}
+          fondo={fondoMesa}
+          onElegirFondo={fondoMesa.elegir}
           mostrarDinastias={mostrarDinastias}
           onCambiarMostrarDinastias={cambiarMostrarDinastias}
           pantallaCompleta={pantallaCompleta}

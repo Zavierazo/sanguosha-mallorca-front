@@ -2,51 +2,29 @@ import React from "react";
 import { COLOR_DINASTIA, type DinastiaLE } from "./dinastias";
 
 /**
- * La dinastía de mi carta en "Tu personaje". `opciones` son las de la carta a
- * este nivel (opcionesDinastia): las cinco para un LE, DE o WEST (JIN sólo a
- * nivel 9 o más), las dos partes para un híbrido. `dinastiaCarta` es la de la
- * carta en el Excel, para el título.
- *
- * Con `cambiarA` (un híbrido con la mesa ya revelada, ver controlesJugador),
- * en vez de los botones de elegir sale uno solo, "Cambiar a dinastía X".
+ * La dinastía de mi carta en "Tu personaje": un botón por opción, con la
+ * actual marcada. `opciones` las decide el panel: antes de revelar, las de
+ * elegir (opcionesDinastia: las cinco para un LE, DE o WEST, las dos partes
+ * para un híbrido); con la mesa revelada, las del cambio de un híbrido
+ * (opcionesCambioDinastia). `dinastiaCarta` es la de la carta en el Excel,
+ * para el título. Tocar la que ya está marcada no hace nada.
  */
 export default function SelectorDinastia({
   opciones,
   dinastiaCarta,
   valor,
-  cambiarA = null,
   onElegir,
   deshabilitado,
 }: {
   opciones: readonly DinastiaLE[];
   dinastiaCarta: string;
   valor: DinastiaLE | null;
-  cambiarA?: DinastiaLE | null;
   onElegir: (d: DinastiaLE) => void;
   deshabilitado: boolean;
 }) {
-  const carta = dinastiaCarta ? ` (personaje ${dinastiaCarta})` : "";
-  if (cambiarA !== null) {
-    return (
-      <fieldset className="mesa-panel-dinastias">
-        <legend>{`Dinastía${valor ? `: ${valor}` : ""}${carta}`}</legend>
-        <div>
-          <button
-            type="button"
-            disabled={deshabilitado}
-            style={{ borderColor: COLOR_DINASTIA[cambiarA] }}
-            onClick={() => onElegir(cambiarA)}
-          >
-            <span aria-hidden="true" style={{ background: COLOR_DINASTIA[cambiarA] }} />
-            Cambiar a dinastía {cambiarA}
-          </button>
-        </div>
-      </fieldset>
-    );
-  }
   return (
     <fieldset className="mesa-panel-dinastias">
-      <legend>{`Dinastía${carta}`}</legend>
+      <legend>{dinastiaCarta ? `Dinastía (personaje ${dinastiaCarta})` : "Dinastía"}</legend>
       <div>
         {opciones.map((d) => (
           <button
@@ -55,7 +33,9 @@ export default function SelectorDinastia({
             aria-pressed={valor === d}
             disabled={deshabilitado}
             style={{ borderColor: COLOR_DINASTIA[d] }}
-            onClick={() => onElegir(d)}
+            onClick={() => {
+              if (d !== valor) onElegir(d);
+            }}
           >
             <span aria-hidden="true" style={{ background: COLOR_DINASTIA[d] }} />
             {d}

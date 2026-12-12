@@ -1,16 +1,19 @@
 import React from "react";
 import CreatableSelect from "react-select/creatable";
-import CampoNumero from "../ui/CampoNumero";
-import type { OpcionJugador } from "./cacheJugadores";
+import { MESES_ACTIVIDAD, type OpcionJugador } from "./cacheJugadores";
 import type { TournamentData } from "./tipos";
+import type { TorneoContinuado } from "./torneoContinuado";
+import { nombreSistema, reglasDe } from "../RankingModal/sistemas";
 
 interface PasoJugadoresProps {
-  /** Meses de actividad con que se filtra el selector. */
-  meses: number;
-  onCambiarMeses: (meses: number) => void;
-  /** El estado de la lectura de jugadores, niveles y torneos. */
-  estadoActualizacion: "idle" | "updating" | "done";
-  onActualizar: () => void;
+  /** Marcada "Mostrar todos los jugadores": el selector no filtra por meses. */
+  mostrarTodos: boolean;
+  onCambiarMostrarTodos: (todos: boolean) => void;
+  /**
+   * La lista tiene fechas y se puede filtrar. Con la semilla del bundle
+   * (navegador nuevo y BD caída) no: el texto y la casilla dirían algo falso.
+   */
+  filtrable: boolean;
   opciones: OpcionJugador[];
   /** Los jugadores elegidos, en orden de asiento. */
   jugadores: string[];
@@ -18,9 +21,8 @@ interface PasoJugadoresProps {
   onCambiarJugadores: (seleccion: string[]) => void;
   /** Si esta mesa ya jugó un torneo junta; vacío si no hay nada que decir. */
   mensajeTorneo: string;
-  /** "Continuación de torneo", tal como está escrito. */
-  torneoId: string;
-  onCambiarTorneoId: (torneoId: string) => void;
+  /** El torneo que se continúa y su sistema de puntuación, o null si es nuevo. */
+  torneoContinuado: TorneoContinuado | null;
   /** Ya se ha barajado el orden: aparece "Restore Original Order". */
   aleatorizado: boolean;
   onAleatorizar: () => void;
@@ -42,16 +44,14 @@ interface PasoJugadoresProps {
  * aquí vive en Ranking.
  */
 const PasoJugadores = ({
-  meses,
-  onCambiarMeses,
-  estadoActualizacion,
-  onActualizar,
+  mostrarTodos,
+  onCambiarMostrarTodos,
+  filtrable,
   opciones,
   jugadores,
   onCambiarJugadores,
   mensajeTorneo,
-  torneoId,
-  onCambiarTorneoId,
+  torneoContinuado,
   aleatorizado,
   onAleatorizar,
   onRestaurarOrden,
@@ -63,34 +63,26 @@ const PasoJugadores = ({
   onSiguiente,
 }: PasoJugadoresProps) => (
   <>
-    <div className="flex items-center justify-center gap-2 mb-4">
-      <CampoNumero
-        id="monthsFilter"
-        name="monthsFilter"
-        min={1}
-        max={120}
-        valor={meses}
-        onCambiar={onCambiarMeses}
-        className="w-16 px-2 py-1 text-sm border border-gray-300 rounded"
-        title="Número de meses hacia atrás para filtrar jugadores"
-      />
-      <span className="text-sm text-gray-600">meses</span>
-      <button
-        type="button"
-        className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:ring-4 focus:outline-none focus:ring-blue-300"
-        onClick={onActualizar}
-        title="Volver a leer jugadores, niveles y torneos de la base de datos (y la lista de personajes, si no llegó)"
-        disabled={estadoActualizacion === 'updating'}
-      >
-        🔄 Actualizar jugadores
-      </button>
-      {estadoActualizacion === 'updating' && (
-        <span className="text-yellow-600 text-sm font-medium">Actualizando...</span>
-      )}
-      {estadoActualizacion === 'done' && (
-        <span className="text-green-600 text-sm font-medium">✅ Done</span>
-      )}
-    </div>
+    {/*
+      Sin botón de volver a leer: si la BD falla, el aviso rojo de arriba
+      (ErrorDatosRanking) tiene su Reintentar. La casilla no consulta nada:
+      la lectura ya trae a todos los jugadores (ver opcionesJugadores).
+    */}
+    {filtrable && (
+      <div className="mb-4 text-sm text-gray-700">
+        <p className={mostrarTodos ? "text-gray-400 line-through" : undefined}>
+          Salen los jugadores que han jugado en los últimos {MESES_ACTIVIDAD} meses.
+        </p>
+        <label className="mt-1 inline-flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={mostrarTodos}
+            onChange={(e) => onCambiarMostrarTodos(e.target.checked)}
+          />
+          Mostrar todos los jugadores
+        </label>
+      </div>
+    )}
     <CreatableSelect
       isMulti
       isSearchable={true}
@@ -127,19 +119,16 @@ const PasoJugadores = ({
       El nivel de la partida ya no se elige aquí sino en el modal de cada
       ronda, con su aviso de "puede que hoy suba de nivel".
     */}
-    <div className="flex items-center justify-center mt-2">
-      <label htmlFor="lastTorneoId" className="text-sm font-medium">
-        Continuación de torneo:
-      </label>
-      <input
-        id="lastTorneoId"
-        type="number"
-        min="1"
-        value={torneoId}
-        onChange={(e) => onCambiarTorneoId(e.target.value)}
-        className="ml-2 border border-gray-300 rounded px-2 py-1"
-      />
-    </div>
+    {/*
+      El torneo que se continúa ya no se escribe a mano: lo ponen Continue
+      Tournament, guardar e importar un Raw Data (./torneoContinuado.ts).
+    */}
+    {torneoContinuado && (
+      <p className="mt-2 text-center text-sm font-medium">
+        Continuando el torneo {torneoContinuado.torneoId} · sistema{" "}
+        {nombreSistema(torneoContinuado.scoringSystem)}
+      </p>
+    )}
     <button
       type="button"
       className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-green-600 rounded-lg hover:bg-green-700 focus:ring-4 focus:outline-none focus:ring-green-300"
@@ -159,7 +148,11 @@ const PasoJugadores = ({
     )}
     {torneoActivo && !torneoActivo.isCompleted && (
       <>
-        {(torneoActivo.scoringSystem === '2024-01-01' || torneoActivo.scoringSystem === null) && (
+        {/*
+          Se continúa con el sistema de puntuación del torneo, si el modal lo
+          sabe puntuar (../RankingModal/sistemas.ts): hoy, los cuatro de la BD.
+        */}
+        {reglasDe(torneoActivo.scoringSystem) ? (
           <button
             type="button"
             className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-purple-600 rounded-lg hover:bg-purple-700 focus:ring-4 focus:outline-none focus:ring-purple-300 disabled:bg-gray-400"
@@ -168,23 +161,15 @@ const PasoJugadores = ({
           >
             {cargandoTorneo ? "🏆 Cargando…" : "🏆 Continue Tournament"}
           </button>
-        )}
-        {torneoActivo.scoringSystem === '2021-04-01' && (
-          <button
-            type="button"
-            className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700 focus:ring-4 focus:outline-none focus:ring-orange-300"
-            onClick={onContinuarTorneo}
-          >
-            🏆 Torneo de 2021
-          </button>
-        )}
-        {torneoActivo.scoringSystem && torneoActivo.scoringSystem < '2021-04-01' && (
+        ) : (
           <button
             type="button"
             disabled
             className="mt-2 ml-2 px-4 py-2 text-sm font-medium text-white bg-gray-400 rounded-lg cursor-not-allowed"
           >
-            🏆 Torneo anterior a 2021
+            {torneoActivo.scoringSystem
+              ? `🏆 Torneo de ${nombreSistema(torneoActivo.scoringSystem)}: sistema de puntuación no disponible`
+              : "🏆 Torneo sin sistema de puntuación"}
           </button>
         )}
       </>

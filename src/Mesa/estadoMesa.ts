@@ -5,7 +5,7 @@
  * enmascarada); aquí sólo se interpreta esa respuesta: se valida, se traduce a
  * lo que pinta cada asiento y se decide qué controles tiene el jugador.
  */
-import { dinastiaAlternativa, esDinastiaLEValida, type DinastiaLE } from "./dinastias";
+import { esDinastiaLEValida, type DinastiaLE } from "./dinastias";
 import type { AsientoMesa } from "./mesa";
 import {
   TEMPORIZADOR_MAX,
@@ -49,6 +49,27 @@ export interface AsientoCompartido {
  * "automatico": la BD le reparte una mano según su rol y elige de ella.
  */
 export type ModoMesa = "compartida" | "automatico";
+
+/**
+ * Cómo se llama cada modo en la web (`NOMBRE_MODO_MESA`) y en el aviso de
+ * Telegram (`DETALLE_MODO_MESA`, tras "Ronda N · Nivel X ·"). Decisión del
+ * cliente, 2026-12-12. En el código y en la BD (`mesas.modo`) siguen siendo
+ * "compartida" y "automatico".
+ */
+export const DETALLE_MODO_MESA: Readonly<Record<ModoMesa, string>> = {
+  compartida: "selección manual de personaje",
+  automatico: "reparto automático de personaje",
+};
+export const NOMBRE_MODO_MESA: Readonly<Record<ModoMesa, string>> = {
+  compartida: `Mesa: ${DETALLE_MODO_MESA.compartida}`,
+  automatico: `Mesa: ${DETALLE_MODO_MESA.automatico}`,
+};
+
+/** El emoji de cada modo, en los botones del paso «Mesa de la ronda» y su resumen. */
+export const ICONO_MODO_MESA: Readonly<Record<ModoMesa, string>> = {
+  compartida: "🀄️",
+  automatico: "🎴",
+};
 
 export interface MesaCompartida {
   id: string;
@@ -538,13 +559,13 @@ export interface ControlesJugador {
    */
   dinastiaBloqueada: boolean;
   /**
-   * Con la mesa revelada, un híbrido cambia a su otra dinastía con un botón
-   * ("Cambiar a dinastía X", decisión del cliente) en vez del selector
-   * deshabilitado: la de destino, o null si no toca (no es un híbrido, sólo
-   * le queda una a este nivel, o aún no se sabe la que tiene). Sólo con
-   * `dinastiaBloqueada`.
+   * Con la mesa revelada, un híbrido cambia de dinastía con los botones del
+   * selector, activos (decisión del cliente): las de `opcionesCambioDinastia`
+   * (las cinco, o LE y DE para un "LE&DE"). Null si no toca: la mesa no está
+   * revelada, la carta no es un híbrido (LE, DE y WEST siguen bloqueadas) o
+   * no hay al menos dos opciones. Sólo con `dinastiaBloqueada`.
    */
-  cambiarA: DinastiaLE | null;
+  cambioDinastia: readonly DinastiaLE[] | null;
   /** Recordar que los demás no ven la carta (stealth). */
   avisoStealth: boolean;
   /**
@@ -556,29 +577,31 @@ export interface ControlesJugador {
 }
 
 /**
- * `dinastia`: las opciones de mi carta a este nivel (opcionesDinastia) y la
- * que tiene ahora, para el botón de cambiar de un híbrido.
+ * `opcionesCambio`: a qué dinastías puede cambiar mi carta tras la
+ * revelación (opcionesCambioDinastia de dinastias.ts).
  */
 export function controlesJugador(
   carta: { esStealth?: boolean; esLe: boolean } | null,
   asiento: AsientoCompartido | undefined,
   fase: FaseMesa,
-  dinastia: { opciones: readonly DinastiaLE[]; actual: DinastiaLE | null } = {
-    opciones: [],
-    actual: null,
-  }
+  opcionesCambio: readonly DinastiaLE[] = []
 ): ControlesJugador {
   const pedirDinastia = carta?.esLe === true;
-  const revelada = fase === "revelada";
-  const cambiarA =
-    pedirDinastia && revelada ? dinastiaAlternativa(dinastia.opciones, dinastia.actual) : null;
-  const dinastiaBloqueada = revelada;
+  const dinastiaBloqueada = fase === "revelada";
+  const cambioDinastia =
+    pedirDinastia && dinastiaBloqueada && opcionesCambio.length >= 2 ? opcionesCambio : null;
   // Si la mesa ya enseña mi carta, nadie ve "Stealth": es el rey stealth que
   // se reveló antes de la revelación general (la mesa enmascarada sólo manda
   // `revelado: true` en la fase revelada, pero ya manda su carta).
   const cartaVisible = asiento !== undefined && asiento.excelId !== null && !asiento.oculto;
   if (asiento === undefined || asiento.revelado || cartaVisible) {
-    return { pedirDinastia, dinastiaBloqueada, cambiarA, avisoStealth: false, puedeRevelar: false };
+    return {
+      pedirDinastia,
+      dinastiaBloqueada,
+      cambioDinastia,
+      avisoStealth: false,
+      puedeRevelar: false,
+    };
   }
   // Revelar tiene sentido cuando la carta se vería si no fuera stealth: en
   // la fase revelada (o siendo el rey, cuya carta se ve desde el principio).
@@ -589,7 +612,7 @@ export function controlesJugador(
   return {
     pedirDinastia,
     dinastiaBloqueada,
-    cambiarA,
+    cambioDinastia,
     avisoStealth: carta?.esStealth === true || oculto,
     puedeRevelar: oculto,
   };

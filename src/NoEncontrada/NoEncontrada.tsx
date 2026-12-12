@@ -22,9 +22,9 @@ const NoEncontrada = () => {
             No existe esta página
           </h1>
           <p className="text-slate-600 mb-8">
-            La dirección <code className="rounded bg-slate-200 px-1.5 py-0.5 text-slate-800 break-all">{pathname}</code>{' '}
-            no corresponde a ninguna página de la web. Puede que el enlace esté
-            mal escrito o que sea de una versión anterior.
+            Puede que la dirección{' '}
+            <code className="rounded bg-slate-200 px-1.5 py-0.5 text-slate-800 break-all">{pathname}</code>{' '}
+            esté mal escrita o que sea de una versión anterior.
           </p>
           <Link
             to="/"

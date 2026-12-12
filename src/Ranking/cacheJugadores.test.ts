@@ -16,7 +16,7 @@ const HOY = new Date(2026, 5, 15); // 15 de junio de 2026
 
 describe("opcionesJugadores", () => {
   it("sin copia guardada da la semilla entera, sin filtrar por meses", () => {
-    const opciones = opcionesJugadores(null, 1, HOY);
+    const opciones = opcionesJugadores(null, 3, HOY);
 
     expect(opciones).toHaveLength(players.length);
     expect(opciones.map((o) => o.value)).toEqual(players.map((p) => p.name));
@@ -37,8 +37,8 @@ describe("opcionesJugadores", () => {
       "Reciente",
       "SinFecha",
     ]);
-    // Con más meses vuelve a entrar.
-    expect(opcionesJugadores(cache, 12, HOY).map((o) => o.value)).toEqual([
+    // "Mostrar todos los jugadores" (null): vuelve a entrar el antiguo.
+    expect(opcionesJugadores(cache, null, HOY).map((o) => o.value)).toEqual([
       "Reciente",
       "Antiguo",
       "SinFecha",

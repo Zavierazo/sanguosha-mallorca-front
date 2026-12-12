@@ -25,7 +25,7 @@ import {
   type AsientoCompartido,
 } from "./estadoMesa";
 import { siguienteExcelIdFicha } from "./mesa";
-import { opcionesDinastia } from "./dinastias";
+import { opcionesCambioDinastia } from "./dinastias";
 
 const ID = "6f1c2c7e-1b2a-4c3d-9e8f-0123456789ab";
 const CANAL = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
@@ -269,26 +269,27 @@ describe("controlesJugador", () => {
     ).toMatchObject({ pedirDinastia: true, dinastiaBloqueada: true });
   });
 
-  // Decisión del cliente: un híbrido, en cambio, cambia a su otra dinastía
-  // tras la revelación ("Cambiar a dinastía X"), y sólo entonces (antes se
-  // elige con los botones de siempre). Las opciones salen de opcionesDinastia.
-  it("un híbrido revelado cambia a la otra; un LE o un híbrido con una sola, no", () => {
+  // Decisión del cliente: un híbrido, en cambio, cambia de dinastía tras la
+  // revelación (a cualquiera de las cinco; "LE&DE" entre LE y DE), y sólo
+  // entonces: antes se elige entre sus dos partes. LE, DE y WEST, no.
+  it("un híbrido revelado puede cambiar; antes de revelar, un LE o sin opciones, no", () => {
     const hibrido = { esLe: true };
-    const qunShu = { opciones: opcionesDinastia("QUN&SHU", 11), actual: "QUN" as const };
+    const qunShu = opcionesCambioDinastia("QUN&SHU", 11);
     const revelado = a({ dinastia: "QUN", excelId: 7, revelado: true });
     expect(controlesJugador(hibrido, revelado, "revelada", qunShu)).toMatchObject({
       dinastiaBloqueada: true,
-      cambiarA: "SHU",
+      cambioDinastia: ["QUN", "JIN", "WU", "SHU", "WEI"],
     });
     expect(
-      controlesJugador(hibrido, revelado, "revelada", { ...qunShu, actual: "SHU" }).cambiarA
-    ).toBe("QUN");
-    expect(controlesJugador(hibrido, a(), "eligiendo", qunShu).cambiarA).toBeNull();
-    const le = { opciones: opcionesDinastia("LE", 11), actual: "QUN" as const };
-    expect(controlesJugador(hibrido, revelado, "revelada", le).cambiarA).toBeNull();
-    const jinWei8 = { opciones: opcionesDinastia("JIN&WEI", 8), actual: "WEI" as const };
-    expect(controlesJugador(hibrido, revelado, "revelada", jinWei8).cambiarA).toBeNull();
-    expect(controlesJugador({ esLe: false }, revelado, "revelada", qunShu).cambiarA).toBeNull();
+      controlesJugador(hibrido, revelado, "revelada", opcionesCambioDinastia("JIN&WEI", 8))
+        .cambioDinastia
+    ).toEqual(["QUN", "WU", "SHU", "WEI"]);
+    expect(controlesJugador(hibrido, a(), "eligiendo", qunShu).cambioDinastia).toBeNull();
+    expect(
+      controlesJugador(hibrido, revelado, "revelada", opcionesCambioDinastia("LE", 11))
+        .cambioDinastia
+    ).toBeNull();
+    expect(controlesJugador({ esLe: false }, revelado, "revelada", qunShu).cambioDinastia).toBeNull();
   });
 
   it("un stealth avisa siempre, y sólo deja revelar cuando la mesa lo marca oculto", () => {

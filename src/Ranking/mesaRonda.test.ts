@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { pointByNumberPlayers } from "../RankingModal/config";
+import { REGLAS_ACTUALES, reglasDe, SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 import {
+  claveEleccion,
   datosDesdeMesa,
   datosFinalesDesdeMesa,
+  eleccionDelPaso,
   esUltimaRonda,
   mesaVigente,
   opcionesEspias,
+  PASO_GUARDAR,
   pasoInicial,
   pasoTrasEnviar,
   reyPorDefecto,
@@ -84,7 +87,7 @@ describe("esUltimaRonda", () => {
   it.each(casos)("coincide con pasoTrasEnviar: $nombre", ({ scores, ronda }) => {
     const tras = scores.map((r, i) => (i === ronda - 1 ? [con("R")] : r));
     const paso = pasoTrasEnviar(siguienteRondaSinEnviar(tras, 5));
-    expect(esUltimaRonda(scores, ronda, 5)).toBe(paso === 4);
+    expect(esUltimaRonda(scores, ronda, 5)).toBe(paso === PASO_GUARDAR);
   });
 });
 
@@ -113,20 +116,27 @@ describe("datosDesdeMesa", () => {
 /*
  * El desplegable de espías del paso "Mesa de la ronda" no puede ofrecer un
  * número que el modal rechace al cerrar la ronda ("Spy must be between…"):
- * si alguien estrecha `minSpy`/`maxSpy` de config.ts sin tocar
+ * si alguien estrecha `minSpy`/`maxSpy` de la tabla de un sistema sin tocar
  * opcionesEspias (o al revés), la mesa se crea y la ronda no se puede cerrar.
+ * Vale para cada sistema con reglas (./sistemas.ts del modal).
  */
 describe("opcionesEspias", () => {
-  it.each([5, 6, 7, 8, 9, 10])("mesa de %i: dentro de lo que puntúa el modal", (n) => {
-    const tabla = pointByNumberPlayers[n];
-    for (const e of opcionesEspias(n) ?? []) {
+  const casos = SISTEMAS_CON_REGLAS.flatMap((id) => [5, 6, 7, 8, 9, 10].map((n) => [id, n] as const));
+  it.each(casos)("sistema %s, mesa de %i: dentro de lo que puntúa el modal", (id, n) => {
+    const reglas = reglasDe(id)!;
+    const tabla = reglas.tabla[n];
+    for (const e of opcionesEspias(n, reglas) ?? []) {
       expect(e).toBeGreaterThanOrEqual(tabla.minSpy);
       expect(e).toBeLessThanOrEqual(tabla.maxSpy);
     }
   });
-  it("sólo 6 y 8 tienen dos repartos, con 1 espía por defecto", () => {
-    expect([5, 6, 7, 8, 9, 10].filter((n) => opcionesEspias(n) !== null)).toEqual([6, 8]);
-    expect(opcionesEspias(8)?.[0]).toBe(1);
+  it("2024: sólo 6 y 8 tienen dos repartos, con 1 espía por defecto", () => {
+    expect([5, 6, 7, 8, 9, 10].filter((n) => opcionesEspias(n, REGLAS_ACTUALES) !== null)).toEqual([6, 8]);
+    expect(opcionesEspias(8, REGLAS_ACTUALES)?.[0]).toBe(1);
+  });
+  it("2021: las tablas son de un espía, no hay nada que elegir", () => {
+    const reglas = reglasDe("2021-04-01")!;
+    expect([5, 6, 7, 8, 9, 10].filter((n) => opcionesEspias(n, reglas) !== null)).toEqual([]);
   });
 });
 
@@ -208,11 +218,51 @@ describe("pasoInicial", () => {
   const base = { numJugadores: 5, ronda: 1, rondaTieneMesa: false, hayRondasEnviadas: false };
   it("sin mesa válida, empezar; con todo enviado, guardar", () => {
     expect(pasoInicial({ ...base, numJugadores: 3 })).toBe(0);
-    expect(pasoInicial({ ...base, ronda: null })).toBe(4);
+    expect(pasoInicial({ ...base, ronda: null })).toBe(PASO_GUARDAR);
   });
-  it("con la mesa de la ronda creada, a cerrarla; si no, jugadores o mesa", () => {
-    expect(pasoInicial({ ...base, rondaTieneMesa: true })).toBe(3);
+  it("con la mesa de la ronda creada, a la mesa (donde se cierra); si no, jugadores o mesa", () => {
+    expect(pasoInicial({ ...base, rondaTieneMesa: true })).toBe(2);
     expect(pasoInicial(base)).toBe(1);
     expect(pasoInicial({ ...base, ronda: 2, hayRondasEnviadas: true })).toBe(2);
+  });
+});
+
+/*
+ * Sin mesa, el modal guarda el nivel, el ranked y el rey del paso sin
+ * enseñarlos: lo guardado tiene que ser lo que se vio, también tras una
+ * recarga. Lo que no sea de esta ronda y este orden de asiento no vale.
+ */
+describe("eleccionDelPaso", () => {
+  const jugadores = ["Ana", "Bea", "Carl", "Dani", "Eva"];
+  const clave = claveEleccion(2, jugadores);
+  const defectos = { rey: 1, nivel: 7, isRanked: true };
+
+  it("toma lo guardado campo a campo; lo no tocado sigue a los de por defecto", () => {
+    expect(
+      eleccionDelPaso({ clave, rey: 3, nivel: null, isRanked: false }, clave, defectos, 5)
+    ).toEqual({ rey: 3, nivel: 7, isRanked: false });
+    // El nivel por defecto puede cambiar (llegan los niveles de la BD).
+    expect(
+      eleccionDelPaso({ clave, rey: null, nivel: null, isRanked: null }, clave, { ...defectos, nivel: 9 }, 5)
+    ).toEqual({ rey: 1, nivel: 9, isRanked: true });
+  });
+
+  it("otra ronda u otro orden de asiento: los de por defecto", () => {
+    const guardada = { clave, rey: 3, nivel: 10, isRanked: false };
+    expect(eleccionDelPaso(guardada, claveEleccion(3, jugadores), defectos, 5)).toEqual(defectos);
+    const otroOrden = ["Bea", "Ana", "Carl", "Dani", "Eva"];
+    expect(eleccionDelPaso(guardada, claveEleccion(2, otroOrden), defectos, 5)).toEqual(defectos);
+    // Mayúsculas no: es el mismo jugador (citext en la BD).
+    expect(
+      eleccionDelPaso(guardada, claveEleccion(2, jugadores.map((j) => j.toLowerCase())), defectos, 5)
+    ).toEqual({ rey: 3, nivel: 10, isRanked: false });
+  });
+
+  it("lo que no cuadra vuelve a los de por defecto (viene de localStorage)", () => {
+    expect(
+      eleccionDelPaso({ clave, rey: 7, nivel: 6.4, isRanked: "sí" }, clave, defectos, 5)
+    ).toEqual(defectos);
+    expect(eleccionDelPaso("roto", clave, defectos, 5)).toEqual(defectos);
+    expect(eleccionDelPaso(null, clave, defectos, 5)).toEqual(defectos);
   });
 });

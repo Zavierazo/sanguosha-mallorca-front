@@ -187,6 +187,7 @@ export type Database = {
           id: number
           jugador: string | null
           kills: number | null
+          muerto: boolean | null
           num_partida: number
           personaje: number | null
           puntos: number | null
@@ -198,6 +199,7 @@ export type Database = {
           id?: number
           jugador?: string | null
           kills?: number | null
+          muerto?: boolean | null
           num_partida: number
           personaje?: number | null
           puntos?: number | null
@@ -209,6 +211,7 @@ export type Database = {
           id?: number
           jugador?: string | null
           kills?: number | null
+          muerto?: boolean | null
           num_partida?: number
           personaje?: number | null
           puntos?: number | null
@@ -545,6 +548,7 @@ export type Database = {
           p_desde?: string
           p_elo_inicial?: number
           p_hasta?: string
+          p_multiplicador_elo_2011?: number
           p_multiplicador_elo_2020?: number
           p_multiplicador_elo_2024?: number
           p_partidas_minimas?: number
@@ -568,6 +572,10 @@ export type Database = {
           rey: number
           sinergia: string
         }[]
+      }
+      fn_historial_partidas: {
+        Args: { p_antes_fecha?: string; p_antes_torneo?: number; p_limite?: number }
+        Returns: Json
       }
       fn_iniciaciones: {
         Args: never

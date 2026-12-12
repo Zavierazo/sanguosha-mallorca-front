@@ -51,6 +51,61 @@ export function rangoTemporada(
 }
 
 // ---------------------------------------------------------------------------
+// Filtro por año: qué jugadores salen
+// ---------------------------------------------------------------------------
+
+/**
+ * El desplegable «Año» de la página. `null` es «Todos». No cambia qué
+ * partidas se cuentan, sólo qué jugadores salen: quien jugó ese año sale con
+ * sus cifras de todos los años.
+ */
+export type FiltroAnyo = number | null;
+
+/**
+ * Los nombres llegan de `puntuaciones.jugador`, que es citext: en la BD "arcan"
+ * y "Arcan" son el mismo jugador. Se casan igual aquí, con la regla del resto
+ * de la web (recortar y minúsculas). Copia local para no importar de Ranking.
+ */
+const claveJugador = (nombre: string): string => nombre.trim().toLowerCase();
+
+/**
+ * Quién jugó alguna partida en `anyo`, como claves de `claveJugador`. Con
+ * «Todos», `null`: no se filtra nada.
+ */
+export function jugadoresDelAnyo(
+  filas: FilaAnyo[],
+  anyo: FiltroAnyo
+): Set<string> | null {
+  if (anyo === null) return null;
+  return new Set(
+    filas
+      .filter((f) => f.anyo === anyo && f.partidas > 0)
+      .map((f) => claveJugador(f.jugador))
+  );
+}
+
+/** ¿Sale este jugador con el filtro? Con `null` (Todos), siempre. */
+export function jugadorVisible(
+  jugador: string,
+  jugadores: Set<string> | null
+): boolean {
+  return jugadores === null || jugadores.has(claveJugador(jugador));
+}
+
+/**
+ * Deja sólo las filas de los jugadores del filtro, en el mismo orden y sin
+ * tocarlas: el `pos` de las iniciaciones sigue siendo el de la tabla entera
+ * (decisión del cliente: con huecos, para que se vea que hay un filtro).
+ */
+export function filtrarPorJugadores<T extends { jugador: string }>(
+  filas: T[],
+  jugadores: Set<string> | null
+): T[] {
+  if (jugadores === null) return filas;
+  return filas.filter((f) => jugadorVisible(f.jugador, jugadores));
+}
+
+// ---------------------------------------------------------------------------
 // Matriz jugador × año
 // ---------------------------------------------------------------------------
 
@@ -96,6 +151,19 @@ export function pivotarPorAnyo(filas: FilaAnyo[]): Matriz {
     (a, b) => b.total - a.total || a.jugador.localeCompare(b.jugador, "es")
   );
   return { anyos, filas: ordenadas };
+}
+
+/**
+ * La matriz con sólo las filas del filtro. Las columnas se quedan todas, y
+ * cada fila con sus partidas de todos los años y su total: el filtro dice
+ * quién sale, no qué se cuenta.
+ */
+export function filtrarMatriz(
+  matriz: Matriz,
+  jugadores: Set<string> | null
+): Matriz {
+  if (jugadores === null) return matriz;
+  return { anyos: matriz.anyos, filas: filtrarPorJugadores(matriz.filas, jugadores) };
 }
 
 /**

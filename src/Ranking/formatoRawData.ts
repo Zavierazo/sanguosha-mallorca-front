@@ -123,11 +123,13 @@ export interface RawDataPartida {
 
 export interface OpcionesParseo {
   /**
-   * El `scoring_system` que emite esta pantalla. Un texto con otro sistema se
-   * rechaza: sus puntos se calcularon con reglas distintas y guardarlos como si
-   * fueran de este reglamento falsearía el ranking.
+   * Los `scoring_system` con que la pantalla sabe puntuar, el actual primero
+   * (SISTEMAS_CON_REGLAS de ../RankingModal/sistemas.ts). Un texto con otro se
+   * rechaza: no se podría seguir puntuando ese torneo. Uno que no es el actual
+   * sólo vale con torneo, porque un torneo nuevo es siempre del actual (y
+   * `crear_torneo` comprueba que el de la continuación sea el del torneo).
    */
-  sistemaEsperado: string;
+  sistemasValidos: readonly string[];
   /** Las opciones del desplegable de nivel (NIVELES_PARTIDA de ./niveles.ts). */
   nivelesValidos: readonly number[];
   /**
@@ -522,15 +524,19 @@ export function parseRawData(
   }
 
   // ----------------------------------------------------------------- cabecera
-  const sistema = campos.get("sistema");
-  if (sistema === undefined) {
+  const sistemaActual = opciones.sistemasValidos[0];
+  const sistemaTexto = campos.get("sistema");
+  let sistema = sistemaActual;
+  if (sistemaTexto === undefined) {
     avisos.push(
-      `El texto no dice con qué sistema de puntuación se calculó. Se dará por hecho que es ${opciones.sistemaEsperado}.`
+      `El texto no dice con qué sistema de puntuación se calculó. Se dará por hecho que es ${sistemaActual}.`
     );
-  } else if (sistema !== opciones.sistemaEsperado) {
+  } else if (!opciones.sistemasValidos.includes(sistemaTexto)) {
     errores.push(
-      `Los puntos se calcularon con el sistema ${sistema} y esta pantalla es la de ${opciones.sistemaEsperado}. No se pueden guardar aquí.`
+      `Los puntos se calcularon con el sistema ${sistemaTexto}, y esta pantalla no sabe puntuar con él. No se pueden guardar aquí.`
     );
+  } else {
+    sistema = sistemaTexto;
   }
 
   const fecha = campos.get("fecha") ?? "";
@@ -556,6 +562,12 @@ export function parseRawData(
         `No se entiende "Torneo: ${torneoTexto}": se esperaba "nuevo" o el número del torneo.`
       );
     }
+  }
+  // Otro sistema sólo en una continuación: un torneo nuevo es del actual.
+  if (sistema !== sistemaActual && torneoId === null) {
+    errores.push(
+      `Los puntos son del sistema ${sistema} y el texto no dice de qué torneo son: un torneo nuevo es siempre del sistema ${sistemaActual}. Si es la continuación de un torneo, falta su número en la línea "Torneo".`
+    );
   }
 
   // ---------------------------------------------------------------- jugadores
@@ -698,12 +710,11 @@ export function parseRawData(
     }
   }
 
-  // Aviso y no error: se puede cargar para corregirlo en la pantalla (poner el
-  // torneo de continuación, por ejemplo). crear_torneo rechaza una partida sin
-  // la anterior (BD/migration/pg/31).
+  // Aviso y no error: se puede cargar para revisarlo en la pantalla.
+  // crear_torneo rechaza una partida sin la anterior (BD/migration/pg/31).
   if (rondas.length > 0 && rondas[0] !== 1 && torneoId === null) {
     avisos.push(
-      `Las rondas empiezan en la ${rondas[0]} y el torneo es nuevo: la base de datos no lo aceptará al guardar, porque falta la partida 1. Si es la continuación de un torneo, pon su número en "Continuación de torneo".`
+      `Las rondas empiezan en la ${rondas[0]} y el torneo es nuevo: la base de datos no lo aceptará al guardar, porque falta la partida 1. Si es la continuación de un torneo, falta su número en la línea "Torneo": pide que vuelvan a copiar el Raw Data después de pulsar 🏆 Continue Tournament.`
     );
   }
 
@@ -721,7 +732,7 @@ export function parseRawData(
     personajesSinCatalogo,
     partida: {
       fecha,
-      scoringSystem: opciones.sistemaEsperado,
+      scoringSystem: sistema,
       torneoId,
       descripcion,
       jugadores,

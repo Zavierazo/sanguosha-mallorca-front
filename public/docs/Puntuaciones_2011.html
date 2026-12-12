@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanguosha Mallorca · Scoring 2011</title>
+<!--
+  Written by hand from src/RankingModal/config2011.ts. If a number changes there, change it here too: nothing
+  checks that they match.
+-->
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 1rem; max-width: 46rem; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0 0.25rem; }
+  h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  p, li { font-size: 0.95rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { border: 1px solid #9ca3af; padding: 0.4rem 0.5rem; text-align: center; vertical-align: middle; }
+  th { background: #f3f4f6; }
+  td:first-child { font-weight: 600; background: #f9fafb; }
+  ul { padding-left: 1.2rem; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<p><a href="/ranking">← Back to the scoring generator</a></p>
+<h1>Scoring system 2011</h1>
+<p>The scoring used by tournaments with <code>scoring_system = 2011-01-01</code>: the official points system from YOKA, as published in
+<a href="https://sanguoshaenglish.blogspot.com/2011/03/game-rules-part-8-official-points.html">Sanguosha English — Game rules part 8: official points</a>.
+Unlike the later systems, every player also scores his own kills.</p>
+
+<h2>Base points</h2>
+<p>N = number of players. "Loyalists alive" does not count the King.</p>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>4 + 2 × loyalists alive</td><td>0</td><td>1 (died in the final duel)</td></tr>
+  <tr><td>Loyalist</td><td>5 + 2 × loyalists alive<br>(also if he is dead)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>3 × rebels alive<br>(also if he is dead)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>N if he died in the final duel against the King, otherwise 0</td><td>1 if he is still alive, otherwise 0</td><td>4 + 2 × N</td></tr>
+</table>
+
+<h2>Kills</h2>
+<p>Added to the base points, whether the player wins or loses:</p>
+<ul>
+  <li>King and loyalists: +1 for every rebel or spy they killed.</li>
+  <li>Rebels: +1 for every loyalist or spy they killed, and +2 for the one who killed the King.</li>
+  <li>The spy does not score kills.</li>
+</ul>
+
+<h2>Notes</h2>
+<ul>
+  <li>The game ends as soon as all rebels and spies are dead. Loyalists alive are counted at the moment the last rebel or spy dies.</li>
+  <li>When the King wins, all loyalists win and score, even the dead ones. When the King dies, all rebels win and score, even the dead ones.</li>
+  <li>The final duel is the King against the spy, alone: no loyalist is alive.</li>
+  <li>With 10 players there are two spies. If a spy wins, the other one scores 0. Only the spy who reached the final duel scores it.</li>
+</ul>
+
+<h2>5 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>6 (1 loyalist alive), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>7 (1 loyalist alive), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>6 (2 rebels alive), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 5, otherwise 0</td><td>1 alive, 0 dead</td><td>14</td></tr>
+</table>
+
+<h2>6 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>6 (1 loyalist alive), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>7 (1 loyalist alive), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>9 (3 rebels alive), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 6, otherwise 0</td><td>1 alive, 0 dead</td><td>16</td></tr>
+</table>
+
+<h2>7 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>8 (2 loyalists alive), 6 (1), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>9 (2 loyalists alive), 7 (1), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>9 (3 rebels alive), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 7, otherwise 0</td><td>1 alive, 0 dead</td><td>18</td></tr>
+</table>
+
+<h2>8 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>8 (2 loyalists alive), 6 (1), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>9 (2 loyalists alive), 7 (1), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 8, otherwise 0</td><td>1 alive, 0 dead</td><td>20</td></tr>
+</table>
+
+<h2>9 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>10 (3 loyalists alive), 8 (2), 6 (1), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>11 (3 loyalists alive), 9 (2), 7 (1), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 9, otherwise 0</td><td>1 alive, 0 dead</td><td>22</td></tr>
+</table>
+
+<h2>10 players (two spies)</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King</td><td>10 (3 loyalists alive), 8 (2), 6 (1), 4 (0)</td><td>0</td><td>1</td></tr>
+  <tr><td>Loyalist</td><td>11 (3 loyalists alive), 9 (2), 7 (1), 5 (0)</td><td>0</td><td>0</td></tr>
+  <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
+  <tr><td>Spy</td><td>Final duel 10, otherwise 0</td><td>1 alive, 0 dead</td><td>24 (the other spy, 0)</td></tr>
+</table>
+<p>All the numbers above are before kills.</p>
+</body>
+</html>

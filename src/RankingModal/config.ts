@@ -33,14 +33,51 @@ export interface IPointsMap {
 }
 export interface RoleConfig {
   king: RolePoints;
+  /**
+   * La fórmula del leal, si no es la del Rey. Sin ella el leal cobra lo mismo
+   * que el Rey (las tablas de 2020, 2021 y 2024 son "Rey/Leal"); en 2011 son
+   * distintas (./config2011.ts).
+   */
+  loyalist?: RolePoints;
   rebel: RolePoints;
   spy: RolePoints;
   required: string[];
 }
-export interface RolePoints {
-  points: (data: PointsData) => number;
+
+/**
+ * Lo que la fórmula sabe del jugador al que puntúa. Sólo lo usan los sistemas
+ * con kills por jugador (2011): el resto de fórmulas sólo miran la mesa.
+ */
+export interface DatosJugadorPuntos {
+  vivo: boolean;
+  /** Los enemigos que mató (campo "Kills"); 0 si no se pregunta. */
+  kills: number;
+  /** Si fue él quien mató al Rey ("Who killed the King?"). */
+  matoAlRey: boolean;
 }
 
+export interface RolePoints {
+  points: (data: PointsData, jugador: DatosJugadorPuntos) => number;
+}
+
+/**
+ * Lo que cobra el espía que no gana en una victoria del espía, en el sistema
+ * de 2024.
+ *
+ * Las tablas de 2024 están pensadas para un solo espía, pero las mesas de 10
+ * siempre llevan dos (es el único reparto de `role_distributions`) y las de 6
+ * y 8 pueden llevarlos (la de 9, no: un solo espía). Cuando gana uno, el otro
+ * (el muerto) cobra una base por tamaño de mesa, más `trio` si llegó al trío
+ * final rey + espía + espía (decisión del cliente, 2026-12-06; antes eran 48
+ * fijos). 6 con dos espías: decisión del cliente, 2026-12-08.
+ */
+export const ESPIA_NO_GANADOR_2024: Readonly<Record<number, { base: number; trio: number }>> = {
+  6: { base: 4, trio: 14 },
+  8: { base: 19, trio: 15 },
+  10: { base: 28, trio: 16 },
+};
+
+/** Las tablas del sistema de 2024, de public/docs/Puntuaciones_2024_v2.pdf. */
 export const pointByNumberPlayers: IPointsMap = {
   5: {
     minRebel: 2,
@@ -94,7 +131,7 @@ export const pointByNumberPlayers: IPointsMap = {
   6: {
     // Con dos espías, 2 rebeldes (role_distributions admite 6 = 1+1+3+1 y
     // 6 = 1+1+2+2). Las fórmulas son las de un espía; el espía muerto que no
-    // gana cobra ESPIA_NO_GANADOR de puntos.ts.
+    // gana cobra ESPIA_NO_GANADOR_2024 (abajo).
     minRebel: 2,
     maxRebel: 3,
     minLoyal: 1,

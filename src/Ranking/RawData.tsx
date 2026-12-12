@@ -11,6 +11,11 @@ export interface RawDataProps {
   texto: string;
   /** Si no hay ninguna ronda apuntada todavía: no hay nada que compartir. */
   vacio: boolean;
+  /**
+   * Pintar el título. Dentro del desplegable del organizador sobra: el
+   * resumen del desplegable ya dice qué es.
+   */
+  conTitulo?: boolean;
 }
 
 /**
@@ -24,7 +29,7 @@ export interface RawDataProps {
  */
 const TOPE_URL_TELEGRAM = 4000;
 
-const RawData = ({ texto, vacio }: RawDataProps) => {
+const RawData = ({ texto, vacio, conTitulo = true }: RawDataProps) => {
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const temporizador = useRef<number | null>(null);
@@ -127,12 +132,11 @@ const RawData = ({ texto, vacio }: RawDataProps) => {
   }, [avisar, copiar, texto]);
 
   return (
-    <div className="mt-5 text-start">
-      <h3 className="text-lg font-medium">Raw data</h3>
+    <div className={conTitulo ? "mt-5 text-start" : "mt-2 text-start"}>
+      {conTitulo && <h3 className="text-lg font-medium">Texto de la partida (Raw Data)</h3>}
       <p className="mt-1 text-sm text-gray-600">
-        El resumen de la partida en texto. Si no puedes guardar en la base de
-        datos, cópialo o compártelo por Telegram: cualquier organizador puede
-        pegarlo en <strong>Importar Raw Data</strong>, en el paso 1 de esta
+        Cópialo o compártelo por Telegram: cualquier organizador puede pegarlo
+        en <strong>📥 Importar Raw Data</strong>, en el paso «Empezar» de esta
         página, y guardarlo desde ahí.
       </p>
 

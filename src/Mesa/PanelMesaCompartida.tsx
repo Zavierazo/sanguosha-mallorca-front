@@ -14,7 +14,12 @@ import {
   reclamarAsiento,
   revelarPersonaje,
 } from "../supabase/mesaCompartida";
-import { claveDinastia, opcionesDinastia, type DinastiaLE } from "./dinastias";
+import {
+  claveDinastia,
+  opcionesCambioDinastia,
+  opcionesDinastia,
+  type DinastiaLE,
+} from "./dinastias";
 import {
   asientosLibres,
   asientosParaIdentificarse,
@@ -45,6 +50,7 @@ import { cartaDe } from "./cartaMesa";
 import { guardarEstadoPanel, leerEstadoPanel, type Vista } from "./estadoPanel";
 import SelectorDinastia from "./SelectorDinastia";
 import SelectorFondo from "./SelectorFondo";
+import type { EstadoFondo } from "./fondos";
 import GestionarMesa from "./GestionarMesa";
 import { opcionesTemporizador } from "./temporizador";
 import type { PantallaCompleta } from "./usePantallaCompleta";
@@ -54,9 +60,9 @@ interface Props {
   personajes: Personaje[] | null;
   enVivo: boolean;
   recargar: () => Promise<void>;
-  /** Id del fondo de este dispositivo (fondos.ts); null = sin fondo. */
-  fondo: string | null;
-  onCambiarFondo: (id: string | null) => void;
+  /** El fondo de este dispositivo y su descarga (useFondoMesa, en MesaPage). */
+  fondo: EstadoFondo;
+  onElegirFondo: (id: string | null) => void;
   /** Borde con la dinastía de todos en el círculo (dinastias.ts), de este dispositivo. */
   mostrarDinastias: boolean;
   onCambiarMostrarDinastias: (mostrar: boolean) => void;
@@ -91,7 +97,8 @@ const mensajeError = (e: unknown) => (e instanceof Error ? e.message : String(e)
  */
 const TEXTO_BLOQUEO: Readonly<Record<BloqueoPersonaje, string>> = {
   sinRol: "Primero pon tu rol.",
-  esperaRey: "Espera a que elija el rey: después podrás elegir el tuyo.",
+  // Va siempre debajo de "👑 X todavía no ha elegido.": no repetirlo.
+  esperaRey: "Cuando elija, podrás elegir el tuyo.",
   reyYaEligio: "Ya has elegido: el rey elige una sola vez. Si te has equivocado, pide al host que reinicie la mesa.",
   revelada: "La mesa ya está revelada y ya no se cambia de personaje. Si hay un error, pide al host que reinicie la mesa.",
 };
@@ -121,7 +128,7 @@ export default function PanelMesaCompartida({
   enVivo,
   recargar,
   fondo,
-  onCambiarFondo,
+  onElegirFondo,
   mostrarDinastias,
   onCambiarMostrarDinastias,
   pantallaCompleta,
@@ -193,9 +200,8 @@ export default function PanelMesaCompartida({
   };
   /*
    * La dinastía recién puesta, como `rolEnviado`: tapa el hueco entre que la
-   * BD la acepta y llega la mesa releída. Sin ella, tras "Cambiar a dinastía
-   * SHU" el botón volvería a decir un momento "Cambiar a dinastía SHU", y
-   * otro toque en ese rato no cambiaría nada.
+   * BD la acepta y llega la mesa releída. Sin ella, tras cambiar de QUN a SHU
+   * con la mesa revelada, el botón marcado volvería un momento a QUN.
    */
   const [dinastiaEnviada, setDinastiaEnviada] = useState<{
     posicion: number;
@@ -422,10 +428,12 @@ export default function PanelMesaCompartida({
     mesa.version < dinastiaEnviada.version
       ? dinastiaEnviada.dinastia
       : miAsiento?.dinastia ?? mio?.dinastia ?? null;
-  const controles = controlesJugador(miCarta, miAsiento, mesa.fase, {
-    opciones: opcionesDeMiDinastia,
-    actual: miDinastia,
-  });
+  const controles = controlesJugador(
+    miCarta,
+    miAsiento,
+    mesa.fase,
+    miCarta ? opcionesCambioDinastia(miCarta.personaje.dinastia, mesa.nivel) : []
+  );
   const listos = mesa.asientos.filter((a) => a.listo).length;
   const libres = asientosLibres(mesa);
 
@@ -451,7 +459,7 @@ export default function PanelMesaCompartida({
 
   return (
     <>
-      <div className="mesa-barra" role="toolbar" aria-label="Mesa compartida">
+      <div className="mesa-barra" role="toolbar" aria-label="Mesa">
         <button
           type="button"
           className="mesa-esquina mesa-esquina--sup-izq"
@@ -459,13 +467,19 @@ export default function PanelMesaCompartida({
         >
           {miAsiento ? `👤 ${miAsiento.jugador}` : "👤 ¿Quién eres?"}
         </button>
-        <button
-          type="button"
-          className="mesa-esquina mesa-esquina--sup-der"
-          onClick={() => setVista("gestionar")}
-        >
-          ⚙️ Gestionar
-        </button>
+        <div className="mesa-esquina mesa-esquina--sup-der">
+          <button
+            type="button"
+            className="mesa-boton-icono"
+            aria-label="Fondo de la mesa"
+            onClick={() => setVista("fondo")}
+          >
+            👕
+          </button>
+          <button type="button" onClick={() => setVista("gestionar")}>
+            ⚙️ Gestionar
+          </button>
+        </div>
         <div className="mesa-esquina mesa-esquina--inf-izq">
           <button
             type="button"
@@ -530,14 +544,17 @@ export default function PanelMesaCompartida({
                     ? "Elige tu rol"
                     : vista === "mio"
                       ? `Tu personaje${miAsiento ? ` · ${miAsiento.jugador}` : ""}`
-                      : "Gestionar mesa"}
+                      : vista === "fondo"
+                        ? "Fondo de la mesa"
+                        : "Gestionar mesa"}
               </h2>
               <button type="button" onClick={() => setVista(null)} aria-label="Cerrar">
                 ✕
               </button>
             </header>
             {/* Con el carrusel, cada línea se le quita a la carta: sin nivel. */}
-            {!(vista === "mio" && conCarrusel) && (
+            {/* El fondo es de este móvil: el nivel de la partida no le dice nada. */}
+            {!(vista === "mio" && conCarrusel) && vista !== "fondo" && (
               <p className="mesa-hoja-nivel">
                 Partida de nivel {mesa.nivel}
                 {mesa.isRanked ? "" : " · no ranked"}
@@ -678,7 +695,8 @@ export default function PanelMesaCompartida({
                       ) : personajes === null ? (
                         errorCatalogo ? (
                           <div className="mesa-hoja-aviso" role="alert">
-                            <p>No se ha podido cargar la lista de personajes: {errorCatalogo}</p>
+                            {/* El porqué ya lo dice el aviso de arriba de la Mesa. */}
+                            <p>Sin la lista de personajes no se pueden enseñar tus cartas.</p>
                             <button
                               type="button"
                               className="mesa-hoja-secundario"
@@ -772,16 +790,16 @@ export default function PanelMesaCompartida({
                       Con la mesa revelada la dinastía ya no se elige: se
                       enseña la de la mesa (la que ven todos), aunque este
                       móvil no la recuerde. Un híbrido, en cambio, la cambia
-                      a la otra con un botón (controles.cambiarA).
+                      con los botones activos (controles.cambioDinastia).
                     */}
                     {controles.pedirDinastia && (
                       <SelectorDinastia
-                        opciones={opcionesDeMiDinastia}
+                        opciones={controles.cambioDinastia ?? opcionesDeMiDinastia}
                         dinastiaCarta={claveDinastia(miCarta?.personaje.dinastia)}
                         valor={controles.dinastiaBloqueada ? miDinastia : mio.dinastia}
-                        cambiarA={controles.cambiarA}
                         deshabilitado={
-                          ocupado || (controles.dinastiaBloqueada && controles.cambiarA === null)
+                          ocupado ||
+                          (controles.dinastiaBloqueada && controles.cambioDinastia === null)
                         }
                         onElegir={(d) => void elegirMiDinastia(d)}
                       />
@@ -823,9 +841,7 @@ export default function PanelMesaCompartida({
               </>
             )}
 
-            {vista === "gestionar" && (
-              <SelectorFondo valor={fondo} onElegir={onCambiarFondo} />
-            )}
+            {vista === "fondo" && <SelectorFondo fondo={fondo} onElegir={onElegirFondo} />}
             {vista === "gestionar" && (
               <label className="mesa-opcion-switch">
                 <input

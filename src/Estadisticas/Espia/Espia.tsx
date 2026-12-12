@@ -123,9 +123,7 @@ const Espia = () => {
               El espía
             </h1>
             <p className="text-slate-600">
-              Qué bando gana cuando a cada jugador le toca ser espía, y a quién
-              le toca más a menudo. Toda la historia, contando también las
-              partidas no puntuables.
+              Toda la historia, contando también las partidas no puntuables.
             </p>
           </div>
 
@@ -176,8 +174,7 @@ const Espia = () => {
                 titulo="Quién gana cuando le toca espía"
                 descripcion={
                   <>
-                    Para cada jugador, qué bando ganó las partidas en las que él
-                    era el espía. Ordenado de más a menos victorias del Rey. Sólo
+                    Ordenado de más a menos victorias del Rey. Sólo
                     mesas de 5, 7, 9 y 10, que son las partidas en las que el Espía
                     tiene más peso; entre paréntesis, las partidas que cuentan.
                   </>

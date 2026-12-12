@@ -3,13 +3,15 @@
  *
  * El host crea una mesa por ronda (paso «Mesa de la ronda» del asistente) con
  * el rey, el nivel y el ranked; los jugadores ponen allí su rol y su
- * personaje; y al cerrar la ronda (paso «Cerrar la ronda») el modal toma de la
- * mesa el rey, el nivel, el ranked, los personajes, quién murió y, con la
- * partida terminada, los roles y el ganador. Ver ../Mesa/estadoMesa.ts y
+ * personaje; y al cerrar la ronda (botón «Cerrar la ronda» del mismo paso) el
+ * modal toma de la mesa el rey, el nivel, el ranked, los personajes, quién
+ * murió y, con la partida terminada, los roles y el ganador. Ver ../Mesa/estadoMesa.ts y
  * BD/migration/pg/27_mesas.sql, 33_mesas_final.sql y 34_mesas_rol_offline.sql.
  */
 import type { FinalMesa, MesaCompartida } from "../Mesa/estadoMesa";
 import { ROL_DE_ABREVIATURA } from "../RankingModal/puntos";
+import type { ReglasSistema } from "../RankingModal/sistemas";
+import { esNivelPartida } from "./niveles";
 import type { PlayerScore } from "./tipos";
 
 /**
@@ -103,11 +105,17 @@ export function esUltimaRonda(
  * Cuántos espías se pueden elegir al crear la mesa, o null si el tamaño sólo
  * tiene un reparto. Son los tamaños con dos filas en `role_distributions` de
  * la BD (6 y 8); con 9 sólo cabe 1 y con 10 sólo 2. El primero es el de por
- * defecto. Lo que se elija tiene que poder puntuarse en el modal (`minSpy` /
- * `maxSpy` de config.ts): lo vigila un test.
+ * defecto. Lo que se elija tiene que poder puntuarse en el modal con el
+ * sistema de la partida (`minSpy` / `maxSpy` de su tabla): las tablas de 2021
+ * son de un espía, y entonces no hay nada que elegir. Lo vigila un test.
  */
-export function opcionesEspias(numJugadores: number): readonly number[] | null {
-  return numJugadores === 6 || numJugadores === 8 ? [1, 2] : null;
+export function opcionesEspias(
+  numJugadores: number,
+  reglas: ReglasSistema
+): readonly number[] | null {
+  const tabla = reglas.tabla[numJugadores];
+  if (!tabla || (numJugadores !== 6 && numJugadores !== 8) || tabla.maxSpy < 2) return null;
+  return [1, 2];
 }
 
 export interface DatosDesdeMesa {
@@ -214,13 +222,85 @@ export function datosFinalesDesdeMesa(
   };
 }
 
+/**
+ * Lo que el host elige en el paso «Mesa de la ronda» para la ronda en curso:
+ * el rey (índice de asiento), el nivel y el ranked. Con mesa compartida van a
+ * la mesa al crearla; sin ella, el modal de la ronda los toma de aquí sin
+ * enseñarlos (ver `valoresParaModal` en ./datosRonda.ts).
+ */
+export interface EleccionMesa {
+  rey: number;
+  nivel: number;
+  isRanked: boolean;
+}
+
+/**
+ * Lo que se guarda de esa elección en el navegador (`eleccionMesa-v1`): el
+ * modal no enseña el nivel, así que al recargar tiene que salir de aquí y no
+ * de otro cálculo. null en un campo: nadie lo ha tocado, y sigue al valor por
+ * defecto (el nivel, al automático cuando llegan los niveles de la BD).
+ *
+ * `clave` es la de `claveEleccion`: si cambia la ronda o la mesa (jugadores u
+ * orden de asiento), lo guardado ya no vale.
+ */
+export interface EleccionMesaGuardada {
+  clave: string;
+  rey: number | null;
+  nivel: number | null;
+  isRanked: boolean | null;
+}
+
+/** De qué ronda y qué mesa (en orden de asiento) es una elección del paso. */
+export function claveEleccion(ronda: number, jugadores: readonly string[]): string {
+  return [String(ronda), ...jugadores.map(normalizar)].join("\u0000");
+}
+
+/**
+ * Lee una elección guardada (viene de localStorage: puede ser cualquier cosa).
+ * null si no tiene la forma de `EleccionMesaGuardada`.
+ */
+export function leerEleccionGuardada(valor: unknown): EleccionMesaGuardada | null {
+  if (typeof valor !== "object" || valor === null) return null;
+  const { clave, rey, nivel, isRanked } = valor as Record<string, unknown>;
+  if (typeof clave !== "string") return null;
+  return {
+    clave,
+    rey: typeof rey === "number" && Number.isInteger(rey) ? rey : null,
+    nivel: typeof nivel === "number" && esNivelPartida(nivel) ? nivel : null,
+    isRanked: typeof isRanked === "boolean" ? isRanked : null,
+  };
+}
+
+/**
+ * La elección del paso para una ronda y una mesa: lo guardado si es de esa
+ * ronda y esa mesa, campo a campo; si no, `defectos`. Un rey fuera de la mesa
+ * vuelve al de por defecto.
+ *
+ * La usan el paso (lo que enseña) y el modal (lo que guarda): las dos tienen
+ * que salir de aquí para que lo guardado sea lo que se vio.
+ */
+export function eleccionDelPaso(
+  guardada: unknown,
+  clave: string,
+  defectos: EleccionMesa,
+  numJugadores: number
+): EleccionMesa {
+  const g = leerEleccionGuardada(guardada);
+  if (!g || g.clave !== clave) return defectos;
+  return {
+    rey: g.rey !== null && g.rey >= 0 && g.rey < numJugadores ? g.rey : defectos.rey,
+    nivel: g.nivel ?? defectos.nivel,
+    isRanked: g.isRanked ?? defectos.isRanked,
+  };
+}
+
 /** Los pasos del asistente de Ranking. */
-export type Paso = 0 | 1 | 2 | 3 | 4;
+export type Paso = 0 | 1 | 2 | 3;
 
 /**
  * En qué paso arranca el asistente al abrir la página (también tras una
  * recarga, con la sesión a medias en el navegador):
- *   0 Empezar · 1 Jugadores · 2 Mesa de la ronda · 3 Cerrar la ronda · 4 Guardar
+ *   0 Empezar · 1 Jugadores · 2 Mesa de la ronda (y cerrarla) · 3 Guardar
  */
 export function pasoInicial(estado: {
   numJugadores: number;
@@ -230,9 +310,8 @@ export function pasoInicial(estado: {
   hayRondasEnviadas: boolean;
 }): Paso {
   if (estado.numJugadores < 5 || estado.numJugadores > 10) return 0;
-  if (estado.ronda === null) return 4;
-  if (estado.rondaTieneMesa) return 3;
-  return estado.hayRondasEnviadas ? 2 : 1;
+  if (estado.ronda === null) return 3;
+  return estado.rondaTieneMesa || estado.hayRondasEnviadas ? 2 : 1;
 }
 
 /**
@@ -244,5 +323,8 @@ export type DestinoTrasRonda = "mesa" | "guardar";
 
 /** Tras enviar una ronda: a por la mesa de la siguiente, o a guardar. */
 export function pasoTrasEnviar(rondaSiguiente: number | null): Paso {
-  return rondaSiguiente === null ? 4 : 2;
+  return rondaSiguiente === null ? 3 : 2;
 }
+
+/** El paso Guardar. */
+export const PASO_GUARDAR: Paso = 3;

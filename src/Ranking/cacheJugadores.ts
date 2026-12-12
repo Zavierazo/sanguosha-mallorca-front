@@ -103,11 +103,19 @@ export function formatearFechaCache(iso: string): string {
 }
 
 /**
+ * Meses de actividad con que el selector filtra por defecto. La casilla
+ * "Mostrar todos los jugadores" de PasoJugadores quita el filtro.
+ */
+export const MESES_ACTIVIDAD = 3;
+
+/**
  * Las opciones del selector.
  *
- * Derivadas, no estado: el filtro de meses se aplica aquí sobre los datos ya
- * cargados, así que tocar el número de meses reordena la lista al instante y ya
- * no relanza las tres consultas como antes.
+ * Derivadas, no estado: el filtro se aplica aquí sobre los datos ya cargados
+ * (la lectura trae a todos los jugadores con su última partida), así que
+ * marcar "Mostrar todos los jugadores" no consulta la base de datos.
+ *
+ * `meses` a null = todos, sin filtrar.
  *
  * **La semilla no se filtra por meses.** Sus nombres no llevan fecha, y si se
  * les pusiera la del día en que se generó el fichero irían cayendo del filtro
@@ -118,7 +126,7 @@ export function formatearFechaCache(iso: string): string {
  */
 export function opcionesJugadores(
   cacheJugadores: CacheJugadores | null,
-  monthsFilter: number,
+  meses: number | null,
   hoy: Date = new Date()
 ): OpcionJugador[] {
   if (cacheJugadores === null) {
@@ -131,11 +139,11 @@ export function opcionesJugadores(
   // Se compara contra "hoy hace N meses" sin tocar la hora, y un jugador sin
   // fecha entra siempre.
   const corte = new Date(hoy);
-  corte.setMonth(corte.getMonth() - monthsFilter);
+  if (meses !== null) corte.setMonth(corte.getMonth() - meses);
 
   return cacheJugadores.jugadores
     .filter(({ ultimaPartida }) => {
-      if (!ultimaPartida) return true;
+      if (meses === null || !ultimaPartida) return true;
       const [year, month, day] = ultimaPartida.split("-").map(Number);
       return new Date(year, month - 1, day) >= corte;
     })

@@ -60,6 +60,14 @@ export interface GameScore {
   espiaDueloFinal?: string | null;
   trioFinalPorEspia?: Record<string, boolean>;
   rebeldesMatadosPorEspia?: Record<string, number>;
+  /*
+   * Sistema 2011 (`killsPorJugador`): las kills de cada jugador, por nombre, y
+   * el rebelde que mató al Rey (o "None"). Opcionales porque sólo existen en
+   * las rondas de ese sistema. No viajan en el Raw Data (decisión del
+   * cliente): reabrir una ronda importada las deja a 0.
+   */
+  killsPorJugador?: Record<string, number>;
+  quienMatoAlRey?: string | null;
   /**
    * `partidas.nivel` de esta ronda: lo elige el modal y va tal cual a la base
    * de datos. Null mientras la ronda no está apuntada. Es de cada

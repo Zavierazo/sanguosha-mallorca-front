@@ -256,7 +256,7 @@ const GuardarPartida = ({
 
   /*
    * El último guardado se enseña mientras la pantalla siga en ese torneo. Al
-   * guardar, Ranking apunta su número en "Continuación de torneo" y marca las
+   * guardar, Ranking apunta el torneo como continuado (./torneoContinuado.ts) y marca las
    * rondas como guardadas (la firma cambia en el acto, y por eso no puede
    * depender de ella); al cambiar de mesa, importar otra partida o barajar el
    * orden, el número cambia o se vacía y el recuadro desaparece solo.
@@ -336,18 +336,6 @@ const GuardarPartida = ({
     torneoId,
   ]);
 
-  if (!auth.configured) {
-    return (
-      <div className="mt-5 p-3 border border-gray-300 rounded text-sm text-gray-600 text-start">
-        Guardar en la base de datos está desactivado: faltan las variables
-        <code className="mx-1">VITE_SUPABASE_URL</code>y
-        <code className="mx-1">VITE_SUPABASE_PUBLISHABLE_KEY</code>. Copia el
-        Raw Data (botón <strong>📋 Raw Data</strong> de este paso) y pásaselo a
-        un organizador.
-      </div>
-    );
-  }
-
   const sinDatos = filas.length === 0;
   const faltaConfirmarNuevos = nuevos !== null && nuevos.length > 0 && !nuevosConfirmados;
   const puedeGuardar =
@@ -361,50 +349,21 @@ const GuardarPartida = ({
     estado !== "ok";
 
   return (
-    <div className="mt-5 p-3 border border-gray-300 rounded text-start">
-      <h3 className="text-lg font-medium">Guardar en la base de datos</h3>
-
+    <div className="mt-3 p-3 border border-gray-300 rounded text-start">
       {/*
         La sesión (entrar con Google, quién soy, salir, permisos) vive en
-        SesionOrganizador, arriba en la cabecera de Ranking. Aquí sólo se
-        consume `auth` para saber si se puede guardar.
+        SesionOrganizador, arriba en la cabecera de Ranking, y lo que se le
+        dice a quien no es organizador (o mientras se comprueba) lo pinta el
+        paso Guardar de Ranking (./vistaGuardar.ts), que oculta este bloque en
+        esos casos. Aquí sólo se consume `auth` para saber si se puede guardar.
       */}
-      {!auth.ready && (
-        <p className="mt-2 text-sm text-gray-500">Comprobando sesión...</p>
-      )}
-
-      {auth.ready && !auth.session && (
-        <p className="mt-2 text-sm text-gray-600">
-          Identifícate arriba con Google para poder guardar.
-        </p>
-      )}
-
-      {auth.session && auth.isOrganiser === null && !auth.errorPermisos && (
-        <p className="mt-2 text-sm text-gray-500">Comprobando permisos...</p>
-      )}
-
-      {auth.session && auth.isOrganiser === null && auth.errorPermisos && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          No se han podido comprobar los permisos de organizador. Pulsa
-          <strong> 🔄 Reintentar</strong> arriba, junto a la sesión.
-        </p>
-      )}
-
-      {auth.session && auth.isOrganiser === false && (
-        <p role="alert" className="mt-2 text-sm text-yellow-800">
-          La cuenta <strong>{auth.email}</strong> no está en la lista de
-          organizadores, así que no puede insertar. Pide que añadan ese correo a{" "}
-          <code>jugadores.email</code>, o copia el Raw Data (botón
-          <strong> 📋 Raw Data</strong> de este paso) y pásaselo a un organizador.
-        </p>
-      )}
 
       {/* ---------------------------------------------------------------- */}
       {/* Qué se va a guardar                                               */}
       {/* ---------------------------------------------------------------- */}
       {auth.isOrganiser === true && (
         <>
-          <dl className="mt-3 text-sm text-gray-700 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+          <dl className="text-sm text-gray-700 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
             <dt className="font-medium">Torneo</dt>
             <dd>
               {torneoId === null
@@ -412,9 +371,11 @@ const GuardarPartida = ({
                 : `continuación del ${torneoId}`}
             </dd>
 
-            <dt className="font-medium">Descripción</dt>
-            <dd>{descripcion || <em>sin descripción</em>}</dd>
-
+            {/*
+              Sin fila de descripción: el campo está justo encima, en el mismo
+              paso. Y las partidas, sólo en la lista (cada línea ya lleva su
+              número).
+            */}
             <dt className="font-medium">Fecha</dt>
             <dd>{fecha}</dd>
 
@@ -424,8 +385,7 @@ const GuardarPartida = ({
                 "ninguna"
               ) : (
                 <>
-                  {rondas.join(", ")} ({filas.length} filas)
-                  <ul className="mt-1">
+                  <ul>
                     {rondas.map((ronda) => {
                       const d = datosRonda.get(ronda);
                       return (
@@ -441,6 +401,7 @@ const GuardarPartida = ({
                       );
                     })}
                   </ul>
+                  <span className="text-gray-500">({filas.length} filas)</span>
                 </>
               )}
             </dd>
@@ -545,10 +506,10 @@ const GuardarPartida = ({
             disabled={!puedeGuardar}
           >
             {estado === "enviando"
-              ? "Guardando..."
+              ? "Guardando…"
               : estado === "ok"
-              ? "Guardado"
-              : "Insertar partidas en la BD"}
+              ? "✅ Guardado"
+              : "💾 Guardar en la base de datos"}
           </button>
         </>
       )}

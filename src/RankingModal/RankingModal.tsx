@@ -33,13 +33,19 @@ import { JsonForms } from "@jsonforms/react";
 import {
   camposDatosAdicionales,
   nombresEspias,
+  nombresRebeldes,
   puntuarRonda,
+  SIN_ASESINO,
   validarRonda,
   type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
+import { SISTEMA_ACTUAL, type ReglasSistema } from "./sistemas";
 import {
+  claveKills,
   CONFIG_DATOS_ADICIONALES,
+  conRey,
+  datosConAsesino,
   datosConBorrador,
   datosConEspias,
   datosInicialesJugadores,
@@ -48,6 +54,7 @@ import {
   filasEnviadas,
   igualesPorValor,
   jugadoresParaBorrador,
+  killsDelFormulario,
   SIN_REQUERIDOS,
   uiEsquemaDatosAdicionales,
   uiEsquemaJugadores,
@@ -77,6 +84,11 @@ const renderers = [
 
 interface RankingModalProps {
   /**
+   * El sistema de puntuación de la partida (el del torneo que se continúa, o
+   * el actual en un torneo nuevo): con sus tablas se valida y se puntúa.
+   */
+  reglas: ReglasSistema;
+  /**
    * La Mesa compartida de esta ronda (paso «Mesa de la ronda» de Ranking), ya
    * comprobada contra la mesa de jugadores, o null. Con ella el modal toma de
    * la mesa el rey, los personajes y los vivos (en sólo lectura) y, con la
@@ -99,10 +111,23 @@ interface RankingModalProps {
    */
   mazo: MazoEfectivo;
   /**
-   * Con qué nivel y ranked nace la ronda: los suyos, los de la anterior o el
-   * automático (ver `valoresInicialesRonda`). Se leen una vez, al montar.
+   * Con qué nivel y ranked nace la ronda (ver `valoresParaModal`). Con
+   * `nivelVisible` se leen una vez, al montar, y luego manda el desplegable;
+   * sin él se usan tal cual en cada render (los de la mesa o los del paso).
    */
   valoresIniciales: ValoresInicialesRonda;
+  /**
+   * Si se enseñan el nivel, el ranked y el aviso de subida de nivel: sólo al
+   * corregir una ronda ya apuntada (decisión del cliente). Si no, se eligen en
+   * el paso «Mesa de la ronda» y aquí no se tocan.
+   */
+  nivelVisible: boolean;
+  /**
+   * Sin mesa compartida, el Rey elegido en el paso «Mesa de la ronda»: nace
+   * de King si la ronda no se había apuntado ni tiene borrador. null: el de
+   * siempre (el jugador de la ronda, o el de la mesa).
+   */
+  reyInicial: string | null;
   /**
    * El nivel automático de la mesa, o null si no ha llegado. Si la ronda nace
    * con el automático y nadie toca el desplegable, lo sigue cuando cambia.
@@ -133,11 +158,14 @@ interface RankingModalProps {
 }
 
 const RankingModal = ({
+  reglas,
   mesaRonda,
   personajes,
   catalogoFallido,
   mazo,
   valoresIniciales,
+  nivelVisible,
+  reyInicial,
   nivelAutomatico,
   avisoNivel,
   players,
@@ -148,11 +176,14 @@ const RankingModal = ({
   submitRoundData,
   esUltimaRonda,
 }: RankingModalProps) => {
+  // 2011: cada jugador suma sus kills (campo "Kills" y "Who killed the King?").
+  const conKills = reglas.killsPorJugador === true;
   const initialData = datosInicialesJugadores(
     players,
     previousPoints,
     previousScore,
-    currentRound
+    currentRound,
+    conKills
   );
   /*
    * Borrador (ver ./borrador.ts). Se calcula UNA vez al montar: react-modal
@@ -184,22 +215,43 @@ const RankingModal = ({
     };
   });
   const [origenNivel] = useState(valoresIniciales.origenNivel);
-  const nivel = datosRonda.nivel;
+  /*
+   * Los que valen. Ocultos, los que manda Ranking en cada render (el paso
+   * puede seguir al nivel automático, que llega de la BD después de abrir) y
+   * nada del borrador: lo que se guarda tiene que ser lo que se vio en el paso.
+   * Memorizado por valor: es dependencia del efecto que escribe el borrador.
+   */
+  const nivelOculto = valoresIniciales.nivel;
+  const rankedOculto = valoresIniciales.isRanked;
+  const valoresRonda = useMemo<DatosRondaBorrador>(
+    () =>
+      nivelVisible
+        ? datosRonda
+        : { nivel: nivelOculto, isRanked: rankedOculto, nivelTocado: false, rankedTocado: false },
+    [nivelVisible, datosRonda, nivelOculto, rankedOculto]
+  );
+  const nivel = valoresRonda.nivel;
 
   // Los niveles de los jugadores llegan de la base de datos después de montar
   // la página (y al recargar con el modal abierto, después de abrirlo). Si la
   // ronda nació con el automático y nadie ha tocado el desplegable, lo sigue.
   useEffect(() => {
+    if (!nivelVisible) return;
     if (datosRonda.nivelTocado || origenNivel !== "automatico") return;
     if (nivelAutomatico === null || !esNivelPartida(nivelAutomatico)) return;
     if (datosRonda.nivel === Number(nivelAutomatico)) return;
     setDatosRonda((d) => ({ ...d, nivel: Number(nivelAutomatico) }));
-  }, [datosRonda.nivel, datosRonda.nivelTocado, nivelAutomatico, origenNivel]);
+  }, [datosRonda.nivel, datosRonda.nivelTocado, nivelAutomatico, origenNivel, nivelVisible]);
 
   // Ver datosConBorrador: un personaje vaciado no vuelve desde la ronda enviada.
   const datosIniciales = datosConBorrador(initialData, borrador?.jugadores);
-  const [playersData, setPlayersData] = useState(
-    () => datosIniciales as typeof initialData
+  const rondaEnviada = previousPoints?.some((p) => p?.role) ?? false;
+  // Sin mesa, el Rey del paso, con la misma condición que el de la mesa
+  // (`aplicarMesa`): la primera vez de la ronda. Con borrador manda lo marcado.
+  const [playersData, setPlayersData] = useState(() =>
+    reyInicial && !mesaRonda && !rondaEnviada && !borrador
+      ? conRey(datosIniciales as typeof initialData, players, reyInicial)
+      : (datosIniciales as typeof initialData)
   );
   const [excelIdsPersonaje, setExcelIdsPersonaje] = useState<Record<string, number | null>>(
     () => {
@@ -240,7 +292,6 @@ const RankingModal = ({
    * El rey sólo se toma si la ronda no se había enviado ni tenía borrador: si
    * no, manda lo que el host ya marcó.
    */
-  const rondaEnviada = previousPoints?.some((p) => p?.role) ?? false;
   const [jugadoresDesdeMesa, setJugadoresDesdeMesa] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -315,17 +366,11 @@ const RankingModal = ({
         // Los nombres de las cartas, cuando haya catálogo (efecto de abajo).
         setExcelIdsMesa(d.excelIds);
         setPlayersData((actual) => {
-          const siguiente = { ...actual } as Record<string, unknown>;
+          let siguiente = { ...actual } as Record<string, unknown>;
           for (const [jugador, vivo] of Object.entries(d.vivos)) {
             siguiente[`${jugador}_alive`] = vivo;
           }
-          if (tomarRey && d.rey) {
-            for (const jugador of players) {
-              const clave = `${jugador}_role`;
-              if (jugador === d.rey) siguiente[clave] = "King";
-              else if (siguiente[clave] === "King") siguiente[clave] = "Rebel";
-            }
-          }
+          if (tomarRey && d.rey) siguiente = conRey(siguiente, players, d.rey);
           if (aplicarFinal) {
             for (const [jugador, rol] of Object.entries(df.roles)) {
               siguiente[`${jugador}_role`] = rol;
@@ -473,6 +518,8 @@ const RankingModal = ({
       ...(previousScore?.rebeldesMatadosPorEspia
         ? { rebeldesMatadosPorEspia: previousScore.rebeldesMatadosPorEspia }
         : {}),
+      // 2011: quién mató al Rey (lo normaliza `datosConAsesino`).
+      ...(conKills ? { quienMatoAlRey: previousScore?.quienMatoAlRey ?? SIN_ASESINO } : {}),
     };
     return borrador ? ({ ...inicial, ...borrador.dinamicos } as DatosAdicionales) : inicial;
   });
@@ -569,40 +616,45 @@ const RankingModal = ({
         currentRound,
         {
           base,
-          jugadores: jugadoresParaBorrador(players, playersData),
+          jugadores: jugadoresParaBorrador(players, playersData, conKills),
           excelIdsPersonaje: excelIdsGuardados,
           dinamicos: { ...dynamicData },
-          ronda: datosRonda,
+          ronda: valoresRonda,
           finalAplicado,
         },
         new Date()
       )
     );
-  }, [playersData, excelIdsPersonaje, dynamicData, datosRonda, finalAplicado, mesa, base, currentRound, players]);
+  }, [playersData, excelIdsPersonaje, dynamicData, valoresRonda, finalAplicado, mesa, base, currentRound, players, conKills]);
   const [dynamicDataValid, setDynamicDataValid] = useState(true);
   /** Los errores de validación del pie: la de JsonForms resumida, y los de `validarRonda`. */
   const [additionalErrors, setAdditionalErrors] = useState<string[]>([]);
 
   // Los schemas, en ./formularioRonda.ts. Memorizados: ver allí por qué.
-  const playerRoleSchema = useMemo(() => esquemaJugadores(players), [players]);
+  const playerRoleSchema = useMemo(() => esquemaJugadores(players, conKills), [players, conKills]);
   const playerRoleUISchema = useMemo(
-    () => uiEsquemaJugadores(players, aliveDesdeMesa),
-    [players, aliveDesdeMesa]
+    () => uiEsquemaJugadores(players, aliveDesdeMesa, conKills),
+    [players, aliveDesdeMesa, conKills]
   );
 
   /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
   const jugadoresRonda = (): JugadorRonda[] =>
-    players.map((player) => ({
-      rol: playersData[`${player}_role` as keyof typeof playersData] as string | undefined,
-      vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
-      nombre: player,
-    }));
+    players.map((player) => {
+      const kills = (playersData as Record<string, unknown>)[claveKills(player)];
+      return {
+        rol: playersData[`${player}_role` as keyof typeof playersData] as string | undefined,
+        vivo: Boolean(playersData[`${player}_alive` as keyof typeof playersData]),
+        nombre: player,
+        ...(conKills ? { kills: typeof kills === "number" ? kills : 0 } : {}),
+      };
+    });
 
   // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
-  // camposDatosAdicionales devuelve siempre el mismo array para la misma mesa,
-  // bando y número de espías (los de config.ts, o su versión con las
-  // preguntas de dos espías), así que sirve de dependencia de los memos.
+  // camposDatosAdicionales devuelve siempre el mismo array para el mismo
+  // sistema, mesa, bando y número de espías (los de la tabla, o su versión con
+  // las preguntas de dos espías), así que sirve de dependencia de los memos.
   const requeridos = camposDatosAdicionales(
+    reglas,
     jugadoresRonda(),
     playersData.winner,
     SIN_REQUERIDOS
@@ -621,9 +673,25 @@ const RankingModal = ({
     });
   }, [claveEspias]);
 
+  /*
+   * 2011: los rebeldes marcados ahora, como cadena. Son las opciones de "Who
+   * killed the King?", y si el elegido deja de ser rebelde vuelve a "None".
+   */
+  const claveRebeldes = conKills ? nombresRebeldes(jugadoresRonda()).join("\u0000") : "";
+  useEffect(() => {
+    if (!conKills) return;
+    const rebeldes = claveRebeldes ? claveRebeldes.split("\u0000") : [];
+    setDynamicData((actual) => datosConAsesino(actual, rebeldes));
+  }, [claveRebeldes, conKills]);
+
   const dynamicDataSchema = useMemo(
-    () => esquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
-    [requeridos, claveEspias]
+    () =>
+      esquemaDatosAdicionales(
+        requeridos,
+        claveEspias ? claveEspias.split("\u0000") : [],
+        claveRebeldes ? claveRebeldes.split("\u0000") : []
+      ),
+    [requeridos, claveEspias, claveRebeldes]
   );
   const dynamicDataUISchema = useMemo(
     () => uiEsquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
@@ -646,12 +714,12 @@ const RankingModal = ({
     }
 
     const jugadores = jugadoresRonda();
-    const errors = validarRonda(jugadores, playersData.winner, dynamicData);
+    const errors = validarRonda(reglas, jugadores, playersData.winner, dynamicData);
     if (errors.length > 0) {
       fillAdditionalError(errors);
       return;
     }
-    const puntuaciones = puntuarRonda(jugadores, playersData.winner, dynamicData);
+    const puntuaciones = puntuarRonda(reglas, jugadores, playersData.winner, dynamicData);
 
     const apuntada = submitRoundData(
       filasEnviadas(
@@ -664,8 +732,12 @@ const RankingModal = ({
       {
         winner: playersData.winner,
         ...dynamicData,
-        nivel: datosRonda.nivel,
-        isRanked: datosRonda.isRanked,
+        // 2011: para reabrir la ronda con sus kills (no viajan en el Raw Data).
+        ...(conKills
+          ? { killsPorJugador: killsDelFormulario(players, playersData as Record<string, unknown>) }
+          : {}),
+        nivel: valoresRonda.nivel,
+        isRanked: valoresRonda.isRanked,
       },
       destino
     );
@@ -751,88 +823,107 @@ const RankingModal = ({
         </span>
       </div>
       <div className="rm-body">
+        {/* Un torneo de otro sistema: que se sepa con qué tablas se puntúa. */}
+        {reglas.id !== SISTEMA_ACTUAL && (
+          <p className="mb-2 rounded border border-orange-200 bg-orange-50 p-2 text-sm text-orange-900">
+            Puntuación: sistema {reglas.nombre}, el del torneo que se continúa.
+          </p>
+        )}
         {/*
           Nivel y ranked de esta partida. Antes eran uno para toda la sesión,
           en la pantalla de Ranking; en la base de datos siempre fueron de cada
-          partida. El desplegable es la única fuente de `partidas.nivel`.
+          partida. Sólo al corregir una ronda ya apuntada (`nivelVisible`): si
+          no, se eligen en el paso «Mesa de la ronda» y ahí sale el aviso de
+          subida de nivel.
         */}
-        <div className="rm-partida flex flex-wrap items-center gap-x-6 gap-y-2">
-          <label className="flex items-center gap-2 text-sm font-medium">
-            Nivel de la partida
-            <select
-              value={nivel}
-              onChange={(e) =>
-                setDatosRonda((d) => ({
-                  ...d,
-                  nivel: Number(e.target.value),
-                  nivelTocado: true,
-                }))
-              }
-              className="rounded border border-gray-300 px-2 py-1"
-            >
-              {NIVELES_PARTIDA.map((n) => (
-                <option key={n} value={n}>
-                  {formatearNivel(n)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-sm font-medium">
-            <input
-              type="checkbox"
-              checked={datosRonda.isRanked}
-              onChange={(e) =>
-                setDatosRonda((d) => ({
-                  ...d,
-                  isRanked: e.target.checked,
-                  rankedTocado: true,
-                }))
-              }
-              className="h-4 w-4"
-            />
-            Ranked
-          </label>
-        </div>
-        {/*
-          Aviso de "puede que hoy suba de nivel". Sólo informa: quien decide es
-          la persona. Desaparece en cuanto el desplegable llega al nivel
-          siguiente, que es la forma de contestar "sí, hoy sube".
+        {nivelVisible && (
+          <>
+            <div className="rm-partida flex flex-wrap items-center gap-x-6 gap-y-2">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                Nivel de la partida
+                <select
+                  value={nivel}
+                  onChange={(e) =>
+                    setDatosRonda((d) => ({
+                      ...d,
+                      nivel: Number(e.target.value),
+                      nivelTocado: true,
+                    }))
+                  }
+                  className="rounded border border-gray-300 px-2 py-1"
+                >
+                  {NIVELES_PARTIDA.map((n) => (
+                    <option key={n} value={n}>
+                      {formatearNivel(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={datosRonda.isRanked}
+                  onChange={(e) =>
+                    setDatosRonda((d) => ({
+                      ...d,
+                      isRanked: e.target.checked,
+                      rankedTocado: true,
+                    }))
+                  }
+                  className="h-4 w-4"
+                />
+                Ranked
+              </label>
+            </div>
+            {/*
+              Aviso de "puede que hoy suba de nivel". Sólo informa: quien decide es
+              la persona. Desaparece en cuanto el desplegable llega al nivel
+              siguiente, que es la forma de contestar "sí, hoy sube".
 
-          role="status" y no "alert": no es un error, y el texto lleva el aviso
-          escrito, no sólo el color de fondo.
-        */}
-        {avisoNivel !== null && nivel < avisoNivel.siguiente && (
-          <p
-            role="status"
-            className="mt-2 rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800"
-          >
-            {(() => {
-              const uno = avisoNivel.jugadores.length === 1;
-              return (
-                `⚠️ ${listarNombres(avisoNivel.jugadores)} ${uno ? "marca" : "marcan"} ` +
-                `el nivel de la mesa (${formatearNivel(avisoNivel.nivelMesa)}) y ` +
-                `${uno ? "está" : "están"} al 100 % de experiencia: ` +
-                `${uno ? "tiene" : "tienen"} desbloqueado al menos el nivel ` +
-                `${formatearNivel(avisoNivel.desbloqueado)} sin haberlo jugado. ` +
-                `Comprueba si esta partida es de nivel ${formatearNivel(avisoNivel.nivelMesa)} ` +
-                `o si en ella ${uno ? "sube" : "suben"} a ` +
-                `${formatearNivel(avisoNivel.siguiente)}, y ajusta el desplegable.`
-              );
-            })()}
-          </p>
+              role="status" y no "alert": no es un error, y el texto lleva el aviso
+              escrito, no sólo el color de fondo.
+            */}
+            {avisoNivel !== null && nivel < avisoNivel.siguiente && (
+              <p
+                role="status"
+                className="mt-2 rounded border border-yellow-300 bg-yellow-100 p-2 text-sm text-yellow-800"
+              >
+                {(() => {
+                  const uno = avisoNivel.jugadores.length === 1;
+                  return (
+                    `⚠️ ${listarNombres(avisoNivel.jugadores)} ${uno ? "marca" : "marcan"} ` +
+                    `el nivel de la mesa (${formatearNivel(avisoNivel.nivelMesa)}) y ` +
+                    `${uno ? "está" : "están"} al 100 % de experiencia: ` +
+                    `${uno ? "tiene" : "tienen"} desbloqueado al menos el nivel ` +
+                    `${formatearNivel(avisoNivel.desbloqueado)} sin haberlo jugado. ` +
+                    `Comprueba si esta partida es de nivel ${formatearNivel(avisoNivel.nivelMesa)} ` +
+                    `o si en ella ${uno ? "sube" : "suben"} a ` +
+                    `${formatearNivel(avisoNivel.siguiente)}, y ajusta el desplegable.`
+                  );
+                })()}
+              </p>
+            )}
+          </>
         )}
         {mesaRonda && (
           <div className="mt-2 rounded border border-sky-200 bg-sky-50 p-2 text-sm" aria-live="polite">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
-                {estadoMesaRonda.cargando
-                  ? "Leyendo los personajes de la mesa…"
+                {/*
+                  Mientras la cabecera dice «⏳ Leyendo la mesa…» o «⏳
+                  Esperando la lista de personajes…» (faseCarga), aquí no se
+                  repite.
+                */}
+                {estadoMesaRonda.cargando || faseCarga !== null
+                  ? "🀄️ Personajes de la mesa…"
                   : estadoMesaRonda.error
                     ? estadoMesaRonda.error
-                    : (excelIdsMesa !== null && !personajes
-                        ? "🀄️ Personajes de la mesa: esperando la lista de personajes"
-                        : `🀄️ Personajes de la mesa: ${jugadoresDesdeMesa.size} de ${players.length}`) +
-                      (aliveDesdeMesa.size > 0 ? " · vivos y muertos, de la mesa." : ".")}
+                    : excelIdsMesa !== null && !personajes
+                      ? `🀄️ De la mesa: ${
+                          aliveDesdeMesa.size > 0 ? "vivos y muertos; " : ""
+                        }los personajes, esperando la lista de personajes.`
+                      : `🀄️ De la mesa: ${jugadoresDesdeMesa.size} de ${players.length} personajes` +
+                        (aliveDesdeMesa.size > 0 ? ", vivos y muertos." : ".")}
               </span>
               <button
                 type="button"

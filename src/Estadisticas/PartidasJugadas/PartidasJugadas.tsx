@@ -8,6 +8,10 @@ import ErrorConexion from "../../ui/ErrorConexion";
 import type { Database } from "../../supabase/database.types";
 import {
   debuts,
+  filtrarMatriz,
+  filtrarPorJugadores,
+  jugadoresDelAnyo,
+  jugadorVisible,
   pivotarPorAnyo,
   rangoTemporada,
   tablaIniciaciones,
@@ -16,6 +20,7 @@ import {
   type FilaAnyo,
   type FilaIniciacion,
   type FilaTop,
+  type FiltroAnyo,
   type Temporada,
 } from "./agregarPartidas";
 
@@ -51,6 +56,42 @@ const SIN_CONFIGURAR =
 /** Valor del <select> para "toda la historia". */
 const HISTORIA = "historia";
 
+/** Valor del <select> «Año» para «Todos». */
+const TODOS = "todos";
+
+/** Id del índice. */
+const ID_INDICE = "indice";
+
+/**
+ * Id del filtro «Año», que va justo encima del índice. El «↑ Índice» de cada
+ * sección vuelve aquí y no al índice, para que se vea también el año elegido.
+ */
+const ID_FILTRO = "filtro-anyo";
+
+/** Las entradas del índice, en el orden de la página. */
+const SECCIONES: { id: string; titulo: string; fija: boolean }[] = [
+  // `fija`: la sección sale de la lectura fija y no existe mientras carga.
+  { id: "por-rol", titulo: "Partidas por rol", fija: false },
+  { id: "por-anyo", titulo: "Partidas por año", fija: true },
+  { id: "top-anyo", titulo: "Los que más jugaron cada año", fija: true },
+  { id: "debut", titulo: "Fecha de debut", fija: true },
+  { id: "iniciaciones", titulo: "Iniciaciones", fija: true },
+];
+
+/**
+ * Baja hasta una sección sin tocar la URL (decisión del cliente: sin "#", y
+ * Atrás sale de la página). Suave salvo si se pidió reducir el movimiento.
+ */
+const irA = (id: string) => {
+  const suave = !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  document
+    .getElementById(id)
+    ?.scrollIntoView({ block: "start", behavior: suave ? "smooth" : "auto" });
+};
+
+const enlace =
+  "rounded text-blue-600 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300";
+
 const temporadaActual = new Date().getFullYear();
 
 const fechaLarga = new Intl.DateTimeFormat("es-ES", {
@@ -74,23 +115,29 @@ const Bloque = ({
 }: {
   id: string;
   titulo: string;
-  descripcion: React.ReactNode;
+  /** Sin descripción si el título ya lo dice todo. */
+  descripcion?: React.ReactNode;
   children: React.ReactNode;
 }) => (
   <section
     aria-labelledby={id}
     className="mb-8 rounded-xl bg-white p-4 shadow-lg sm:p-6"
   >
-    <h2 id={id} className="text-xl font-bold text-slate-800">
+    <h2 id={id} className={`text-xl font-bold text-slate-800${descripcion ? "" : " mb-4"}`}>
       {titulo}
     </h2>
-    <p className="mb-4 mt-1 text-sm text-slate-600">{descripcion}</p>
+    {descripcion && <p className="mb-4 mt-1 text-sm text-slate-600">{descripcion}</p>}
     {children}
+    <p className="mt-4 text-left text-sm">
+      <button type="button" onClick={() => irA(ID_FILTRO)} className={enlace}>
+        ↑ Índice
+      </button>
+    </p>
   </section>
 );
 
-const Cargando = () => (
-  <p className="py-8 text-center text-slate-500">Cargando…</p>
+const Cargando = ({ texto = "Cargando…" }: { texto?: string }) => (
+  <p className="py-8 text-center text-slate-500">{texto}</p>
 );
 
 const SinDatos = ({ children }: { children: React.ReactNode }) => (
@@ -123,6 +170,9 @@ const PartidasJugadas = () => {
   const [cargandoRoles, setCargandoRoles] = useState<boolean>(true);
   const [errorRoles, setErrorRoles] = useState<string | null>(null);
   const [recargaRoles, setRecargaRoles] = useState<number>(0);
+
+  // --- Filtro «Año»: qué jugadores salen en los cuatro bloques -------------
+  const [anyoFiltro, setAnyoFiltro] = useState<FiltroAnyo>(null);
 
   // --- Iniciaciones -------------------------------------------------------
   const [mostrarCeros, setMostrarCeros] = useState<boolean>(false);
@@ -294,26 +344,70 @@ const PartidasJugadas = () => {
     };
   }, [elegido, recargaDesglose]);
 
+  // Quién jugó cada año sale de la lectura fija. Mientras carga o si ha
+  // fallado, no se sabe: el desplegable va deshabilitado y no se filtra (la
+  // tabla de roles puede llegar antes y saldría vacía con un año puesto).
+  const fijaLista = !cargando && !error;
+  const anyoEfectivo: FiltroAnyo = fijaLista ? anyoFiltro : null;
+  const jugadoresFiltro = useMemo(
+    () => jugadoresDelAnyo(porAnyo, anyoEfectivo),
+    [porAnyo, anyoEfectivo]
+  );
+
   const matriz = useMemo(() => pivotarPorAnyo(porAnyo), [porAnyo]);
-  const sumaColumnas = useMemo(() => totalesColumna(matriz), [matriz]);
+  // Las columnas y «Partidas del año» son de la matriz entera; las filas y la
+  // «Suma», de los jugadores que se ven.
+  const matrizVisible = useMemo(
+    () => filtrarMatriz(matriz, jugadoresFiltro),
+    [matriz, jugadoresFiltro]
+  );
+  const sumaColumnas = useMemo(() => totalesColumna(matrizVisible), [matrizVisible]);
   const partidasDelAnyo = useMemo(
     () => new Map(temporadas.map((t) => [t.temporada, t.partidas ?? 0])),
     [temporadas]
   );
+  // El top de cada año no se filtra (decisión del cliente).
   const tops = useMemo(() => topPorAnyo(top), [top]);
-  const listaDebuts = useMemo(() => debuts(iniciaciones), [iniciaciones]);
+  const iniciacionesVisibles = useMemo(
+    () => filtrarPorJugadores(iniciaciones, jugadoresFiltro),
+    [iniciaciones, jugadoresFiltro]
+  );
+  const listaDebuts = useMemo(
+    () => debuts(iniciacionesVisibles),
+    [iniciacionesVisibles]
+  );
   const tablaIni = useMemo(
-    () => tablaIniciaciones(iniciaciones, mostrarCeros),
-    [iniciaciones, mostrarCeros]
+    () => tablaIniciaciones(iniciacionesVisibles, mostrarCeros),
+    [iniciacionesVisibles, mostrarCeros]
   );
   const aCero = useMemo(
-    () => iniciaciones.filter((f) => f.iniciados === 0).length,
-    [iniciaciones]
+    () => iniciacionesVisibles.filter((f) => f.iniciados === 0).length,
+    [iniciacionesVisibles]
   );
+
+  const rolesVisibles = useMemo(
+    () => filtrarPorJugadores(roles, jugadoresFiltro),
+    [roles, jugadoresFiltro]
+  );
+
+  /** El desplegable «Año» va de más nuevo a más viejo. */
+  const anyosFiltro = useMemo(
+    () => [...matriz.anyos].sort((a, b) => b - a),
+    [matriz]
+  );
+
+  const cambiarAnyo = (valor: string) => {
+    const nuevo: FiltroAnyo = valor === TODOS ? null : Number(valor);
+    setAnyoFiltro(nuevo);
+    // El desglose abierto se cierra si su jugador deja de salir.
+    if (elegido !== null && !jugadorVisible(elegido, jugadoresDelAnyo(porAnyo, nuevo))) {
+      setElegido(null);
+    }
+  };
 
   const totalesRoles = useMemo(
     () =>
-      roles.reduce(
+      rolesVisibles.reduce(
         (s, f) => ({
           rey: s.rey + f.rey,
           leal: s.leal + f.leal,
@@ -323,7 +417,7 @@ const PartidasJugadas = () => {
         }),
         { rey: 0, leal: 0, rebelde: 0, espia: 0, total: 0 }
       ),
-    [roles]
+    [rolesVisibles]
   );
 
   // El selector ofrece los años de v_temporadas más, siempre, el año en curso,
@@ -341,6 +435,11 @@ const PartidasJugadas = () => {
 
   const nombreTemporada =
     temporada === null ? "toda la historia" : `la temporada ${temporada}`;
+
+  /** Para los `caption` de lector de pantalla. */
+  const sufijoFiltro =
+    anyoEfectivo === null ? "" : `, sólo jugadores que jugaron en ${anyoEfectivo}`;
+  const nadieEnElAnyo = <SinDatos>Nadie jugó en {anyoEfectivo}.</SinDatos>;
 
   const sinConfigurar = !isSupabaseConfigured;
 
@@ -360,11 +459,73 @@ const PartidasJugadas = () => {
             </p>
           </div>
 
+          {/* ------------------------------------------------ Filtro «Año» */}
+          {/* Antes del índice: se elige el año y luego se baja a una sección. */}
+          <div id={ID_FILTRO} className="mb-6 text-left">
+            <div className="flex flex-wrap items-center gap-4">
+              <label
+                htmlFor="filtroAnyo"
+                className="text-sm font-semibold text-slate-700"
+              >
+                Año
+              </label>
+              <select
+                id="filtroAnyo"
+                value={anyoEfectivo === null ? TODOS : String(anyoEfectivo)}
+                onChange={(e) => cambiarAnyo(e.target.value)}
+                disabled={!fijaLista}
+                aria-describedby="filtroAnyoAyuda"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+              >
+                <option value={TODOS}>Todos</option>
+                {anyosFiltro.map((a) => (
+                  <option key={a} value={String(a)}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p id="filtroAnyoAyuda" className="mt-2 text-sm text-slate-600">
+              {anyoEfectivo === null
+                ? "Elige un año para ver sólo a los jugadores que jugaron ese año."
+                : `Sólo los jugadores que jugaron en ${anyoEfectivo}; sus cifras cuentan todos los años.`}
+            </p>
+          </div>
+
+          {/* ------------------------------------------------ Índice */}
+          <nav
+            id={ID_INDICE}
+            aria-label="Secciones de la página"
+            className="mb-8 rounded-xl bg-white p-4 text-left shadow-lg sm:px-6"
+          >
+            <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-500">
+              Índice
+            </h2>
+            <ul className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {SECCIONES.map((s) => {
+                const desactivada = s.fija && !fijaLista;
+                return (
+                  <li key={s.id}>
+                    <button
+                      type="button"
+                      onClick={() => irA(s.id)}
+                      disabled={desactivada}
+                      className={`text-left font-semibold ${
+                        desactivada ? "cursor-default text-slate-400" : enlace
+                      }`}
+                    >
+                      {s.titulo}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
           {/* ------------------------------------------------ 1. Roles */}
           <Bloque
             id="por-rol"
             titulo="Partidas por rol"
-            descripcion="Cuántas partidas ha jugado cada uno con cada rol."
           >
             <div className="mb-4 flex flex-wrap items-center gap-4">
               <label
@@ -392,7 +553,8 @@ const PartidasJugadas = () => {
               </select>
               {!cargandoRoles && !errorRoles && (
                 <span className="text-sm text-slate-500">
-                  {roles.length} {roles.length === 1 ? "jugador" : "jugadores"}
+                  {rolesVisibles.length}{" "}
+                  {rolesVisibles.length === 1 ? "jugador" : "jugadores"}
                 </span>
               )}
             </div>
@@ -412,11 +574,17 @@ const PartidasJugadas = () => {
               <Cargando />
             ) : errorRoles ? null : roles.length === 0 ? (
               <SinDatos>No hay partidas en {nombreTemporada}.</SinDatos>
+            ) : rolesVisibles.length === 0 ? (
+              <SinDatos>
+                Ninguno de los que jugaron en {anyoEfectivo} jugó en{" "}
+                {nombreTemporada}.
+              </SinDatos>
             ) : (
               <div className="max-h-[36rem] overflow-auto">
                 <table className="min-w-full border-collapse text-sm">
                   <caption className="sr-only">
                     Partidas por rol en {nombreTemporada}
+                    {sufijoFiltro}
                   </caption>
                   <thead className="sticky top-0">
                     <tr className="bg-slate-800 text-white">
@@ -429,7 +597,7 @@ const PartidasJugadas = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {roles.map((f, i) => (
+                    {rolesVisibles.map((f, i) => (
                       <tr key={f.jugador} className={filaAlterna(i)}>
                         <th
                           scope="row"
@@ -471,7 +639,9 @@ const PartidasJugadas = () => {
           )}
 
           {cargando ? (
-            <Cargando />
+            // Fuera de cualquier bloque y a la vez que el «Cargando…» de las
+            // partidas por rol: sin decir qué carga, parecería repetido.
+            <Cargando texto="Cargando partidas por año, debut e iniciaciones…" />
           ) : error ? null : (
             <>
               {/* -------------------------------------------- 2. Por año */}
@@ -480,8 +650,7 @@ const PartidasJugadas = () => {
                 titulo="Partidas por año"
                 descripcion={
                   <>
-                    Cuántas partidas jugó cada uno cada año, de quien más ha
-                    jugado a quien menos. Al pie, la suma de la columna y cuántas
+                    De quien más ha jugado a quien menos. Al pie, la suma de la columna y cuántas
                     partidas distintas se jugaron ese año (en una mesa de seis,
                     una partida suma seis en la columna).
                   </>
@@ -489,11 +658,14 @@ const PartidasJugadas = () => {
               >
                 {matriz.filas.length === 0 ? (
                   <SinDatos>No hay partidas registradas.</SinDatos>
+                ) : matrizVisible.filas.length === 0 ? (
+                  nadieEnElAnyo
                 ) : (
                   <div className="max-h-[36rem] overflow-auto">
                     <table className="min-w-full border-collapse text-sm">
                       <caption className="sr-only">
                         Partidas jugadas por cada jugador en cada año
+                        {sufijoFiltro}
                       </caption>
                       <thead className="sticky top-0 z-20">
                         <tr className="bg-slate-800 text-white">
@@ -512,7 +684,7 @@ const PartidasJugadas = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {matriz.filas.map((f, i) => (
+                        {matrizVisible.filas.map((f, i) => (
                           <tr key={f.jugador} className={filaAlterna(i)}>
                             <th
                               scope="row"
@@ -575,12 +747,17 @@ const PartidasJugadas = () => {
                   </div>
                 )}
 
-                <h3 className="mb-2 mt-6 text-lg font-bold text-slate-800">
+                <h3
+                  id="top-anyo"
+                  className="mb-2 mt-6 text-lg font-bold text-slate-800"
+                >
                   Los que más jugaron cada año
                 </h3>
                 <p className="mb-3 text-sm text-slate-600">
-                  Los seis primeros de cada año. Si hay empate en el sexto puesto
+                  Los seis primeros. Si hay empate en el sexto puesto
                   salen todos los empatados.
+                  {anyoEfectivo !== null &&
+                    " Esta lista no cambia con el filtro de año."}
                 </p>
                 {tops.length === 0 ? (
                   <SinDatos>No hay partidas registradas.</SinDatos>
@@ -631,19 +808,25 @@ const PartidasJugadas = () => {
                 titulo="Fecha de debut"
                 descripcion={
                   <>
-                    La fecha del primer torneo de cada jugador, del más antiguo
-                    al más reciente. El 20 de julio de 2015 es la fecha más
+                    El primer torneo de cada jugador, del más antiguo al más
+                    reciente. El 20 de julio de 2015 es la fecha más
                     antigua de la base de datos, la de la carga histórica: quien
                     aparece con ella empezó ese día o antes.
                   </>
                 }
               >
                 {listaDebuts.length === 0 ? (
-                  <SinDatos>No hay partidas registradas.</SinDatos>
+                  anyoEfectivo === null ? (
+                    <SinDatos>No hay partidas registradas.</SinDatos>
+                  ) : (
+                    nadieEnElAnyo
+                  )
                 ) : (
                   <div className="max-h-[28rem] overflow-auto">
                     <table className="min-w-full border-collapse text-sm">
-                      <caption className="sr-only">Fecha de debut de cada jugador</caption>
+                      <caption className="sr-only">
+                        Fecha de debut de cada jugador{sufijoFiltro}
+                      </caption>
                       <thead className="sticky top-0">
                         <tr className="bg-slate-800 text-white">
                           <th scope="col" className={`${th} text-left`}>Jugador</th>
@@ -681,7 +864,7 @@ const PartidasJugadas = () => {
                     visto debutar; <strong>sesiones</strong>, cuántos días fueron
                     (una sesión con tres novatos cuenta como una sesión y tres
                     iniciados). El día del propio debut no cuenta nunca, aunque
-                    debutasen otros a la vez. Pulsa un nombre para ver a quién.
+                    debutasen otros a la vez.
                   </>
                 }
               >
@@ -699,56 +882,69 @@ const PartidasJugadas = () => {
                 </div>
 
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-                  <div className="max-h-[32rem] overflow-auto">
-                    <table className="min-w-full border-collapse text-sm">
-                      <caption className="sr-only">Iniciaciones por jugador</caption>
-                      <thead className="sticky top-0">
-                        <tr className="bg-slate-800 text-white">
-                          <th scope="col" className={`${th} text-right`}>Pos</th>
-                          <th scope="col" className={`${th} text-left`}>Jugador</th>
-                          <th scope="col" className={`${th} text-right`}>Iniciados</th>
-                          <th scope="col" className={`${th} text-right`}>Sesiones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {tablaIni.map((f, i) => {
-                          const activo = elegido === f.jugador;
-                          return (
-                            <tr
-                              key={f.jugador}
-                              className={activo ? "bg-blue-100" : filaAlterna(i)}
-                            >
-                              <td className="px-3 py-1 text-right font-mono text-slate-500 tabular-nums">
-                                {f.pos}
-                              </td>
-                              <th scope="row" className="px-3 py-1 text-left">
-                                {f.iniciados === 0 ? (
-                                  <span className="font-semibold text-slate-800">
-                                    {f.jugador}
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setElegido(f.jugador)}
-                                    aria-pressed={activo}
-                                    className="font-semibold text-blue-600 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-300"
-                                  >
-                                    {f.jugador}
-                                  </button>
-                                )}
-                              </th>
-                              <td className="px-3 py-1 text-right font-semibold tabular-nums">
-                                <Numero n={f.iniciados} />
-                              </td>
-                              <td className="px-3 py-1 text-right tabular-nums">
-                                <Numero n={f.iniciaciones} />
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  {tablaIni.length === 0 && anyoEfectivo !== null ? (
+                    iniciacionesVisibles.length === 0 ? (
+                      nadieEnElAnyo
+                    ) : (
+                      <SinDatos>
+                        Ninguno de los que jugaron en {anyoEfectivo} ha visto
+                        debutar a nadie.
+                      </SinDatos>
+                    )
+                  ) : (
+                    <div className="max-h-[32rem] overflow-auto">
+                      <table className="min-w-full border-collapse text-sm">
+                        <caption className="sr-only">
+                          Iniciaciones por jugador{sufijoFiltro}
+                        </caption>
+                        <thead className="sticky top-0">
+                          <tr className="bg-slate-800 text-white">
+                            <th scope="col" className={`${th} text-right`}>Pos</th>
+                            <th scope="col" className={`${th} text-left`}>Jugador</th>
+                            <th scope="col" className={`${th} text-right`}>Iniciados</th>
+                            <th scope="col" className={`${th} text-right`}>Sesiones</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tablaIni.map((f, i) => {
+                            const activo = elegido === f.jugador;
+                            return (
+                              <tr
+                                key={f.jugador}
+                                className={activo ? "bg-blue-100" : filaAlterna(i)}
+                              >
+                                <td className="px-3 py-1 text-right font-mono text-slate-500 tabular-nums">
+                                  {f.pos}
+                                </td>
+                                <th scope="row" className="px-3 py-1 text-left">
+                                  {f.iniciados === 0 ? (
+                                    <span className="font-semibold text-slate-800">
+                                      {f.jugador}
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setElegido(f.jugador)}
+                                      aria-pressed={activo}
+                                      className="font-semibold text-blue-600 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-300"
+                                    >
+                                      {f.jugador}
+                                    </button>
+                                  )}
+                                </th>
+                                <td className="px-3 py-1 text-right font-semibold tabular-nums">
+                                  <Numero n={f.iniciados} />
+                                </td>
+                                <td className="px-3 py-1 text-right tabular-nums">
+                                  <Numero n={f.iniciaciones} />
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
 
                   <div aria-live="polite">
                     {elegido === null ? (

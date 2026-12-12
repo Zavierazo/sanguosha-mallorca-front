@@ -19,8 +19,11 @@ import {
   siguienteNivelEntero,
 } from "./niveles";
 
-/** De dónde sale el nivel con el que arranca el desplegable del modal. */
-export type OrigenNivel = "propia" | "mesa" | "anterior" | "automatico";
+/**
+ * De dónde sale el nivel con el que arranca el modal. "paso": lo elegido en
+ * el paso «Mesa de la ronda» sin crear mesa (ver `valoresParaModal`).
+ */
+export type OrigenNivel = "propia" | "mesa" | "paso" | "anterior" | "automatico";
 
 export interface ValoresInicialesRonda {
   nivel: number;
@@ -98,6 +101,49 @@ export function valoresInicialesRonda(
         : NIVEL_MINIMO),
     isRanked: isRanked ?? true,
     origenNivel,
+  };
+}
+
+export interface ValoresModal extends ValoresInicialesRonda {
+  /** Si el modal enseña el desplegable de nivel, la casilla Ranked y el aviso amarillo. */
+  visibles: boolean;
+}
+
+/**
+ * Con qué nivel y ranked se abre el modal de una ronda, y si se enseñan
+ * (decisión del cliente, 2026-12-11):
+ *
+ *   - Ronda ya apuntada (se corrige desde el «+» de la tabla): los suyos, y
+ *     se enseñan para poder cambiarlos.
+ *   - Si no, con mesa compartida: los de la mesa, ocultos.
+ *   - Si no: los elegidos en el paso «Mesa de la ronda» (`paso`, de
+ *     `eleccionDelPaso`), ocultos.
+ *
+ * Sin apuntar, el paso es el único sitio donde se eligen: lo que se guarda
+ * tiene que ser lo que se vio allí, porque el modal ya no lo enseña. La regla
+ * sale de los datos y no del botón con que se abrió, así que vale también al
+ * reabrir el modal tras una recarga.
+ */
+export function valoresParaModal(estado: {
+  apuntada: boolean;
+  gameScores: readonly (GameScore | null | undefined)[];
+  ronda: number;
+  nivelAutomatico: number | null;
+  mesa: { nivel: number; isRanked: boolean } | null;
+  paso: { nivel: number; isRanked: boolean };
+}): ValoresModal {
+  if (estado.apuntada) {
+    return {
+      ...valoresInicialesRonda(estado.gameScores, estado.ronda, estado.nivelAutomatico),
+      visibles: true,
+    };
+  }
+  const fuente = estado.mesa ?? estado.paso;
+  return {
+    nivel: fuente.nivel,
+    isRanked: fuente.isRanked,
+    origenNivel: estado.mesa ? "mesa" : "paso",
+    visibles: false,
   };
 }
 

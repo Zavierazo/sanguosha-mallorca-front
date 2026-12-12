@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   debuts,
+  filtrarMatriz,
+  filtrarPorJugadores,
+  jugadoresDelAnyo,
   pivotarPorAnyo,
   rangoTemporada,
   tablaIniciaciones,
@@ -130,5 +133,74 @@ describe("tablaIniciaciones", () => {
       "Segundo",
       "Cero",
     ]);
+  });
+});
+
+/**
+ * El filtro «Año»: decide qué jugadores salen, no qué partidas se cuentan
+ * (decisión del cliente). Lo que estos tests quieren que falle: que filtrar
+ * por un año recorte las cifras de otros años, que "arcan" y "Arcan" (citext
+ * en la BD) dejen de casar entre vistas, o que el puesto se renumere.
+ */
+describe("filtro por año", () => {
+  const filas = [
+    { anyo: 2019, jugador: "Arcan", partidas: 7 },
+    { anyo: 2024, jugador: "Arcan", partidas: 3 },
+    { anyo: 2019, jugador: "Zatara", partidas: 20 },
+    { anyo: 2024, jugador: "Miquel", partidas: 4 },
+  ];
+
+  it("Todos no filtra nada", () => {
+    expect(jugadoresDelAnyo(filas, null)).toBeNull();
+    const m = pivotarPorAnyo(filas);
+    expect(filtrarMatriz(m, null)).toBe(m);
+    expect(filtrarPorJugadores(m.filas, null)).toBe(m.filas);
+  });
+
+  it("quien jugó ese año sale con todas sus partidas y todas las columnas", () => {
+    const m = filtrarMatriz(pivotarPorAnyo(filas), jugadoresDelAnyo(filas, 2024));
+    expect(m.anyos).toEqual([2019, 2024]);
+    expect(m.filas.map((f) => f.jugador)).toEqual(["Arcan", "Miquel"]);
+    const arcan = m.filas.find((f) => f.jugador === "Arcan")!;
+    expect(arcan.porAnyo).toEqual([7, 3]);
+    expect(arcan.total).toBe(10);
+  });
+
+  it("la suma de la matriz filtrada es sólo la de los que se ven", () => {
+    const m = filtrarMatriz(pivotarPorAnyo(filas), jugadoresDelAnyo(filas, 2024));
+    expect(totalesColumna(m)).toEqual([7, 7]);
+  });
+
+  it("casa sin mayúsculas ni espacios entre vistas", () => {
+    const delAnyo = jugadoresDelAnyo(
+      [{ anyo: 2024, jugador: "arcan ", partidas: 1 }],
+      2024
+    );
+    expect(
+      filtrarPorJugadores([{ jugador: "Arcan" }, { jugador: "Miquel" }], delAnyo)
+    ).toEqual([{ jugador: "Arcan" }]);
+  });
+
+  it("las iniciaciones filtradas conservan su puesto", () => {
+    const tabla = [
+      ini({ jugador: "Zatara", pos: 1, iniciados: 9 }),
+      ini({ jugador: "Miquel", pos: 2, iniciados: 5 }),
+      ini({ jugador: "Arcan", pos: 2, iniciados: 5 }),
+    ];
+    expect(
+      filtrarPorJugadores(tabla, jugadoresDelAnyo(filas, 2024)).map((f) => [
+        f.pos,
+        f.jugador,
+      ])
+    ).toEqual([
+      [2, "Miquel"],
+      [2, "Arcan"],
+    ]);
+  });
+
+  it("un año sin jugadores deja las tablas vacías", () => {
+    const nadie = jugadoresDelAnyo(filas, 2010);
+    expect(nadie?.size).toBe(0);
+    expect(filtrarMatriz(pivotarPorAnyo(filas), nadie).filas).toEqual([]);
   });
 });

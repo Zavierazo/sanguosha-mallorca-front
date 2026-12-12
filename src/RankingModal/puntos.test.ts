@@ -12,6 +12,7 @@ import {
   type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
+import { REGLAS_ACTUALES as R2024 } from "./sistemas";
 
 /**
  * Lo que se protege: que los puntos de cada rol salgan como dicen las tablas de
@@ -32,7 +33,7 @@ const j = (rol: string, vivo: boolean): JugadorRonda => ({ rol, vivo });
 describe("puntuarRonda: tablas de 2024", () => {
   it("5 jugadores, victoria del Rey con el leal vivo: Rey y Leal 48 y ganan", () => {
     const mesa = [j("King", true), j("Loyalist", true), j("Rebel", false), j("Rebel", false), j("Spy", false)];
-    expect(puntuarRonda(mesa, "King", nada)).toEqual([
+    expect(puntuarRonda(R2024, mesa, "King", nada)).toEqual([
       { rol: "R", puntos: 48, ganador: true },
       { rol: "L", puntos: 48, ganador: true },
       { rol: "V", puntos: 0, ganador: false },
@@ -43,20 +44,20 @@ describe("puntuarRonda: tablas de 2024", () => {
 
   it("5 jugadores, victoria del Rey con el leal muerto y duelo final", () => {
     const mesa = [j("King", true), j("Loyalist", false), j("Rebel", false), j("Rebel", false), j("Spy", false)];
-    const r = puntuarRonda(mesa, "King", con({ loyalDeathOnLastRebelDeath: 1, spyFinalDuel: true }));
+    const r = puntuarRonda(R2024, mesa, "King", con({ loyalDeathOnLastRebelDeath: 1, spyFinalDuel: true }));
     expect(r.map((p) => p.puntos)).toEqual([42, 42, 9, 9, 6 + 4 + 10]);
   });
 
   it("5 jugadores, victoria rebelde con los dos vivos y trío final", () => {
     const mesa = [j("King", false), j("Loyalist", false), j("Rebel", true), j("Rebel", true), j("Spy", false)];
-    const r = puntuarRonda(mesa, "Rebel", con({ spyFinalTrio: true }));
+    const r = puntuarRonda(R2024, mesa, "Rebel", con({ spyFinalTrio: true }));
     expect(r.map((p) => p.puntos)).toEqual([0, 0, 49, 49, 6 + 0 + 10]);
     expect(r.map((p) => p.ganador)).toEqual([false, false, true, true, false]);
   });
 
   it("5 jugadores, victoria del espía", () => {
     const mesa = [j("King", false), j("Loyalist", false), j("Rebel", false), j("Rebel", false), j("Spy", true)];
-    const r = puntuarRonda(mesa, "Spy", con({ loyalDeathOnLastRebelDeath: 1 }));
+    const r = puntuarRonda(R2024, mesa, "Spy", con({ loyalDeathOnLastRebelDeath: 1 }));
     expect(r.map((p) => p.puntos)).toEqual([16, 16, 9, 9, 75]);
     expect(r.map((p) => p.ganador)).toEqual([false, false, false, false, true]);
   });
@@ -66,7 +67,7 @@ describe("puntuarRonda: tablas de 2024", () => {
       j("King", false), j("Loyalist", false),
       j("Rebel", true), j("Rebel", false), j("Rebel", false), j("Spy", false),
     ];
-    const r = puntuarRonda(mesa, "Rebel", con({ spyRebelKilled: 1, spyFinalTrio: true }));
+    const r = puntuarRonda(R2024, mesa, "Rebel", con({ spyRebelKilled: 1, spyFinalTrio: true }));
     expect(r.map((p) => p.puntos)).toEqual([10, 10, 41, 41, 41, 8 + 5 + 15]);
   });
 
@@ -75,7 +76,7 @@ describe("puntuarRonda: tablas de 2024", () => {
       j("King", true), j("Loyalist", true), j("Loyalist", true),
       j("Rebel", false), j("Rebel", false), j("Rebel", false), j("Spy", false),
     ];
-    const r = puntuarRonda(mesa, "King", con({ spyFinalDuel: true }));
+    const r = puntuarRonda(R2024, mesa, "King", con({ spyFinalDuel: true }));
     expect(r.map((p) => p.puntos)).toEqual([51, 51, 51, 0, 0, 0, 8 + 0 + 14]);
   });
 });
@@ -109,11 +110,11 @@ describe("puntuarRonda: dos espías", () => {
   ])("mesa de %i: el espía muerto cobra %i, o %i con el trío final", (n, base, conTrio, ganador) => {
     const mesa = conDosEspias(n);
     expect(mesa).toHaveLength(n);
-    expect(validarRonda(mesa, "Spy", nada)).toEqual([]);
-    const sin = puntuarRonda(mesa, "Spy", nada);
+    expect(validarRonda(R2024, mesa, "Spy", nada)).toEqual([]);
+    const sin = puntuarRonda(R2024, mesa, "Spy", nada);
     expect(sin[n - 2]).toEqual({ rol: "A", puntos: ganador, ganador: true });
     expect(sin[n - 1]).toEqual({ rol: "A", puntos: base, ganador: false });
-    const con_ = puntuarRonda(mesa, "Spy", con({ spyDeadFinalTrio: true }));
+    const con_ = puntuarRonda(R2024, mesa, "Spy", con({ spyDeadFinalTrio: true }));
     expect(con_[n - 2]).toEqual({ rol: "A", puntos: ganador, ganador: true });
     expect(con_[n - 1]).toEqual({ rol: "A", puntos: conTrio, ganador: false });
   });
@@ -125,12 +126,12 @@ describe("puntuarRonda: dos espías", () => {
       j("King", false), j("Loyalist", false), j("Rebel", false), j("Rebel", false),
       j("Spy", true), j("Spy", false),
     ];
-    expect(validarRonda(seis, "Spy", nada)).toEqual([]);
-    expect(puntuarRonda(seis, "Spy", nada).slice(4)).toEqual([
+    expect(validarRonda(R2024, seis, "Spy", nada)).toEqual([]);
+    expect(puntuarRonda(R2024, seis, "Spy", nada).slice(4)).toEqual([
       { rol: "A", puntos: 85, ganador: true },
       { rol: "A", puntos: 4, ganador: false },
     ]);
-    expect(puntuarRonda(seis, "Spy", con({ spyDeadFinalTrio: true }))[5].puntos).toBe(18);
+    expect(puntuarRonda(R2024, seis, "Spy", con({ spyDeadFinalTrio: true }))[5].puntos).toBe(18);
   });
 
   it("mesa de 6: tres rebeldes y dos espías no cuadra", () => {
@@ -138,26 +139,26 @@ describe("puntuarRonda: dos espías", () => {
       j("King", true), j("Rebel", false), j("Rebel", false), j("Rebel", false),
       j("Spy", false), j("Spy", false),
     ];
-    expect(validarRonda(mal, "King", nada)).toContain("Loyalist must be between 1 and 1");
+    expect(validarRonda(R2024, mal, "King", nada)).toContain("Loyalist must be between 1 and 1");
   });
 
 
   it("si no gana el espía, la casilla marcada no cambia nada", () => {
     const rey = diez([false, false]);
     rey[0] = j("King", true);
-    expect(puntuarRonda(rey, "King", con({ spyDeadFinalTrio: true }))).toEqual(
-      puntuarRonda(rey, "King", nada)
+    expect(puntuarRonda(R2024, rey, "King", con({ spyDeadFinalTrio: true }))).toEqual(
+      puntuarRonda(R2024, rey, "King", nada)
     );
     const rebeldes = diez([false, false]);
     rebeldes[4] = j("Rebel", true);
-    expect(puntuarRonda(rebeldes, "Rebel", con({ spyDeadFinalTrio: true }))).toEqual(
-      puntuarRonda(rebeldes, "Rebel", nada)
+    expect(puntuarRonda(R2024, rebeldes, "Rebel", con({ spyDeadFinalTrio: true }))).toEqual(
+      puntuarRonda(R2024, rebeldes, "Rebel", nada)
     );
   });
 
   it("con victoria del espía tiene que quedar exactamente un espía vivo", () => {
-    expect(validarRonda(diez([true, false]), "Spy", nada)).toEqual([]);
-    expect(validarRonda(diez([true, true]), "Spy", nada)).toContain(
+    expect(validarRonda(R2024, diez([true, false]), "Spy", nada)).toEqual([]);
+    expect(validarRonda(R2024, diez([true, true]), "Spy", nada)).toContain(
       "If Spy is the winner, exactly one spy must be alive"
     );
   });
@@ -165,7 +166,7 @@ describe("puntuarRonda: dos espías", () => {
   it("si no gana el espía y ninguno se lleva bonus, los dos cobran lo mismo", () => {
     const mesa = diez([false, false]);
     mesa[0] = j("King", true);
-    const r = puntuarRonda(mesa, "King", nada);
+    const r = puntuarRonda(R2024, mesa, "King", nada);
     expect(r[8].puntos).toBe(r[9].puntos);
     expect(r[8].puntos).toBe(10 + 6 * 3);
   });
@@ -202,17 +203,17 @@ describe("puntuarRonda: bonus de cada espía con dos espías", () => {
   it("8 jugadores, gana el Rey y llega al duelo final Ana: sólo ella cobra el bonus", () => {
     const mesa = mesaDosEspias(8, "King");
     const datos = con({ loyalDeathOnLastRebelDeath: 2, espiaDueloFinal: "Ana" });
-    expect(validarRonda(mesa, "King", datos)).toEqual([]);
+    expect(validarRonda(R2024, mesa, "King", datos)).toEqual([]);
     // 9 + 5 por cada leal muerto (los 2 y el Rey no, que vive) + 15 del duelo.
-    expect(espias(puntuarRonda(mesa, "King", datos))).toEqual([9 + 5 * 2 + 15, 9 + 5 * 2]);
+    expect(espias(puntuarRonda(R2024, mesa, "King", datos))).toEqual([9 + 5 * 2 + 15, 9 + 5 * 2]);
   });
 
   it("10 jugadores, gana el rebelde con trío rey + espía + espía: los dos cobran el trío", () => {
     const mesa = mesaDosEspias(10, "Rebel");
     const datos = con({ trioFinalPorEspia: { Ana: true, Bea: true } });
-    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
+    expect(validarRonda(R2024, mesa, "Rebel", datos)).toEqual([]);
     const muertos = 3; // de 4 rebeldes vive uno
-    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([
+    expect(espias(puntuarRonda(R2024, mesa, "Rebel", datos))).toEqual([
       10 + 5 * muertos + 16,
       10 + 5 * muertos + 16,
     ]);
@@ -221,9 +222,9 @@ describe("puntuarRonda: bonus de cada espía con dos espías", () => {
   it("10 jugadores, gana el rebelde con trío rey + espía + rebelde: sólo lo cobra quien llegó", () => {
     const mesa = mesaDosEspias(10, "Rebel");
     const datos = con({ trioFinalPorEspia: { Ana: true, Bea: false } });
-    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
+    expect(validarRonda(R2024, mesa, "Rebel", datos)).toEqual([]);
     const muertos = 3; // de 4 rebeldes vive uno
-    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([10 + 5 * muertos + 16, 10 + 5 * muertos]);
+    expect(espias(puntuarRonda(R2024, mesa, "Rebel", datos))).toEqual([10 + 5 * muertos + 16, 10 + 5 * muertos]);
   });
 
   it("8 jugadores, gana el rebelde: cada espía cobra los rebeldes que mató él", () => {
@@ -233,30 +234,30 @@ describe("puntuarRonda: bonus de cada espía con dos espías", () => {
       rebeldesMatadosPorEspia: { Ana: 0, Bea: 2 },
       trioFinalPorEspia: { Bea: true },
     });
-    expect(validarRonda(mesa, "Rebel", datos)).toEqual([]);
-    expect(espias(puntuarRonda(mesa, "Rebel", datos))).toEqual([9, 9 + 5 * 2 + 15]);
+    expect(validarRonda(R2024, mesa, "Rebel", datos)).toEqual([]);
+    expect(espias(puntuarRonda(R2024, mesa, "Rebel", datos))).toEqual([9, 9 + 5 * 2 + 15]);
   });
 
   it("valida que el espía del duelo sea uno de los dos, y que no maten más rebeldes que los muertos", () => {
     expect(
-      validarRonda(mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: "Rey" }))
+      validarRonda(R2024, mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: "Rey" }))
     ).not.toEqual([]);
     expect(
-      validarRonda(mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: SIN_ESPIA }))
+      validarRonda(R2024, mesaDosEspias(8, "King"), "King", con({ espiaDueloFinal: SIN_ESPIA }))
     ).toEqual([]);
     // En la mesa de 8 con victoria rebelde mueren 2 de los 3 rebeldes.
     expect(
-      validarRonda(mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: 2, Bea: 1 } }))
+      validarRonda(R2024, mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: 2, Bea: 1 } }))
     ).not.toEqual([]);
     expect(
-      validarRonda(mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: -1, Bea: 0 } }))
+      validarRonda(R2024, mesaDosEspias(8, "Rebel"), "Rebel", con({ rebeldesMatadosPorEspia: { Ana: -1, Bea: 0 } }))
     ).not.toEqual([]);
   });
 
   it("las casillas de la mesa (de un solo espía) no cuentan con dos espías", () => {
     const mesa = mesaDosEspias(8, "King");
-    expect(puntuarRonda(mesa, "King", con({ spyFinalDuel: true }))).toEqual(
-      puntuarRonda(mesa, "King", nada)
+    expect(puntuarRonda(R2024, mesa, "King", con({ spyFinalDuel: true }))).toEqual(
+      puntuarRonda(R2024, mesa, "King", nada)
     );
   });
 });
@@ -269,19 +270,19 @@ describe("camposDatosAdicionales: las preguntas por espía", () => {
   ];
 
   it("con dos espías sustituyen a las de la mesa; con uno, lo de config.ts tal cual", () => {
-    expect(camposDatosAdicionales(mesaDe8(2), "King")).toEqual([
+    expect(camposDatosAdicionales(R2024, mesaDe8(2), "King")).toEqual([
       "loyalDeathOnLastRebelDeath",
       CAMPO_DUELO_POR_ESPIA,
     ]);
-    expect(camposDatosAdicionales(mesaDe8(2), "Rebel")).toEqual([
+    expect(camposDatosAdicionales(R2024, mesaDe8(2), "Rebel")).toEqual([
       CAMPO_TRIO_POR_ESPIA,
       CAMPO_MATADOS_POR_ESPIA,
     ]);
-    expect(camposDatosAdicionales(mesaDe8(1), "King")).toBe(pointByNumberPlayers[8].king.required);
-    expect(camposDatosAdicionales(mesaDe8(1), "Rebel")).toBe(pointByNumberPlayers[8].rebel.required);
+    expect(camposDatosAdicionales(R2024, mesaDe8(1), "King")).toBe(pointByNumberPlayers[8].king.required);
+    expect(camposDatosAdicionales(R2024, mesaDe8(1), "Rebel")).toBe(pointByNumberPlayers[8].rebel.required);
     // El mismo array en cada llamada: el modal memoriza el schema por él.
-    expect(camposDatosAdicionales(mesaDe8(2), "Rebel")).toBe(
-      camposDatosAdicionales(mesaDe8(2), "Rebel")
+    expect(camposDatosAdicionales(R2024, mesaDe8(2), "Rebel")).toBe(
+      camposDatosAdicionales(R2024, mesaDe8(2), "Rebel")
     );
   });
 });
@@ -297,16 +298,16 @@ describe("camposDatosAdicionales: cuándo se pregunta por el trío del espía mu
   ];
 
   it("victoria del espía con dos espías: se añade a lo de config.ts", () => {
-    const campos = camposDatosAdicionales(ocho(2), "Spy");
+    const campos = camposDatosAdicionales(R2024, ocho(2), "Spy");
     expect(campos).toEqual(["loyalDeathOnLastRebelDeath", CAMPO_TRIO_ESPIA_MUERTO]);
     // El mismo array en cada llamada: el modal memoriza el schema por él.
-    expect(camposDatosAdicionales(ocho(2), "Spy")).toBe(campos);
+    expect(camposDatosAdicionales(R2024, ocho(2), "Spy")).toBe(campos);
   });
 
   it("con un solo espía o con otro ganador no se pregunta", () => {
-    expect(camposDatosAdicionales(ocho(1), "Spy")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
-    expect(camposDatosAdicionales(ocho(2), "King")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
-    expect(camposDatosAdicionales(ocho(2), "Rebel")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(R2024, ocho(1), "Spy")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(R2024, ocho(2), "King")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
+    expect(camposDatosAdicionales(R2024, ocho(2), "Rebel")).not.toContain(CAMPO_TRIO_ESPIA_MUERTO);
   });
 });
 
@@ -314,22 +315,22 @@ describe("validarRonda", () => {
   const espiaGana = [j("King", false), j("Loyalist", false), j("Rebel", false), j("Rebel", false), j("Spy", true)];
 
   it("una mesa correcta no da errores", () => {
-    expect(validarRonda(espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: 1 }))).toEqual([]);
+    expect(validarRonda(R2024, espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: 1 }))).toEqual([]);
   });
 
   it("leales muertos al morir el último rebelde: el Rey no cuenta", () => {
     // Con un solo leal, como mucho 1. Al morir el último rebelde el Rey vivía:
     // si no, habrían ganado los rebeldes.
-    expect(validarRonda(espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: 2 }))).toHaveLength(1);
+    expect(validarRonda(R2024, espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: 2 }))).toHaveLength(1);
   });
 
   it("los datos adicionales no pueden ser negativos", () => {
-    expect(validarRonda(espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: -1 }))).not.toEqual([]);
+    expect(validarRonda(R2024, espiaGana, "Spy", con({ loyalDeathOnLastRebelDeath: -1 }))).not.toEqual([]);
     const seis = [
       j("King", false), j("Loyalist", false),
       j("Rebel", true), j("Rebel", false), j("Rebel", false), j("Spy", false),
     ];
-    expect(validarRonda(seis, "Rebel", con({ spyRebelKilled: -1 }))).not.toEqual([]);
+    expect(validarRonda(R2024, seis, "Rebel", con({ spyRebelKilled: -1 }))).not.toEqual([]);
   });
 
   /*
@@ -345,8 +346,8 @@ describe("validarRonda", () => {
       ...Array.from({ length: 4 }, () => j("Rebel", false)),
       ...Array.from({ length: espias }, () => j("Spy", false)),
     ];
-    expect(validarRonda(nueve(1, 3), "King", nada)).toEqual([]);
-    expect(validarRonda(nueve(2, 2), "King", nada)).toEqual([
+    expect(validarRonda(R2024, nueve(1, 3), "King", nada)).toEqual([]);
+    expect(validarRonda(R2024, nueve(2, 2), "King", nada)).toEqual([
       "Loyalist must be between 3 and 3",
       "Spy must be between 1 and 1",
     ]);
@@ -356,7 +357,7 @@ describe("validarRonda", () => {
     // Con victoria rebelde en 5 no se pide loyalDeathOnLastRebelDeath: un valor
     // viejo del formulario no debe impedir enviar.
     const rebeldes = [j("King", false), j("Loyalist", false), j("Rebel", true), j("Rebel", true), j("Spy", false)];
-    expect(validarRonda(rebeldes, "Rebel", con({ loyalDeathOnLastRebelDeath: 5 }))).toEqual([]);
+    expect(validarRonda(R2024, rebeldes, "Rebel", con({ loyalDeathOnLastRebelDeath: 5 }))).toEqual([]);
   });
 
   /*
@@ -367,8 +368,8 @@ describe("validarRonda", () => {
   const SOLO_ESPIA_VIVO = "If the spy is the only one alive, the Spy is the winner";
 
   it("con el espía como único vivo no pueden ganar los rebeldes", () => {
-    expect(validarRonda(espiaGana, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
-    expect(validarRonda(espiaGana, "Spy", nada)).not.toContain(SOLO_ESPIA_VIVO);
+    expect(validarRonda(R2024, espiaGana, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
+    expect(validarRonda(R2024, espiaGana, "Spy", nada)).not.toContain(SOLO_ESPIA_VIVO);
   });
 
   it("con dos espías y sólo uno vivo, tampoco", () => {
@@ -377,19 +378,19 @@ describe("validarRonda", () => {
       j("Rebel", false), j("Rebel", false), j("Rebel", false), j("Rebel", false),
       j("Spy", true), j("Spy", false),
     ];
-    expect(validarRonda(diez, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
+    expect(validarRonda(R2024, diez, "Rebel", nada)).toContain(SOLO_ESPIA_VIVO);
   });
 
   it("con un rebelde vivo además del espía, ganan los rebeldes", () => {
     const rebeldeYEspia = [j("King", false), j("Loyalist", false), j("Rebel", true), j("Rebel", false), j("Spy", true)];
-    expect(validarRonda(rebeldeYEspia, "Rebel", nada)).not.toContain(SOLO_ESPIA_VIVO);
+    expect(validarRonda(R2024, rebeldeYEspia, "Rebel", nada)).not.toContain(SOLO_ESPIA_VIVO);
   });
 
   it("sin Rey, o con un rebelde vivo cuando gana el Rey", () => {
     const sinRey = [j("Loyalist", true), j("Loyalist", true), j("Rebel", false), j("Rebel", false), j("Spy", false)];
-    expect(validarRonda(sinRey, "King", nada)).toContain("King must be selected");
+    expect(validarRonda(R2024, sinRey, "King", nada)).toContain("King must be selected");
     const rebeldeVivo = [j("King", true), j("Loyalist", true), j("Rebel", true), j("Rebel", false), j("Spy", false)];
-    expect(validarRonda(rebeldeVivo, "King", nada)).toContain(
+    expect(validarRonda(R2024, rebeldeVivo, "King", nada)).toContain(
       "If King is the winner, no rebel or spy must be alive"
     );
   });

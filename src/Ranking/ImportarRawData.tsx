@@ -23,8 +23,8 @@ import {
  * borrarle a nadie una partida a medias.
  */
 export interface ImportarRawDataProps {
-  /** El `scoring_system` de esta pantalla. Un texto de otro sistema se rechaza. */
-  sistemaEsperado: string;
+  /** Los `scoring_system` con reglas, el actual primero. Un texto de otro se rechaza. */
+  sistemasValidos: readonly string[];
   /** Las opciones del desplegable de nivel. Otro nivel se rechaza. */
   nivelesValidos: readonly number[];
   /**
@@ -55,7 +55,7 @@ export interface ImportarRawDataProps {
 type ResultadoOk = Extract<ResultadoParseo, { ok: true }>;
 
 const ImportarRawData = ({
-  sistemaEsperado,
+  sistemasValidos,
   nivelesValidos,
   personajes,
   catalogoFallido,
@@ -82,7 +82,7 @@ const ImportarRawData = ({
 
   const opciones = useMemo<OpcionesParseo>(
     () => ({
-      sistemaEsperado,
+      sistemasValidos,
       nivelesValidos,
       excelIdsValidos:
         personajes === null
@@ -93,7 +93,7 @@ const ImportarRawData = ({
                 .filter((id): id is number => typeof id === "number")
             ),
     }),
-    [nivelesValidos, personajes, sistemaEsperado]
+    [nivelesValidos, personajes, sistemasValidos]
   );
 
   const resultado = useMemo<ResultadoParseo | null>(
@@ -190,24 +190,21 @@ const ImportarRawData = ({
   }, [mostrado]);
 
   if (!abierto) {
+    // Plegado es sólo el botón: Ranking lo pone en la fila de «🆕 Nueva partida».
     return (
-      <div className="mx-auto mb-4 max-w-2xl text-start">
-        <button
-          type="button"
-          className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 focus:ring-4 focus:outline-none focus:ring-gray-300"
-          onClick={() => setAbierto(true)}
-        >
-          📥 Importar Raw Data
-        </button>
-        <span className="ml-2 text-sm text-gray-600">
-          para cargar una partida que te hayan mandado por Telegram.
-        </span>
-      </div>
+      <button
+        type="button"
+        className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-200 rounded-lg hover:bg-gray-300 focus:ring-4 focus:outline-none focus:ring-gray-300"
+        onClick={() => setAbierto(true)}
+      >
+        📥 Importar Raw Data
+      </button>
     );
   }
 
+  // Abierto, `basis-full` lo baja a su propia línea dentro de esa fila (flex-wrap).
   return (
-    <div className="mx-auto mb-4 max-w-2xl rounded-lg border border-gray-300 p-3 text-start">
+    <div className="max-w-2xl basis-full rounded-lg border border-gray-300 p-3 text-start">
       <div className="flex items-start justify-between gap-2">
         <h3 className="text-lg font-medium">📥 Importar Raw Data</h3>
         <button
@@ -223,11 +220,11 @@ const ImportarRawData = ({
         </button>
       </div>
 
+      {/* Dónde se guarda después lo dice el «✅ Cargado…» de abajo. */}
       <p className="mt-1 text-sm text-gray-600">
         Pega aquí el texto que te hayan mandado y la partida se carga sola:
         jugadores, partidas (con su nivel y si son ranked), personajes, fecha
-        y descripción. Después guárdala en el paso 5 con
-        <strong> 💾 Insertar en la BD</strong>.
+        y descripción.
       </p>
 
       {hayDatos && (
@@ -237,7 +234,8 @@ const ImportarRawData = ({
         </p>
       )}
 
-      <label htmlFor="rawDataImport" className="mt-2 block text-sm font-medium">
+      {/* Sólo para lectores de pantalla: a la vista repetiría el título. */}
+      <label htmlFor="rawDataImport" className="sr-only">
         Raw Data
       </label>
       <textarea
@@ -252,7 +250,7 @@ const ImportarRawData = ({
         rows={8}
         spellCheck={false}
         placeholder={`Sanguosha Mallorca · Puntuaciones (formato v${RAW_DATA_VERSION})\nFecha: ...`}
-        className="mt-1 w-full rounded border border-gray-300 p-2 font-mono text-xs"
+        className="mt-2 w-full rounded border border-gray-300 p-2 font-mono text-xs"
       />
 
       <div aria-live="polite">
@@ -380,7 +378,7 @@ const ImportarRawData = ({
             {cargado !== null && cargado.avisos.length === 0 && (
               <p className="mt-2 text-sm text-green-700">
                 ✅ Cargado. Comprueba la tabla y guarda con{" "}
-                <strong>Insertar partidas en la BD</strong>.
+                <strong>💾 Guardar en la base de datos</strong>, en el paso «Guardar».
               </p>
             )}
 
@@ -397,9 +395,9 @@ const ImportarRawData = ({
                 <div className="mt-2 flex flex-wrap gap-2">
                   {/*
                     Se cargó sin personajes porque la lista no estaba: aquí se
-                    puede volver a pedir (ir al paso «Jugadores y orden» a por
-                    🔄 Actualizar jugadores desmontaría este panel) y, cuando llega, volver
-                    a cargar el texto con ellos.
+                    puede volver a pedir (es el único sitio, con el Reintentar
+                    del aviso rojo si la BD también falló) y, cuando llega,
+                    volver a cargar el texto con ellos.
                   */}
                   {cargado.personajesSinCatalogo > 0 && recargableConPersonajes === null && (
                     <button

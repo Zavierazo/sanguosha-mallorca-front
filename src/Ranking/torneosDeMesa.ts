@@ -36,8 +36,8 @@ export interface DestinoGuardado {
  * ¿Sigue la pantalla en la mesa y el torneo a los que se mandó un guardado?
  *
  * Guardar puede tardar hasta 20 s y, mientras, se puede cambiar de jugadores o
- * importar otro Raw Data. Si la respuesta apuntara entonces su torneo en
- * "Continuación de torneo", las rondas de la mesa nueva irían a un torneo que
+ * importar otro Raw Data. Si la respuesta apuntara entonces su torneo como el
+ * continuado (./torneoContinuado.ts), las rondas de la mesa nueva irían a un torneo que
  * no es el suyo. Reordenar o cambiar mayúsculas no es otra mesa (`claveDeMesa`);
  * otro torneo de destino sí, aunque los jugadores sean los mismos.
  */

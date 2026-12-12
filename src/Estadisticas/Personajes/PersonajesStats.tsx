@@ -281,8 +281,8 @@ const PersonajesStats = () => {
 
           {errorCatalogo && (
             <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
-              No se pudo cargar el catálogo de personajes: las tablas salen sin
-              imagen y sin enlace a la ficha. ({errorCatalogo})
+              {/* El mensaje ya dice qué ha fallado (../../data/catalogo.ts). */}
+              {errorCatalogo} Las tablas salen sin imagen y sin enlace a la ficha.
             </p>
           )}
 
@@ -323,9 +323,8 @@ const PersonajesStats = () => {
                 }
               >
                 {top.length === 0 ? (
-                  <SinDatos>
-                    Ninguna carta llega a {minimo} {minimo === 1 ? "partida" : "partidas"}.
-                  </SinDatos>
+                  // El mínimo ya lo dice la descripción, justo encima.
+                  <SinDatos>Ninguna carta llega al mínimo.</SinDatos>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="min-w-full border-collapse text-left text-sm">
@@ -498,8 +497,7 @@ const PersonajesStats = () => {
                     </div>
                     {algunoSinMejor && (
                       <p className="mt-2 text-xs text-slate-500">
-                        «—»: ninguna de sus cartas llega a {minimo}{" "}
-                        {minimo === 1 ? "partida" : "partidas"}.
+                        «—»: ninguna llega al mínimo.
                       </p>
                     )}
                   </>

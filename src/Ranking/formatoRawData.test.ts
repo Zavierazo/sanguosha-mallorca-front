@@ -8,6 +8,7 @@ import {
   type RawDataPartida,
 } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
+import { SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 
 /**
  * Tests del texto de Raw Data.
@@ -24,7 +25,7 @@ import { NIVELES_PARTIDA } from "./niveles";
  */
 
 const OPCIONES: OpcionesParseo = {
-  sistemaEsperado: "2024-01-01",
+  sistemasValidos: SISTEMAS_CON_REGLAS,
   nivelesValidos: NIVELES_PARTIDA,
   // Los excelID que existen en el "catálogo" de estos tests.
   excelIdsValidos: new Set([101, 202, 303]),
@@ -607,19 +608,54 @@ describe("lo que se rechaza en vez de adivinar", () => {
     }
   );
 
-  it("rechaza puntos calculados con otro sistema de puntuación", () => {
-    // Los puntos de 2020 salen de otras reglas. Guardarlos como si fueran del
-    // reglamento de 2024 falsearía el ranking sin dejar rastro.
-    const texto = formatRawData(partidaBase()).replace(
-      "Sistema: 2024-01-01",
-      "Sistema: 2020-01-01"
-    );
+  it.each(["2019-01-01", "2099-01-01"])(
+    "rechaza un sistema que la pantalla no sabe puntuar (%s)",
+    (sistema) => {
+      // Sin sus tablas no se podría seguir puntuando ese torneo; guardarlo
+      // como si fuera de otro reglamento falsearía el ranking.
+      const texto = formatRawData(partidaBase({ torneoId: 400 })).replace(
+        "Sistema: 2024-01-01",
+        `Sistema: ${sistema}`
+      );
 
-    const resultado = parseRawData(texto, OPCIONES);
+      const resultado = parseRawData(texto, OPCIONES);
+
+      expect(resultado.ok).toBe(false);
+      if (resultado.ok) return;
+      expect(resultado.errores.join(" ")).toContain(sistema);
+    }
+  );
+
+  /*
+   * El sistema del texto es el que se apunta con el torneo y con el que el
+   * modal puntúa las rondas siguientes; y `crear_torneo` lo compara con el del
+   * torneo. Un torneo nuevo es siempre del sistema actual.
+   */
+  it("acepta una continuación de 2021 y conserva su sistema", () => {
+    const partida = partidaBase({ scoringSystem: "2021-04-01", torneoId: 502 });
+    const resultado = ciclo(partida);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida).toEqual(partida);
+  });
+
+  it("rechaza un torneo nuevo de 2021", () => {
+    const resultado = ciclo(partidaBase({ scoringSystem: "2021-04-01", torneoId: null }));
 
     expect(resultado.ok).toBe(false);
     if (resultado.ok) return;
-    expect(resultado.errores.join(" ")).toContain("2020-01-01");
+    expect(resultado.errores.join(" ")).toContain("un torneo nuevo es siempre del sistema 2024-01-01");
+  });
+
+  it("sin línea de sistema, da por hecho el actual (y avisa)", () => {
+    const texto = formatRawData(partidaBase()).replace("Sistema: 2024-01-01\n", "");
+    const resultado = parseRawData(texto, OPCIONES);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.scoringSystem).toBe("2024-01-01");
+    expect(resultado.avisos.join(" ")).toContain("sistema de puntuación");
   });
 
   it("rechaza un nivel fuera del rango del desplegable", () => {

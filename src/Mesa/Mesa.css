@@ -13,7 +13,7 @@
   color: #29251f;
 }
 
-/* Fondo elegido en Gestionar (fondos.ts): cubre toda la pantalla y sustituye
+/* Fondo elegido con el botón 👕 (fondos.ts): cubre toda la pantalla y sustituye
    al óvalo, que TableroMesa deja de pintar. El crema queda de respaldo mientras
    carga la imagen. Sin background-attachment: fixed, que falla en iOS. */
 .mesa-page--con-fondo {
@@ -271,7 +271,9 @@
   right: max(0.4rem, env(safe-area-inset-right));
 }
 
-/* El contenedor de abajo a la derecha no es una pastilla: lo son sus hijos. */
+/* Los contenedores de la derecha (👕 + Gestionar; 🔄 + estado) no son una
+   pastilla: lo son sus hijos. */
+.mesa-esquina--sup-der,
 .mesa-esquina--inf-der {
   justify-content: flex-end;
 }
@@ -293,6 +295,16 @@
 .mesa-barra a,
 .mesa-barra button {
   cursor: pointer;
+}
+
+/* 👕 (el fondo de la mesa): redondo y sólo con el icono, para que quepa con
+   Gestionar en la mitad derecha de un móvil de 320 px. */
+.mesa-barra .mesa-boton-icono {
+  flex: none;
+  width: 2.25rem;
+  padding: 0;
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
 .mesa-barra a {
@@ -627,27 +639,17 @@
   box-shadow: inset 0 0 0 2px #302a22;
 }
 
+/* La hoja del botón 👕 (SelectorFondo): sólo miniaturas, sin nombres. */
 .mesa-fondos {
-  margin: 0 0 0.9rem;
-  padding: 0;
-  border: none;
-}
-
-.mesa-fondos legend {
-  margin-bottom: 0.35rem;
-  font-size: 0.9rem;
-  font-weight: 600;
-}
-
-.mesa-fondos div {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
   gap: 0.5rem;
+  margin: 0 0 0.9rem;
 }
 
 .mesa-fondos button {
+  position: relative;
   display: grid;
-  gap: 0.3rem;
   padding: 0.3rem;
   border: 1px solid #d8d0c3;
   border-radius: 0.6rem;
@@ -738,9 +740,22 @@
 }
 
 .mesa-fondos-muestra--vacia {
+  display: grid;
+  place-items: center;
   border: 1px solid #d8d0c3;
   box-sizing: border-box;
   background: radial-gradient(circle at 45% 38%, #fffdf8, #f1e9d9 78%, #e8dfce);
+}
+
+/* La imagen grande se está descargando: el fondo de antes sigue puesto. */
+.mesa-fondos-cargando {
+  position: absolute;
+  inset: 0.3rem;
+  display: grid;
+  place-items: center;
+  border-radius: 0.4rem;
+  background: rgba(255, 253, 248, 0.6);
+  font-size: 1.4rem;
 }
 
 .mesa-gestion {
