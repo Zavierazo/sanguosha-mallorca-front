@@ -984,53 +984,9 @@ const Ranking = () => {
   }
 
   /**
-   * «🆕 Nueva partida»: empezar de cero, también sin jugadores (decisión del
-   * cliente). Antes sólo pasaba al paso siguiente, y con los mismos jugadores
-   * de la semana anterior lo nuevo se guardaba como continuación del torneo
-   * viejo, con su descripción.
-   *
-   * Pregunta si hay algo que perder. Vacía también los borradores del modal:
-   * con la misma mesa, el borrador a medias de una ronda reaparecería en la
-   * misma ronda de la partida nueva.
-   */
-  function empezarNuevaPartida() {
-    const apuntadas = rondasApuntadas();
-    const sinGuardar = playerScores.filter((r) => r?.some((p) => p?.role && !p.imported)).length;
-    const hayAlgo =
-      playerChoice.length > 0 ||
-      apuntadas > 0 ||
-      torneoContinuado !== null ||
-      String(gameDescription ?? "").trim() !== "";
-    if (
-      hayAlgo &&
-      !window.confirm(
-        `¿Empezar una partida nueva? Se vacían los jugadores, la tabla${
-          apuntadas === 0
-            ? ""
-            : apuntadas === 1
-              ? " (1 ronda apuntada)"
-              : ` (${apuntadas} rondas apuntadas)`
-        }, el torneo que se continúa, la descripción y las mesas de las rondas.${
-          sinGuardar === 0
-            ? ""
-            : sinGuardar === 1
-              ? " Hay 1 ronda sin guardar: si la quieres, copia antes el Raw Data (paso Guardar)."
-              : ` Hay ${sinGuardar} rondas sin guardar: si las quieres, copia antes el Raw Data (paso Guardar).`
-        }`
-      )
-    ) {
-      return;
-    }
-    if (!ponerJugadores([])) return;
-    setGameDescription("");
-    escribirBorradores(null);
-    setPaso(1);
-  }
-
-  /**
    * Pone otra mesa de jugadores, con las rondas vacías, y olvida lo que era de
-   * la anterior. Sin preguntar: eso lo hace quien la llama. Devuelve si se ha
-   * podido guardar; si no, no cambia nada.
+   * la anterior. Sin preguntar: eso lo hace `cambiarJugadores`. Devuelve si se
+   * ha podido guardar; si no, no cambia nada.
    */
   function ponerJugadores(selectedValues: string[]): boolean {
     if (
@@ -1277,16 +1233,19 @@ const Ranking = () => {
           <StepContent>
             {/*
               Los dos botones en una fila (en el móvil, si no caben, uno debajo
-              del otro). Sin texto: lo que se borra lo dice el confirm de
-              empezarNuevaPartida. Importar un Raw Data va aquí, antes del
-              selector, porque cargar reconstruye la mesa desde cero; abierto,
-              su panel ocupa la fila entera.
+              del otro). «Nueva partida» sólo pasa al paso de jugadores, sin
+              vaciar nada ni preguntar (decisión del cliente, 2026-12-13): la
+              mesa del día suele cambiar en uno o dos jugadores, con la misma
+              mesa se continúa el torneo, y cambiar un jugador ya vacía la
+              tabla (preguntando antes). Importar un Raw Data va aquí, antes
+              del selector, porque cargar reconstruye la mesa desde cero;
+              abierto, su panel ocupa la fila entera.
             */}
             <div className="mb-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
-                onClick={empezarNuevaPartida}
+                onClick={() => setPaso(1)}
               >
                 🆕 Nueva partida
               </button>

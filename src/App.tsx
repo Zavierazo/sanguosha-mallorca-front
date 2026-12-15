@@ -26,6 +26,7 @@ const PersonajesStats = lazy(() => import('./Estadisticas/Personajes/PersonajesS
 const Espia = lazy(() => import('./Estadisticas/Espia/Espia'));
 const Bandos = lazy(() => import('./Estadisticas/Bandos/Bandos'));
 const HistorialPartidas = lazy(() => import('./Historial/HistorialPartidas'));
+const CatalogoJuegos = lazy(() => import('./Catalogo/CatalogoJuegos'));
 
 const cargando = (
   <p className="py-12 text-center text-slate-500">Cargando…</p>
@@ -51,6 +52,7 @@ function App() {
           <Route path='/estadisticas/espia' element={<Espia />} />
           <Route path='/estadisticas/bandos' element={<Bandos />} />
           <Route path='/torneos' element={<Torneos />} />
+          <Route path='/juegos' element={<CatalogoJuegos />} />
           <Route path='*' element={<NoEncontrada />} />
         </Routes>
       </Suspense>

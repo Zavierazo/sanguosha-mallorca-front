@@ -106,6 +106,20 @@ const Home = () => {
               </div>
             </div>
 
+            {/* Card Juegos */}
+            <div className="bg-white rounded-xl shadow-lg hover:shadow-xl transition-shadow duration-300 overflow-hidden border-l-4 border-purple-500">
+              <div className="bg-gradient-to-r from-purple-500 to-purple-600 px-8 py-6">
+                <h2 className="text-2xl font-bold text-white flex items-center gap-3">
+                  🎲 Juegos
+                </h2>
+              </div>
+              <div className="p-8 space-y-2">
+                <LinkItem href="/juegos" isInternal>
+                  Catálogo de juegos
+                </LinkItem>
+              </div>
+            </div>
+
             {/* Card Eventos */}
             <div className="bg-white rounded-xl shadow-lg hover:shadow-xl transition-shadow duration-300 overflow-hidden border-l-4 border-red-500">
               <div className="bg-gradient-to-r from-red-500 to-red-600 px-8 py-6">
