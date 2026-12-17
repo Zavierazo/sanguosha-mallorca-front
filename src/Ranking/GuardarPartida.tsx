@@ -12,6 +12,7 @@ import {
   type PersonajeSinResolver,
 } from "../supabase/crearTorneo";
 import type { Personaje } from "../data/types";
+import { nombreConPrefijo } from "../data/nombrePersonaje";
 import { etiquetaRonda } from "./formatoRawData";
 import { mismoDestino, type DestinoGuardado } from "./torneosDeMesa";
 
@@ -154,8 +155,8 @@ const GuardarPartida = ({
   );
   const conPersonaje = filas.filter((f) => f.personaje).length;
   const datosRonda = new Map(partidas.map((p) => [p.num_partida, p]));
-  const nivelPorExcelId = useMemo(
-    () => new Map((catalogo ?? []).map((p) => [p.excelId, p.nivel])),
+  const cartaPorExcelId = useMemo(
+    () => new Map((catalogo ?? []).map((p) => [p.excelId, p])),
     [catalogo]
   );
 
@@ -422,16 +423,20 @@ const GuardarPartida = ({
                     Partida {ronda}:{" "}
                     {filas
                       .filter((f) => f.num_partida === ronda)
-                      .map(
-                        (f) =>
-                          `${f.jugador} → ${
-                            f.personaje
-                              ? nivelPorExcelId.has(f.personaje.excel_id)
-                                ? `${f.personaje.nombre} (${nivelPorExcelId.get(f.personaje.excel_id)})`
-                                : f.personaje.nombre
-                              : "—"
-                          }`
-                      )
+                      .map((f) => {
+                        // Lo que va a la BD es `f.personaje.nombre`, sin
+                        // prefijo; aquí sólo se enseña con el de su carta.
+                        const carta = f.personaje
+                          ? cartaPorExcelId.get(f.personaje.excel_id)
+                          : undefined;
+                        return `${f.jugador} → ${
+                          f.personaje
+                            ? carta
+                              ? `${nombreConPrefijo(carta)} (${carta.nivel})`
+                              : f.personaje.nombre
+                            : "—"
+                        }`;
+                      })
                       .join(", ")}
                   </li>
                 ))}

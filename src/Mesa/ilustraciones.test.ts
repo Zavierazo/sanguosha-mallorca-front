@@ -60,4 +60,14 @@ describe("nombreEnMesa", () => {
     expect(nombreEnMesa({ nombre: "Sima Yi", nombrePinyin: "  " })).toBe("Sima Yi");
     expect(nombreEnMesa({ nombre: "Sima Yi" })).toBe("Sima Yi");
   });
+
+  it("pone Prefijo_EN delante del nombre que enseña, con un espacio", () => {
+    expect(nombreEnMesa({ nombre: "Cao Cao", nombrePinyin: "Cáo Cāo", prefijoEn: "SP" })).toBe(
+      "SP Cáo Cāo"
+    );
+    expect(nombreEnMesa({ nombre: "Cao Cao", prefijoEn: "SP" })).toBe("SP Cao Cao");
+    // Varios prefijos separados por espacio se quedan enteros.
+    expect(nombreEnMesa({ nombre: "Cao Cao", prefijoEn: "OL SP" })).toBe("OL SP Cao Cao");
+    expect(nombreEnMesa({ nombre: "Cao Cao", prefijoEn: "  " })).toBe("Cao Cao");
+  });
 });

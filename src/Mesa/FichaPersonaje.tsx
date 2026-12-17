@@ -340,7 +340,8 @@ export default function FichaPersonaje({
                       <ul className="ficha-enlaces-chinos">
                         {crearEnlacesChinos(
                           ficha.nombreDorso,
-                          ficha.servidor
+                          ficha.servidor,
+                          ficha.prefijoZh
                         ).map((enlace) => (
                           <li key={enlace.texto}>
                             <a

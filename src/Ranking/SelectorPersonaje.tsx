@@ -7,6 +7,7 @@ import {
   claveOpcionPersonaje,
   etiquetaOpcionPersonaje,
   grupoDelNivel,
+  nombreOpcionPersonaje,
   opcionDelValor,
   sugerenciasPersonajeCompartidas,
   type PersonajeCatalogo,
@@ -137,7 +138,7 @@ export function SelectorPersonaje({
         const { key, ...resto } = atributos as typeof atributos & { key: React.Key };
         return (
           <li key={key} {...resto}>
-            <span>{o.nombre}</span>
+            <span>{nombreOpcionPersonaje(o)}</span>
             <Typography
               component="span"
               variant="body2"

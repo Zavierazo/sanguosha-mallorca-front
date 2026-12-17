@@ -1376,6 +1376,7 @@ const Ranking = () => {
           playerScores={playerScores}
           onAbrirRonda={openModal}
           rondaAbriendo={abriendoRonda}
+          personajes={personajes}
         />
         <Modal
           isOpen={isOpen}

@@ -55,7 +55,7 @@ export function rangoTemporada(
 // ---------------------------------------------------------------------------
 
 /**
- * El desplegable «Año» de la página. `null` es «Todos». No cambia qué
+ * El desplegable «Jugadores de» de la página. `null` es «Todos». No cambia qué
  * partidas se cuentan, sólo qué jugadores salen: quien jugó ese año sale con
  * sus cifras de todos los años.
  */

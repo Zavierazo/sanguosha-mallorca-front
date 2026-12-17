@@ -1,4 +1,6 @@
-import React from "react";
+import React, { useMemo } from "react";
+import type { Personaje } from "../data";
+import { nombreApuntado } from "../data/nombrePersonaje";
 import { rondaGuardada } from "./rawDataPantalla";
 import type { PlayerScore } from "./tipos";
 
@@ -14,6 +16,11 @@ interface TablaPuntuacionesProps {
    * ninguno se puede pulsar (abrir tarda segundos en el móvil).
    */
   rondaAbriendo?: number | null;
+  /**
+   * El catálogo, o null mientras no llega: sólo para enseñar el personaje con
+   * su `Prefijo_EN` ("SP Cao Cao"). Sin él sale el nombre guardado.
+   */
+  personajes?: readonly Personaje[] | null;
 }
 
 /**
@@ -30,8 +37,18 @@ const TablaPuntuaciones = ({
   playerScores,
   onAbrirRonda: openModal,
   rondaAbriendo = null,
+  personajes = null,
 }: TablaPuntuacionesProps) => {
   const hayGuardadas = playerScores.some(rondaGuardada);
+  const cartaPorExcelId = useMemo(
+    () => new Map((personajes ?? []).map((p) => [p.excelId, p])),
+    [personajes]
+  );
+  const nombreDeCelda = (score: PlayerScore): string =>
+    nombreApuntado(
+      score.personaje ?? "",
+      score.excelIdPersonaje == null ? undefined : cartaPorExcelId.get(score.excelIdPersonaje)
+    );
   return playerChoice.length < 5 || playerChoice.length > 10 ? (
     <h2>Number of players must be between 5 and 10 players.</h2>
   ) : (
@@ -116,7 +133,7 @@ const TablaPuntuaciones = ({
                     {playerScores[index]?.[playerIndex]?.role &&
                       playerScores[index][playerIndex]?.personaje && (
                         <div className="text-xs font-normal text-gray-600">
-                          {playerScores[index][playerIndex].personaje}
+                          {nombreDeCelda(playerScores[index][playerIndex])}
                         </div>
                       )}
                   </td>

@@ -137,7 +137,7 @@ describe("tablaIniciaciones", () => {
 });
 
 /**
- * El filtro «Año»: decide qué jugadores salen, no qué partidas se cuentan
+ * El filtro «Jugadores de»: decide qué jugadores salen, no qué partidas se cuentan
  * (decisión del cliente). Lo que estos tests quieren que falle: que filtrar
  * por un año recorte las cifras de otros años, que "arcan" y "Arcan" (citext
  * en la BD) dejen de casar entre vistas, o que el puesto se renumere.

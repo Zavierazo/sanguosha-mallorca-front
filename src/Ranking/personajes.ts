@@ -1,14 +1,21 @@
 import type { Personaje } from "../data";
+import { conPrefijo } from "../data/nombrePersonaje";
 import { sueloDelTramo } from "./niveles";
 
 export type PersonajeCatalogo = Pick<
   Personaje,
-  "nombre" | "nivel" | "dinastia" | "excelId"
+  "nombre" | "nivel" | "dinastia" | "excelId" | "prefijoEn"
 >;
 
 /** Una opción representa una fila y una variante concretas del catálogo. */
 export interface OpcionPersonaje {
+  /**
+   * Name_EN sin prefijo: es el valor que se guarda y con el que se empareja
+   * (clave(), opcionDelValor, isOptionEqualToValue). No meterle el prefijo.
+   */
   nombre: string;
+  /** `Prefijo_EN` de la carta ("SP"), sólo para la etiqueta; null si no tiene. */
+  prefijo: string | null;
   nivel: number;
   dinastia: string | null;
   excelId: number | null;
@@ -42,9 +49,18 @@ const clave = (nombre: string): string => nombre.trim().toLowerCase();
 const alfabetico = (a: OpcionPersonaje, b: OpcionPersonaje) =>
   a.nombre.localeCompare(b.nombre, "es") || a.nivel - b.nivel;
 
+/** El nombre que se enseña de una opción: con su prefijo ("SP Cao Cao"). */
+export function nombreOpcionPersonaje(opcion: OpcionPersonaje): string {
+  return conPrefijo(opcion.prefijo, opcion.nombre);
+}
+
+/**
+ * Lo que se ve en el campo y por lo que se busca (createFilterOptions):
+ * escribir "SP" filtra las SP. El orden sigue siendo por `nombre`.
+ */
 export function etiquetaOpcionPersonaje(opcion: OpcionPersonaje): string {
   const dinastia = opcion.dinastia ? `, ${opcion.dinastia}` : "";
-  return `${opcion.nombre}  wgt ${opcion.nivel}${dinastia}`;
+  return `${nombreOpcionPersonaje(opcion)}  wgt ${opcion.nivel}${dinastia}`;
 }
 
 export function claveOpcionPersonaje(opcion: OpcionPersonaje): string {
@@ -68,6 +84,7 @@ export function sugerenciasPersonaje(
     .filter((personaje) => clave(personaje.nombre))
     .map((personaje) => ({
       nombre: personaje.nombre.trim(),
+      prefijo: personaje.prefijoEn?.trim() || null,
       nivel: Number(personaje.nivel),
       dinastia: personaje.dinastia?.trim() || null,
       excelId: personaje.excelId,
@@ -167,6 +184,7 @@ export function opcionDelValor(
     })();
   return {
     nombre: valor.trim(),
+    prefijo: carta?.prefijoEn?.trim() || null,
     nivel: carta ? Number(carta.nivel) : nivel,
     dinastia: carta?.dinastia?.trim() || null,
     excelId: carta?.excelId ?? null,

@@ -45,6 +45,7 @@ describe("columnas del catálogo", () => {
   it("lee cada campo de su columna, recortado y con las vacías a null", async () => {
     const cabecera = [
       ...CABECERA, "Name_Pinyin", "image", "isStealth", "isRuler", "Práctico offline", "IMPRESO",
+      "Prefijo_ZH", "Prefijo_EN",
     ];
     const valores: Record<string, unknown> = {
       code: " SHU 004 ",
@@ -69,6 +70,9 @@ describe("columnas del catálogo", () => {
       // El mazo: recortado, sin trozos vacíos y sin repetir sin distinguir
       // mayúsculas (se queda la primera grafía).
       IMPRESO: " Arcan , miquel,,arcan",
+      Prefijo_ZH: " ★|神 ",
+      // Puede llevar más de un prefijo separado por espacio: se queda entero.
+      Prefijo_EN: " OL SP ",
     };
     datos = [cabecera, cabecera.map((c) => valores[c] ?? null)];
     const { parsearCatalogoPersonajes } = await import("./personajes");
@@ -98,7 +102,33 @@ describe("columnas del catálogo", () => {
       esRuler: false,
       practicoOffline: "No",
       impreso: ["Arcan", "miquel"],
+      prefijoZh: "★|神",
+      prefijoEn: "OL SP",
     });
+  });
+
+  it("Prefijo_EN vacío o sin columna no deja la clave", async () => {
+    const { parsearCatalogoPersonajes } = await import("./personajes");
+    datos = [[...CABECERA, "Prefijo_EN"], [...fila("A", 10), "  "]];
+    const [vacio] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    datos = [CABECERA, fila("B", 11)];
+    const [sinColumna] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    expect("prefijoEn" in vacio).toBe(false);
+    expect("prefijoEn" in sinColumna).toBe(false);
+    // El prefijo es sólo para mostrar: `nombre` (la clave en la BD) no lo lleva.
+    datos = [[...CABECERA, "Prefijo_EN"], [...fila("Cao Cao", 12), "SP"]];
+    const [conPrefijo] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    expect(conPrefijo).toMatchObject({ nombre: "Cao Cao", prefijoEn: "SP" });
+  });
+
+  it("Prefijo_ZH vacío o sin columna no deja la clave", async () => {
+    const { parsearCatalogoPersonajes } = await import("./personajes");
+    datos = [[...CABECERA, "Prefijo_ZH"], [...fila("A", 10), "  "]];
+    const [vacio] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    datos = [CABECERA, fila("B", 11)];
+    const [sinColumna] = await parsearCatalogoPersonajes(new ArrayBuffer(0));
+    expect("prefijoZh" in vacio).toBe(false);
+    expect("prefijoZh" in sinColumna).toBe(false);
   });
 
   // Sin la clave, no `[]`: es lo que mantiene ligera la lista descargada.

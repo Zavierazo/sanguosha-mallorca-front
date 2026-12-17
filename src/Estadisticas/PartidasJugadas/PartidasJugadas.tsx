@@ -56,14 +56,14 @@ const SIN_CONFIGURAR =
 /** Valor del <select> para "toda la historia". */
 const HISTORIA = "historia";
 
-/** Valor del <select> «Año» para «Todos». */
+/** Valor del <select> «Jugadores de» para «Todos». */
 const TODOS = "todos";
 
 /** Id del índice. */
 const ID_INDICE = "indice";
 
 /**
- * Id del filtro «Año», que va justo encima del índice. El «↑ Índice» de cada
+ * Id del filtro «Jugadores de», que va justo encima del índice. El «↑ Índice» de cada
  * sección vuelve aquí y no al índice, para que se vea también el año elegido.
  */
 const ID_FILTRO = "filtro-anyo";
@@ -171,7 +171,7 @@ const PartidasJugadas = () => {
   const [errorRoles, setErrorRoles] = useState<string | null>(null);
   const [recargaRoles, setRecargaRoles] = useState<number>(0);
 
-  // --- Filtro «Año»: qué jugadores salen en los cuatro bloques -------------
+  // --- Filtro «Jugadores de»: qué jugadores salen en los cuatro bloques ----
   const [anyoFiltro, setAnyoFiltro] = useState<FiltroAnyo>(null);
 
   // --- Iniciaciones -------------------------------------------------------
@@ -390,7 +390,7 @@ const PartidasJugadas = () => {
     [roles, jugadoresFiltro]
   );
 
-  /** El desplegable «Año» va de más nuevo a más viejo. */
+  /** El desplegable «Jugadores de» va de más nuevo a más viejo. */
   const anyosFiltro = useMemo(
     () => [...matriz.anyos].sort((a, b) => b - a),
     [matriz]
@@ -459,7 +459,7 @@ const PartidasJugadas = () => {
             </p>
           </div>
 
-          {/* ------------------------------------------------ Filtro «Año» */}
+          {/* ------------------------------------------------ Filtro «Jugadores de» */}
           {/* Antes del índice: se elige el año y luego se baja a una sección. */}
           <div id={ID_FILTRO} className="mb-6 text-left">
             <div className="flex flex-wrap items-center gap-4">
@@ -467,7 +467,7 @@ const PartidasJugadas = () => {
                 htmlFor="filtroAnyo"
                 className="text-sm font-semibold text-slate-700"
               >
-                Año
+                Jugadores de
               </label>
               <select
                 id="filtroAnyo"
@@ -487,8 +487,8 @@ const PartidasJugadas = () => {
             </div>
             <p id="filtroAnyoAyuda" className="mt-2 text-sm text-slate-600">
               {anyoEfectivo === null
-                ? "Elige un año para ver sólo a los jugadores que jugaron ese año."
-                : `Sólo los jugadores que jugaron en ${anyoEfectivo}; sus cifras cuentan todos los años.`}
+                ? "Elige un año para ver sólo a los jugadores que jugaron ese año. No cambia qué partidas se cuentan."
+                : `Sólo los jugadores que jugaron en ${anyoEfectivo}. Sus cifras cuentan todos los años, salvo en Partidas por rol, que cuenta la temporada elegida allí.`}
             </p>
           </div>
 
@@ -527,16 +527,17 @@ const PartidasJugadas = () => {
             id="por-rol"
             titulo="Partidas por rol"
           >
-            <div className="mb-4 flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <label
                 htmlFor="temporadaRoles"
                 className="text-sm font-semibold text-slate-700"
               >
-                Temporada
+                Partidas de
               </label>
               <select
                 id="temporadaRoles"
                 value={temporada === null ? HISTORIA : String(temporada)}
+                aria-describedby="temporadaRolesAyuda"
                 onChange={(e) =>
                   setTemporada(
                     e.target.value === HISTORIA ? null : Number(e.target.value)
@@ -558,6 +559,10 @@ const PartidasJugadas = () => {
                 </span>
               )}
             </div>
+            <p id="temporadaRolesAyuda" className="mb-4 mt-2 text-left text-sm text-slate-600">
+              Qué partidas se cuentan en esta tabla. Qué jugadores salen lo
+              decide el filtro «Jugadores de», arriba.
+            </p>
 
             {errorRoles && (
               <ErrorConexion
@@ -757,7 +762,7 @@ const PartidasJugadas = () => {
                   Los seis primeros. Si hay empate en el sexto puesto
                   salen todos los empatados.
                   {anyoEfectivo !== null &&
-                    " Esta lista no cambia con el filtro de año."}
+                    " Esta lista no cambia con el filtro «Jugadores de»."}
                 </p>
                 {tops.length === 0 ? (
                   <SinDatos>No hay partidas registradas.</SinDatos>

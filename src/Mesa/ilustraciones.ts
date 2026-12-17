@@ -1,4 +1,5 @@
 import type { Personaje } from "../data";
+import { conPrefijo } from "../data/nombrePersonaje";
 
 /**
  * Ilustraciones de personaje de la Mesa.
@@ -64,8 +65,14 @@ export function urlIlustracionPorDefecto(
 
 /**
  * Nombre que enseña la Mesa: el pinyin con tonos (`Name_Pinyin`) y, si falta,
- * `Name_EN`. Sólo para mostrar en Mesa; Ranking y la BD usan `nombre`.
+ * `Name_EN`, con el prefijo de `Prefijo_EN` delante ("SP Cáo Cāo"). Sólo para
+ * mostrar; Ranking enseña `nombreConPrefijo` y la BD usa `nombre`.
  */
-export function nombreEnMesa(personaje: Pick<Personaje, "nombre" | "nombrePinyin">): string {
-  return personaje.nombrePinyin?.trim() || personaje.nombre;
+export function nombreEnMesa(
+  personaje: Pick<Personaje, "nombre" | "nombrePinyin" | "prefijoEn">
+): string {
+  return conPrefijo(
+    personaje.prefijoEn,
+    personaje.nombrePinyin?.trim() || personaje.nombre
+  );
 }

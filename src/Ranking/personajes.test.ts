@@ -103,6 +103,7 @@ describe("sugerenciasPersonaje", () => {
   it("muestra nivel y dinastía compactos y omite la dinastía vacía", () => {
     expect(etiquetaOpcionPersonaje({
       nombre: "Páng Tǒng",
+      prefijo: null,
       nivel: 8,
       dinastia: "Shu",
       excelId: 801,
@@ -110,11 +111,35 @@ describe("sugerenciasPersonaje", () => {
     })).toBe("Páng Tǒng  wgt 8, Shu");
     expect(etiquetaOpcionPersonaje({
       nombre: "Páng Tǒng",
+      prefijo: null,
       nivel: 7,
       dinastia: null,
       excelId: 701,
       delNivel: true,
     })).toBe("Páng Tǒng  wgt 7");
+  });
+
+  /*
+   * Prefijo_EN va en la etiqueta (se ve y se busca: escribir "SP" filtra las
+   * SP), pero no en `nombre`, que es lo que se guarda y con lo que se empareja
+   * la carta. Si el prefijo entrara en `nombre`, al reabrir la ronda la carta
+   * guardada dejaría de casar y se elegiría otra por nivel.
+   */
+  it("Prefijo_EN va en la etiqueta, no en el nombre ni en el orden", () => {
+    const conSp = [
+      { nombre: "Zhang Fei", nivel: 7, excelId: 401 },
+      { nombre: "Cao Cao", nivel: 7, excelId: 402, prefijoEn: " SP " },
+      { nombre: "Cao Cao", nivel: 7, excelId: 403, prefijoEn: "OL SP" },
+    ];
+    const op = sugerenciasPersonaje(conSp, 7);
+    expect(op.map(etiquetaOpcionPersonaje)).toEqual([
+      "SP Cao Cao  wgt 7",
+      "OL SP Cao Cao  wgt 7",
+      "Zhang Fei  wgt 7",
+    ]);
+    expect(op.map((o) => o.nombre)).toEqual(["Cao Cao", "Cao Cao", "Zhang Fei"]);
+    expect(excelIdInicialPersonaje(conSp, "Cao Cao", 402, 7)).toBe(402);
+    expect(reconciliarExcelIdPersonaje(conSp, "Cao Cao", 403, undefined, 7)).toBe(403);
   });
 
   it("usa la fila Excel para distinguir opciones con la misma etiqueta", () => {
@@ -250,7 +275,14 @@ describe("opcionDelValor", () => {
   it("resuelve una carta del catálogo con su excelId, su nivel y su dinastía", () => {
     const catalogoConDinastia = [...catalogo, { nombre: "Lu Bu", nivel: 9, excelId: 200, dinastia: " QUN " }];
     expect(opcionDelValor(catalogoConDinastia, "Lu Bu", 200, 7)).toEqual({
-      nombre: "Lu Bu", nivel: 9, dinastia: "QUN", excelId: 200, delNivel: false,
+      nombre: "Lu Bu", prefijo: null, nivel: 9, dinastia: "QUN", excelId: 200, delNivel: false,
+    });
+  });
+
+  it("trae el prefijo de la carta resuelta, con el nombre sin prefijo", () => {
+    const conSp = [{ nombre: "Cao Cao", nivel: 7, excelId: 300, prefijoEn: "SP" }];
+    expect(opcionDelValor(conSp, "Cao Cao", 300, 7)).toMatchObject({
+      nombre: "Cao Cao", prefijo: "SP", excelId: 300,
     });
   });
 

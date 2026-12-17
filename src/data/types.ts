@@ -91,6 +91,20 @@ export interface Personaje {
   codigo?: string | null;
   nombre: string;
   nombreDorso?: string | null;
+  /**
+   * Columna opcional `Prefijo_ZH`: prefijos de `name_ZH` separados por `|`
+   * (`★|神`) que se quitan para enlazar a Moegirl (src/Mesa/enlacesChinos.ts).
+   * Sin la clave si la celda está vacía. Fuera de la clave de la carta en la BD.
+   */
+  prefijoZh?: string;
+  /**
+   * Columna opcional `Prefijo_EN` ("SP", "OL SP"): va delante, con un espacio,
+   * del nombre que se enseña (Name_Pinyin o Name_EN; ver
+   * src/data/nombrePersonaje.ts). Sólo para mostrar: `nombre` no lo lleva,
+   * porque es la clave de la carta en la BD y lo que se empareja con lo
+   * guardado. Sin la clave si la celda está vacía.
+   */
+  prefijoEn?: string;
   /** Entero de 1 a 15, o 6.5. */
   nivel: number;
   dinastia?: string | null;

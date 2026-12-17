@@ -68,7 +68,8 @@ describe("el Excel real (reglas, no contenido)", () => {
    *   - isRuler: el rey de la mesa automática se quedaría sin cartas de rey;
    *   - Práctico offline: entrarían en el reparto cartas que no se juegan;
    *   - Name_Pinyin / image: la Mesa sin nombres con tonos ni ilustraciones;
-   *   - IMPRESO: el desplegable "Mazo" de Ranking sólo tendría "Todos".
+   *   - IMPRESO: el desplegable "Mazo" de Ranking sólo tendría "Todos";
+   *   - Prefijo_EN: las SP y demás saldrían sin su prefijo en toda la web.
    * Por eso se exige que cada una aparezca en alguna carta.
    */
   it("las columnas opcionales que usa la Mesa llegan a alguna carta", () => {
@@ -76,6 +77,7 @@ describe("el Excel real (reglas, no contenido)", () => {
     expect(cuantas((p) => p.impreso?.length)).toBeGreaterThan(0);
     expect(cuantas((p) => p.esRuler)).toBeGreaterThan(0);
     expect(cuantas((p) => p.practicoOffline)).toBeGreaterThan(0);
+    expect(cuantas((p) => p.prefijoEn)).toBeGreaterThan(0);
     // Y la mayoría sí se reparte: si "Práctico offline" leyera otra columna,
     // dejaría el reparto casi vacío.
     expect(cuantas((p) => !p.practicoOffline)).toBeGreaterThan(personajes.length / 2);

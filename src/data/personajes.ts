@@ -40,6 +40,16 @@ function impresoDe(texto: string | null): { impreso?: string[] } {
   return impreso.length > 0 ? { impreso } : {};
 }
 
+/** La celda `Prefijo_ZH` ("★|神") tal cual, recortada; vacía, sin la clave. */
+function prefijoZhDe(texto: string | null): { prefijoZh?: string } {
+  return texto ? { prefijoZh: texto } : {};
+}
+
+/** La celda `Prefijo_EN` ("SP", "OL SP") tal cual, recortada; vacía, sin la clave. */
+function prefijoEnDe(texto: string | null): { prefijoEn?: string } {
+  return texto ? { prefijoEn: texto } : {};
+}
+
 /** El mayor `integer` de PostgreSQL: el tipo de `personajes.excel_id`. */
 const EXCEL_ID_MAXIMO = 2_147_483_647;
 
@@ -123,6 +133,11 @@ export async function parsearCatalogoPersonajes(
   // entra en la clave de la carta: la BD sigue identificándola por `Name_EN`.
   const columnaNombrePinyin = encabezados.indexOf("Name_Pinyin");
   const columnaImagen = encabezados.indexOf("image");
+  // Sólo para los enlaces a Moegirl de la ficha (src/Mesa/enlacesChinos.ts).
+  const columnaPrefijoZh = encabezados.indexOf("Prefijo_ZH");
+  // Sólo para mostrar ("SP Cao Cao"): delante del nombre que se enseñe
+  // (src/data/nombrePersonaje.ts). Fuera de la clave de la carta en la BD.
+  const columnaPrefijoEn = encabezados.indexOf("Prefijo_EN");
   // Sólo para la Mesa (qué se oculta hasta que su dueño lo revela). Fuera de la
   // clave de la carta: generar_24.py no la lee y no hace falta.
   const columnaStealth = encabezados.indexOf("isStealth");
@@ -254,6 +269,10 @@ export async function parsearCatalogoPersonajes(
       codigo: textoCelda(columnasFicha.codigo),
       nombre: nombre.trim(),
       nombreDorso: textoCelda(columnasFicha.nombreDorso),
+      // Sin la clave cuando está vacía, como `impreso`: casi ninguna carta lo
+      // tiene y no hace falta engordar la lista que se descarga.
+      ...prefijoZhDe(columnaPrefijoZh >= 0 ? textoCelda(columnaPrefijoZh) : null),
+      ...prefijoEnDe(columnaPrefijoEn >= 0 ? textoCelda(columnaPrefijoEn) : null),
       nivel,
       dinastia: textoCelda(columnasFicha.dinastia),
       excelId: excelIdCrudo,

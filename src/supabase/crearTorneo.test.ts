@@ -264,7 +264,9 @@ describe("buildFilas: el payload que llega a crear_torneo()", () => {
  * `excel_id`, crear_torneo() lo rechazaría como web desactualizada.
  */
 const catalogo: Personaje[] = [
-  { excelId: 10, codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7 },
+  // Con Prefijo_EN: sólo se enseña; a la BD va el nombre sin prefijo (es la
+  // clave de la carta en `personajes`).
+  { excelId: 10, codigo: "WEI 001", servidor: "OL", expansion: "界", version: "v. 1", nombre: "Cáo Cāo", nivel: 7, prefijoEn: "SP" },
   { excelId: 11, codigo: "WU 007", servidor: null, expansion: "标", version: null, nombre: "Sūn Quán", nivel: 1 },
   { excelId: 12, codigo: "WU 007", servidor: "HL", expansion: "标", version: null, nombre: "Sūn Quán", nivel: 12 },
 ];
