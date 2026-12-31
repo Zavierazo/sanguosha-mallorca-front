@@ -1,0 +1,376 @@
+/*
+ * La mesa de Kingdom Wars (/kw/mesa). Clases propias (kw-*), a propósito sin
+ * reutilizar las de Mesa.css: así un cambio en la Mesa compartida no mueve
+ * esta, ni al revés. Pensada para el móvil, como la Mesa.
+ */
+
+.kw-pagina {
+  min-height: 100dvh;
+  background: #1b1d21;
+  color: #f1f1f1;
+  text-align: left;
+  font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.kw-panel {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 1.5rem 1rem;
+}
+
+.kw-titulo {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+  text-align: center;
+}
+
+.kw-error {
+  color: #ffb4b4;
+  margin: 0.5rem 0;
+}
+
+.kw-boton {
+  display: inline-block;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 0.6rem;
+  background: #c62f2f;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.kw-boton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.kw-boton--secundario {
+  background: #3a3f47;
+}
+.kw-boton--grande {
+  width: 100%;
+  font-size: 1.1rem;
+}
+
+/* Asientos */
+.kw-asientos {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+.kw-asiento {
+  height: 4rem;
+  border: 2px solid #c9a227;
+  border-radius: 0.75rem;
+  background: #2a2d33;
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.kw-asiento small {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.kw-asiento--ocupado {
+  border-color: #555;
+  background: #3a3c40;
+  color: #8b8d91;
+  cursor: not-allowed;
+}
+
+.kw-enlace-admin {
+  display: block;
+  margin: 1rem auto 2rem;
+  background: none;
+  border: none;
+  color: #a9b6c9;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.kw-sin-actualizar {
+  position: fixed;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 1250;
+  border: none;
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  background: rgba(0, 0, 0, 0.6);
+  color: #ffd56b;
+  cursor: pointer;
+}
+
+/* Hoja inferior: menú de las cartas y contraseña */
+.kw-menu-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.kw-menu {
+  width: min(100%, 480px);
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #24272c;
+  border-radius: 1rem 1rem 0 0;
+  padding: 0.75rem 1rem calc(1rem + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.kw-menu > button {
+  min-height: 3rem;
+  border: none;
+  border-radius: 0.6rem;
+  background: #33373e;
+  color: #fff;
+  font-size: 1rem;
+  text-align: left;
+  padding: 0 1rem;
+  cursor: pointer;
+}
+.kw-menu > button:disabled {
+  opacity: 0.4;
+}
+.kw-menu > .kw-menu-cerrar {
+  background: none;
+  text-align: center;
+  color: #a9b6c9;
+}
+.kw-clave label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+.kw-clave input {
+  min-height: 2.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid #555;
+  padding: 0 0.75rem;
+  font-size: 1.1rem;
+  color: #111;
+  background: #fff;
+}
+.kw-clave-botones {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+  margin-top: 0.5rem;
+}
+
+/* Carrusel */
+.kw-cabecera {
+  padding: 0.75rem 1rem 0;
+  text-align: center;
+}
+.kw-carrusel {
+  padding-bottom: 1rem;
+}
+.kw-carrusel-pista {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  list-style: none;
+}
+.kw-carta {
+  flex: 0 0 min(72vw, 300px);
+  scroll-snap-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  align-items: stretch;
+  border-radius: 0.75rem;
+  padding: 0.4rem;
+  background: #2a2d33;
+  border: 3px solid transparent;
+}
+.kw-carta--elegida {
+  border-color: #ffcf40;
+}
+.kw-carta--apagada .kw-carta-imagen img {
+  filter: grayscale(0.9) brightness(0.55);
+}
+.kw-carta-imagen {
+  position: relative;
+  aspect-ratio: 500 / 702;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: #111;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kw-carta-imagen img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.kw-carta-orden {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: #ffcf40;
+  color: #111;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.kw-carta-nombre {
+  margin: 0;
+  text-align: center;
+  font-weight: 600;
+}
+.kw-carta-aviso {
+  margin: 0;
+  text-align: center;
+  font-size: 0.85rem;
+  color: #c9c9c9;
+}
+.kw-dinastias {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  justify-content: center;
+}
+.kw-dinastia {
+  min-width: 2.75rem;
+  min-height: 2.2rem;
+  padding: 0 0.5rem;
+  border-radius: 0.4rem;
+  border: 2px solid currentColor;
+  background: transparent;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.6;
+}
+span.kw-dinastia {
+  cursor: default;
+}
+.kw-dinastia--activa {
+  opacity: 1;
+  color: #fff !important;
+}
+.kw-dinastia--HAN { color: #d4a017; }
+.kw-dinastia--JIN { color: #9b6bd6; }
+.kw-dinastia--WU { color: #3fae5a; }
+.kw-dinastia--SHU { color: #e0473f; }
+.kw-dinastia--WEI { color: #4a83e0; }
+.kw-dinastia--QUN { color: #a7a9ad; }
+.kw-dinastia--activa.kw-dinastia--HAN { background: #b8860b; border-color: #b8860b; }
+.kw-dinastia--activa.kw-dinastia--JIN { background: #7a48b8; border-color: #7a48b8; }
+.kw-dinastia--activa.kw-dinastia--WU { background: #2e8b47; border-color: #2e8b47; }
+.kw-dinastia--activa.kw-dinastia--SHU { background: #c0302a; border-color: #c0302a; }
+.kw-dinastia--activa.kw-dinastia--WEI { background: #2f64c0; border-color: #2f64c0; }
+.kw-dinastia--activa.kw-dinastia--QUN { background: #6c6f75; border-color: #6c6f75; }
+
+.kw-carrusel-pie {
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+.kw-pista {
+  text-align: center;
+  margin: 0 0 0.5rem;
+}
+
+/* Las dos cartas */
+.kw-vista {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  background: #0d0e10;
+  overflow: hidden;
+}
+.kw-mitad {
+  flex: 1 1 50%;
+  min-width: 0;
+  height: 100%;
+  padding: 0.25rem;
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #fff;
+}
+.kw-mitad img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: filter 0.2s;
+}
+.kw-vista--flip .kw-mitad img {
+  filter: brightness(0.3) grayscale(0.4);
+}
+.kw-flip-palabra {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: min(26vw, 30vh);
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  letter-spacing: 0.05em;
+  text-shadow: 0 0 0.15em #000, 0 0 0.4em rgba(0, 0, 0, 0.8);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.kw-cadena {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 48px;
+  transform: translateY(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.7));
+}
+.kw-cadena svg {
+  display: block;
+}
+
+/* Administrar */
+.kw-admin-lista {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.kw-admin-fila {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.6rem;
+  background: #2a2d33;
+}
+.kw-admin-estado {
+  flex: 1;
+  color: #c9c9c9;
+}

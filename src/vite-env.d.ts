@@ -8,6 +8,14 @@ declare module "virtual:catalogo-personajes" {
   export default url;
 }
 
+/**
+ * El catálogo de Kingdom Wars, convertido de public/KW_characters.xlsx al
+ * compilar (plugins/catalogoKw.ts).
+ */
+declare module "virtual:catalogo-kw" {
+  const personajes: import("./Kw/catalogoKw").PersonajeKw[];
+  export default personajes;
+}
 interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY: string;

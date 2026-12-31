@@ -27,6 +27,9 @@ const Espia = lazy(() => import('./Estadisticas/Espia/Espia'));
 const Bandos = lazy(() => import('./Estadisticas/Bandos/Bandos'));
 const HistorialPartidas = lazy(() => import('./Historial/HistorialPartidas'));
 const CatalogoJuegos = lazy(() => import('./Catalogo/CatalogoJuegos'));
+// Kingdom Wars: su propia mesa (script 46 de la BD), aparte de /mesa.
+const CrearMesaKw = lazy(() => import('./Kw/CrearMesaKw'));
+const MesaKw = lazy(() => import('./Kw/MesaKwPage'));
 
 const cargando = (
   <p className="py-12 text-center text-slate-500">Cargando…</p>
@@ -53,6 +56,8 @@ function App() {
           <Route path='/estadisticas/bandos' element={<Bandos />} />
           <Route path='/torneos' element={<Torneos />} />
           <Route path='/juegos' element={<CatalogoJuegos />} />
+          <Route path='/kw' element={<CrearMesaKw />} />
+          <Route path='/kw/mesa' element={<MesaKw />} />
           <Route path='*' element={<NoEncontrada />} />
         </Routes>
       </Suspense>

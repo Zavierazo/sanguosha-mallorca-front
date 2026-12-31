@@ -97,7 +97,8 @@ export function errorDeRpc(
   return new Error(error.message);
 }
 
-async function llamar<T>(
+/** Llama a una RPC con el tope de 10 s y los errores de `errorDeRpc` (también la usa ./mesaKw.ts). */
+export async function llamar<T>(
   ejecutar: (signal: AbortSignal) => PromiseLike<RespuestaRpc<T>>
 ): Promise<T | null> {
   const signal = AbortSignal.timeout(TIMEOUT_MS);
@@ -192,7 +193,7 @@ export async function leerMesaHost(
  * del 27). El panel la necesita para saber qué lecturas de la mesa ya incluyen
  * su propia escritura (ver `sincronizarIdentidad` en ../Mesa/estadoMesa.ts).
  */
-function versionDe(r: unknown): number {
+export function versionDe(r: unknown): number {
   if (typeof r !== "number" || !Number.isInteger(r)) {
     throw new Error("La base de datos no ha devuelto la versión de la mesa.");
   }

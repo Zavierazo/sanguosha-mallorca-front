@@ -497,7 +497,19 @@ export type Database = {
       }
     }
     Functions: {
+      confirmar_kw: {
+        Args: {
+          p_derecha: string
+          p_dinastia: string
+          p_id: string
+          p_izquierda: string
+          p_posicion: number
+          p_token: string
+        }
+        Returns: number
+      }
       crear_mesa: { Args: { p_payload: Json }; Returns: Json }
+      crear_mesa_kw: { Args: { p_payload: Json }; Returns: Json }
       crear_torneo: {
         Args: { p_crear_jugadores?: boolean; p_payload: Json }
         Returns: Json
@@ -525,6 +537,10 @@ export type Database = {
           p_posicion: number
         }
         Returns: number
+      }
+      entrar_asiento_kw: {
+        Args: { p_clave: string; p_id: string; p_posicion: number }
+        Returns: Json
       }
       fn_espia: {
         Args: { p_meses?: number }
@@ -685,7 +701,16 @@ export type Database = {
         Args: { p_clave_host: string; p_id: string }
         Returns: Json
       }
+      leer_mesa_kw: { Args: { p_id: string }; Returns: Json }
+      leer_mi_asiento_kw: {
+        Args: { p_id: string; p_posicion: number; p_token: string }
+        Returns: Json
+      }
       liberar_asiento: {
+        Args: { p_id: string; p_posicion: number }
+        Returns: number
+      }
+      liberar_asiento_kw: {
         Args: { p_id: string; p_posicion: number }
         Returns: number
       }

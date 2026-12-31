@@ -73,6 +73,9 @@ const Home = () => {
                 <LinkItem href="/historial" isInternal>
                   Historial de partidas
                 </LinkItem>
+                <LinkItem href="/kw" isInternal>
+                  Partida de KW en Chino
+                </LinkItem>
               </div>
             </div>
 
