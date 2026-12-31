@@ -285,6 +285,12 @@
   align-items: flex-end;
 }
 
+/* 📊 Puntos va encima de 🃏 Deck, por lo mismo. */
+.mesa-esquina--inf-izq {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .mesa-barra a,
 .mesa-barra button,
 .mesa-barra-estado {

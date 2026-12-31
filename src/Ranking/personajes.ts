@@ -69,6 +69,23 @@ export function claveOpcionPersonaje(opcion: OpcionPersonaje): string {
     : `${opcion.nombre.trim().toLowerCase()}-${opcion.nivel}-${opcion.dinastia ?? ""}`;
 }
 
+/** Las filas del catálogo con nombre, como opciones; `delNivel` según el tramo. */
+function aOpciones(
+  personajes: readonly PersonajeCatalogo[],
+  delNivel: (nivel: number) => boolean
+): OpcionPersonaje[] {
+  return personajes
+    .filter((personaje) => clave(personaje.nombre))
+    .map((personaje) => ({
+      nombre: personaje.nombre.trim(),
+      prefijo: personaje.prefijoEn?.trim() || null,
+      nivel: Number(personaje.nivel),
+      dinastia: personaje.dinastia?.trim() || null,
+      excelId: personaje.excelId,
+      delNivel: delNivel(Number(personaje.nivel)),
+    }));
+}
+
 /**
  * Las opciones del autocompletado para una partida de `nivel`.
  *
@@ -80,17 +97,10 @@ export function sugerenciasPersonaje(
   nivel: number
 ): OpcionPersonaje[] {
   const { desde, hasta } = rangoSugerido(nivel);
-  const opciones = personajes
-    .filter((personaje) => clave(personaje.nombre))
-    .map((personaje) => ({
-      nombre: personaje.nombre.trim(),
-      prefijo: personaje.prefijoEn?.trim() || null,
-      nivel: Number(personaje.nivel),
-      dinastia: personaje.dinastia?.trim() || null,
-      excelId: personaje.excelId,
-      delNivel:
-        Number(personaje.nivel) >= desde && Number(personaje.nivel) <= hasta,
-    }));
+  const opciones = aOpciones(
+    personajes,
+    (n) => n >= desde && n <= hasta
+  );
 
   return [
     ...opciones.filter((o) => o.delNivel).sort(alfabetico),
@@ -122,6 +132,24 @@ export function sugerenciasPersonajeCompartidas(
   if (!opciones) {
     opciones = sugerenciasPersonaje(personajes, nivel);
     porNivel.set(nivel, opciones);
+  }
+  return opciones;
+}
+
+const cacheSinTramo = new WeakMap<readonly PersonajeCatalogo[], OpcionPersonaje[]>();
+
+/**
+ * Todo el catálogo en orden alfabético, sin tramo sugerido (`delNivel` false):
+ * el buscador de Estadísticas › Personajes, donde no hay nivel de partida.
+ * Cacheado por la identidad del array, como `sugerenciasPersonajeCompartidas`.
+ */
+export function opcionesPersonajeSinTramo(
+  personajes: readonly PersonajeCatalogo[]
+): OpcionPersonaje[] {
+  let opciones = cacheSinTramo.get(personajes);
+  if (!opciones) {
+    opciones = aOpciones(personajes, () => false).sort(alfabetico);
+    cacheSinTramo.set(personajes, opciones);
   }
   return opciones;
 }

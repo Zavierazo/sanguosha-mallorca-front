@@ -68,6 +68,22 @@ export interface GameScore {
    */
   killsPorJugador?: Record<string, number>;
   quienMatoAlRey?: string | null;
+  /*
+   * Sistema 2026 (ver `DatosAdicionales` en ../RankingModal/puntos.ts): la
+   * protección de la primera ronda y los datos del espía, de la mesa o de cada
+   * espía. Opcionales porque sólo existen en las rondas de ese sistema (y no
+   * cambian la forma de lo guardado de antes). No viajan en el Raw Data: los
+   * puntos ya van calculados.
+   */
+  firstRoundWin?: boolean;
+  spyFinalStage?: string | null;
+  loyalDeathOnSpyDeath?: number;
+  rebelDeathOnSpyDeath?: number;
+  spyLastFourLoyalDead?: boolean;
+  faseFinalPorEspia?: Record<string, string>;
+  lealesMuertosPorEspia?: Record<string, number>;
+  rebeldesMuertosPorEspia?: Record<string, number>;
+  ultimosCuatroPorEspia?: Record<string, boolean>;
   /**
    * `partidas.nivel` de esta ronda: lo elige el modal y va tal cual a la base
    * de datos. Null mientras la ronda no está apuntada. Es de cada

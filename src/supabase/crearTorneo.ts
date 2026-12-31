@@ -373,6 +373,11 @@ export interface MuertoAviso {
  * de la mesa): no afecta al ranking. Sale de las mismas filas que el
  * `muerto` que se guarda, así que dicen lo mismo.
  *
+ * `web` es la otra: la dirección de esta web, de la que la función monta el
+ * enlace «Ver en el historial» (`/historial?torneo=N`). Sólo decide adónde
+ * apunta el enlace, no lo que se anuncia; es la misma regla que el enlace de
+ * la mesa (MesaDeRonda), y desde localhost enlaza a localhost.
+ *
  * El token del bot vive en los secretos de Edge Functions, nunca aquí: todo lo
  * que empieza por `VITE_` acaba en el bundle, y el bundle está en un repositorio
  * público.
@@ -387,7 +392,12 @@ export async function avisarPartida(
   muertos: MuertoAviso[]
 ): Promise<void> {
   const { error } = await getSupabase().functions.invoke("avisar-partida", {
-    body: { torneo_id: torneoId, partidas, muertos },
+    body: {
+      torneo_id: torneoId,
+      partidas,
+      muertos,
+      web: new URL(import.meta.env.BASE_URL, window.location.origin).toString(),
+    },
     timeout: TIEMPO_AVISO_MS,
   });
 

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanguosha Mallorca · Scoring 2024</title>
+<!--
+  Written by hand from src/RankingModal/config.ts (pointByNumberPlayers and
+  ESPIA_NO_GANADOR_2024), which was checked against the six tables of the old
+  PDF (Puntuaciones_2024_v2.pdf). If a number changes there, change it here
+  too: nothing checks that they match.
+
+  Each "N players" block is a <section id="jugadores-N">: the Mesa and Ranking
+  show only that table (src/RankingModal/tablaJugadores.ts). Keep the ids.
+-->
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 1rem; max-width: 50rem; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0 0.25rem; }
+  h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  p, li { font-size: 0.95rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { border: 1px solid #9ca3af; padding: 0.4rem 0.5rem; text-align: center; vertical-align: middle; }
+  th { background: #f3f4f6; }
+  td:first-child { font-weight: 600; background: #f9fafb; }
+  ul { padding-left: 1.2rem; }
+  a { color: #2563eb; }
+</style>
+</head>
+<body>
+<p><a href="/ranking">← Back to the scoring generator</a></p>
+<h1>Scoring system 2024</h1>
+<p>The scoring used by tournaments with <code>scoring_system = 2024-01-01</code>.</p>
+
+<h2>Notes</h2>
+<ul>
+  <li>The number in brackets is how many players of that side are alive when the game ends. For the King's side it counts the King. Loyalists score the same as the King.</li>
+  <li>When the King or the spy wins, each rebel scores for the loyalists dead <i>when the last rebel died</i>.</li>
+  <li><b>Spy when the King wins:</b> loyalists dead at the end of the game, plus the final duel if he reached it (the King and the spy alone, no loyalist alive).</li>
+  <li><b>Spy when the rebels win:</b> with 5, 7, 9 and 10 players, rebels dead at the end of the game; with 6 and 8 players, rebels <i>he killed</i>. Plus the final trio King + spy + rebel if he reached it.</li>
+  <li><b>Two spies</b> (6, 8 and 10 players): if the King or the rebels win, each spy scores with his own final duel, final trio and rebels killed. If a spy wins, the dead one scores 4 (6 players), 19 (8) or 28 (10), plus 14, 15 or 16 if he reached the final trio King + spy + spy.</li>
+</ul>
+
+<section id="jugadores-5">
+<h2>5 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>48 (2), 42 (1)</td><td>5 per rebel dead</td><td>16</td></tr>
+  <tr><td>Rebel</td><td>9 per loyalist dead when the last rebel died</td><td>49 (2), 45 (0–1)</td><td>9 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>6, +4 per loyalist dead,<br>+10 final duel</td><td>6, +5 per rebel dead,<br>+10 trio King + spy + rebel</td><td>75</td></tr>
+</table>
+</section>
+
+<section id="jugadores-6">
+<h2>6 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>54 (2), 48 (1)</td><td>5 per rebel dead</td><td>18</td></tr>
+  <tr><td>Rebel</td><td>9 per loyalist dead when the last rebel died</td><td>49 (3), 45 (2), 41 (0–1)</td><td>9 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>8, +4 per loyalist dead,<br>+14 final duel</td><td>8, +5 per rebel he killed,<br>+15 trio King + spy + rebel</td><td>85 (the other spy: 4, +14 trio King + spy + spy)</td></tr>
+</table>
+</section>
+
+<section id="jugadores-7">
+<h2>7 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>51 (3), 47 (2), 43 (1)</td><td>4 per rebel dead</td><td>18</td></tr>
+  <tr><td>Rebel</td><td>6 per loyalist dead when the last rebel died</td><td>53 (3), 49 (2), 45 (0–1)</td><td>6 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>8, +5 per loyalist dead,<br>+14 final duel</td><td>8, +4 per rebel dead,<br>+15 trio King + spy + rebel</td><td>90</td></tr>
+</table>
+</section>
+
+<section id="jugadores-8">
+<h2>8 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>57 (3), 53 (2), 49 (1)</td><td>4 per rebel dead</td><td>20</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>51 (4), 48 (3), 45 (2), 43 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>9, +5 per loyalist dead,<br>+15 final duel</td><td>9, +5 per rebel he killed,<br>+15 trio King + spy + rebel</td><td>95 (the other spy: 19, +15 trio King + spy + spy)</td></tr>
+</table>
+</section>
+
+<section id="jugadores-9">
+<h2>9 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>57 (4), 53 (3), 49 (2), 46 (1)</td><td>3 per rebel dead</td><td>20</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>56 (4), 54 (3), 52 (2), 51 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>9, +5 per loyalist dead,<br>+15 final duel</td><td>9, +4 per rebel dead,<br>+15 trio King + spy + rebel</td><td>105</td></tr>
+</table>
+</section>
+
+<section id="jugadores-10">
+<h2>10 players (two spies)</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>59 (4), 54 (3), 49 (2), 46 (1)</td><td>3 per rebel dead</td><td>22</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>60 (4), 56 (3), 52 (2), 49 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>10, +6 per loyalist dead,<br>+16 final duel</td><td>10, +5 per rebel dead,<br>+16 trio King + spy + rebel</td><td>115 (the other spy: 28, +16 trio King + spy + spy)</td></tr>
+</table>
+</section>
+</body>
+</html>

@@ -9,6 +9,7 @@ import {
   grupoDelNivel,
   nombreOpcionPersonaje,
   opcionDelValor,
+  opcionesPersonajeSinTramo,
   sugerenciasPersonajeCompartidas,
   type PersonajeCatalogo,
   type OpcionPersonaje,
@@ -30,7 +31,10 @@ export interface SelectorPersonajeProps {
    * carta apuntada fuera del mazo no sale en rojo. Por defecto, `personajes`.
    */
   catalogo?: PersonajeCatalogo[] | null;
-  /** El nivel de la partida: decide el tramo sugerido. */
+  /**
+   * El nivel de la partida: decide el tramo sugerido. Con `sinTramos` sólo
+   * se usa para resolver un valor sin `excelId` (`opcionDelValor`).
+   */
   nivel: number;
   /** Nombre del personaje elegido, o null. */
   valor: string | null;
@@ -43,6 +47,12 @@ export interface SelectorPersonajeProps {
    * BD no deja quitar la carta propia (elegir_mi_personaje, script 34).
    */
   sinVaciar?: boolean;
+  /**
+   * Todo el catálogo en orden alfabético, sin el grupo del tramo ni
+   * «Otros niveles»: el buscador de Estadísticas › Personajes, donde no hay
+   * partida.
+   */
+  sinTramos?: boolean;
   label?: string;
   ariaLabel?: string;
 }
@@ -67,6 +77,7 @@ export function SelectorPersonaje({
   onChange,
   disabled = false,
   sinVaciar = false,
+  sinTramos = false,
   label,
   ariaLabel,
 }: SelectorPersonajeProps) {
@@ -90,16 +101,17 @@ export function SelectorPersonaje({
   );
 
   const opciones = useMemo<OpcionPersonaje[]>(() => {
-    const base =
-      catalogoAbierto && personajes
-        ? sugerenciasPersonajeCompartidas(personajes, nivel)
-        : opcionesVacias;
+    const base = !catalogoAbierto || !personajes
+      ? opcionesVacias
+      : sinTramos
+        ? opcionesPersonajeSinTramo(personajes)
+        : sugerenciasPersonajeCompartidas(personajes, nivel);
     // El valor se enseña aunque no esté entre las ofrecidas: fuera del mazo,
     // o fuera del catálogo (se recargó después de apuntarlo), y así se ve y
     // se puede cambiar. Va con los "Otros niveles".
     if (delValor && !base.some(esLaDelValor)) return [...base, delValor];
     return base;
-  }, [catalogoAbierto, personajes, nivel, delValor, esLaDelValor]);
+  }, [catalogoAbierto, personajes, nivel, sinTramos, delValor, esLaDelValor]);
 
   const seleccionada = opciones.find(esLaDelValor) ?? null;
 
@@ -124,7 +136,7 @@ export function SelectorPersonaje({
       onChange={(_, opcion) => {
         onChange(opcion?.excelId ?? null, opcion?.nombre ?? null);
       }}
-      groupBy={(o) => (o.delNivel ? grupoDelNivel(nivel) : GRUPO_OTROS)}
+      groupBy={sinTramos ? undefined : (o) => (o.delNivel ? grupoDelNivel(nivel) : GRUPO_OTROS)}
       getOptionLabel={etiquetaOpcionPersonaje}
       getOptionKey={claveOpcionPersonaje}
       isOptionEqualToValue={(a, b) =>

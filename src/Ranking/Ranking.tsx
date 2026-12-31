@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Navbar from "../Navbar";
 import Modal from "react-modal";
 import RankingModal from "../RankingModal";
+import PuntosModal from "../RankingModal/PuntosModal";
 import { guardarJuntas, useLocalStorage } from "./useLocalStorage";
 import { claveDeMesa, indiceTorneosPorMesa } from "./torneosDeMesa";
 import GuardarPartida from "./GuardarPartida";
@@ -368,6 +369,10 @@ const Ranking = () => {
   const sistemaPartida = torneoContinuado?.scoringSystem ?? SISTEMA_ACTUAL;
   // `leerTorneoContinuado` sólo da sistemas con reglas: el respaldo no se usa.
   const reglasPartida = reglasDe(sistemaPartida) ?? REGLAS_ACTUALES;
+  /** "📊 Puntos" abierto desde el enlace de las reglas (sólo con 5 a 10 jugadores). */
+  const [puntosAbierto, setPuntosAbierto] = useState(false);
+  const sistemaDePuntos = useCallback(async () => reglasPartida.id, [reglasPartida.id]);
+  const cerrarPuntos = useCallback(() => setPuntosAbierto(false), []);
   const [tournamentsData, setTournamentsData] = useState<TournamentData[]>([]);
   const [tournamentCheckMessage, setTournamentCheckMessage] = useState<string>("");
   const [activeTournament, setActiveTournament] = useState<TournamentData | null>(null);
@@ -1351,16 +1356,37 @@ const Ranking = () => {
       </Stepper>
       </div>
       <p className="mt-4 text-sm">
-        {/* Las tablas del sistema de la partida: el PDF de 2024, o las de 2021. */}
-        <a
-          href={reglasPartida.reglamento.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-blue-600 underline"
-        >
-          {reglasPartida.reglamento.texto}
-        </a>
+        {/*
+          Las tablas del sistema de la partida. Con una mesa de 5 a 10, sólo la
+          de su número de jugadores, en un modal (el mismo que "📊 Puntos" de la
+          Mesa); sin mesa, la página entera.
+        */}
+        {hayJugadores ? (
+          <button
+            type="button"
+            onClick={() => setPuntosAbierto(true)}
+            className="cursor-pointer text-blue-600 underline"
+          >
+            {reglasPartida.reglamento.texto}
+          </button>
+        ) : (
+          <a
+            href={reglasPartida.reglamento.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-blue-600 underline"
+          >
+            {reglasPartida.reglamento.texto}
+          </a>
+        )}
       </p>
+      {puntosAbierto && hayJugadores && (
+        <PuntosModal
+          numJugadores={playerChoice.length}
+          obtenerSistema={sistemaDePuntos}
+          onCerrar={cerrarPuntos}
+        />
+      )}
       {/*
         La tabla se desplaza dentro de su caja (overflow-x-auto). Con una
         columna por jugador no cabe en el móvil, y antes ("table w-full",

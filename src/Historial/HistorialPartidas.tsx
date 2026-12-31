@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import Navbar from "../Navbar";
 import { describeError, type Personaje } from "../data";
 import { cargarPersonajes } from "../data/catalogo";
@@ -16,6 +17,7 @@ import {
   rondaConMuertos,
   fechaDeRonda,
   fechaLegible,
+  leerTorneoEnlace,
   type FilaHistorial,
   type Historial,
   type RolHistorial,
@@ -33,6 +35,11 @@ import { historialCargado, leerTanda, olvidarHistorial } from "./leerHistorial";
  *
  * Imagen y enlace a la ficha salen del Excel, cargado aparte: si falla, se
  * siguen viendo jugadores, roles y nombres de las cartas.
+ *
+ * `?torneo=N` (el enlace del aviso de Telegram al guardar, avisar-partida):
+ * se baja hasta ese torneo y se marca. Sólo se busca en lo cargado (la
+ * primera tanda, decisión del cliente); si no está, se dice. La vuelta de una
+ * ficha manda sobre el parámetro, que sigue en la URL al volver.
  */
 
 /** El torneo cuya carta se abrió, para volver a él al regresar de la ficha. */
@@ -90,17 +97,22 @@ const TarjetaTorneo = ({
   torneo,
   indice,
   catalogoCargando,
+  destacado,
 }: {
   torneo: TorneoHistorial;
   indice: IndiceCatalogo;
   catalogoCargando: boolean;
+  /** El torneo de `?torneo=` (el enlace del aviso de Telegram). */
+  destacado: boolean;
 }) => {
   const fecha = fechaLegible(torneo.fecha);
   return (
     <section
       id={idTorneo(torneo.torneoId)}
       aria-labelledby={`${idTorneo(torneo.torneoId)}-titulo`}
-      className="mb-6 rounded-xl bg-white p-4 shadow-lg sm:p-6"
+      className={`mb-6 rounded-xl bg-white p-4 shadow-lg sm:p-6 ${
+        destacado ? "ring-2 ring-blue-500" : ""
+      }`}
       // Un toque en cualquier carta de este torneo: al volver de la ficha se
       // baja hasta aquí.
       onClickCapture={(e) => {
@@ -179,9 +191,27 @@ const TarjetaTorneo = ({
   );
 };
 
+/**
+ * Lo de antes en el módulo sirve si existe y, con `?torneo=`, trae ese torneo.
+ * Si no lo trae puede ser de antes de guardarlo (pestaña abierta antes del
+ * aviso): se vuelve a leer en vez de decir que no se encuentra.
+ */
+function copiaQueSirve(torneoEnlace: number | null): Historial | null {
+  const copia = historialCargado();
+  if (copia === null || torneoEnlace === null) return copia;
+  return copia.torneos.some((t) => t.torneoId === torneoEnlace) ? copia : null;
+}
+
 const HistorialPartidas = () => {
-  const [historial, setHistorial] = useState<Historial | null>(historialCargado);
-  const [cargando, setCargando] = useState<boolean>(historialCargado() === null);
+  const location = useLocation();
+  const torneoEnlace = leerTorneoEnlace(location.search);
+  // Al montar, una vez: decide si se lee y adónde se baja.
+  const [inicio] = useState(() => ({
+    copia: copiaQueSirve(torneoEnlace),
+    torneoEnlace,
+  }));
+  const [historial, setHistorial] = useState<Historial | null>(inicio.copia);
+  const [cargando, setCargando] = useState<boolean>(inicio.copia === null);
   const [error, setError] = useState<string | null>(
     isSupabaseConfigured
       ? null
@@ -218,13 +248,13 @@ const HistorialPartidas = () => {
 
   // Con lo de antes en el módulo (vuelta de una ficha) no se vuelve a pedir.
   useEffect(() => {
-    if (historialCargado() === null) leerPrimera();
+    if (inicio.copia === null) leerPrimera();
     // Es un contador, no un nodo: subirlo al salir descarta lo que llegue tarde.
     const contador = peticion;
     return () => {
       contador.current++;
     };
-  }, [leerPrimera]);
+  }, [leerPrimera, inicio]);
 
   const verMas = () => {
     if (historial === null || cargandoMas) return;
@@ -264,18 +294,24 @@ const HistorialPartidas = () => {
     };
   }, []);
 
-  // Al volver de una ficha, una sola vez, hasta el torneo de la carta tocada.
+  // Una sola vez por montaje, al llegar el historial: al volver de una ficha,
+  // hasta el torneo de la carta tocada; si no, hasta el de `?torneo=`. Si no
+  // está en lo cargado no se baja, y «Ver más» tampoco baja solo después.
   const vuelta = useRef<number | null | undefined>(undefined);
   useEffect(() => {
     if (historial === null) return;
-    if (vuelta.current === undefined) vuelta.current = leerVuelta();
+    if (vuelta.current === undefined) vuelta.current = leerVuelta() ?? inicio.torneoEnlace;
     if (vuelta.current === null) return;
     document.getElementById(idTorneo(vuelta.current))?.scrollIntoView({ block: "start" });
     vuelta.current = null;
-  }, [historial]);
+  }, [historial, inicio]);
 
   const indice = useMemo(() => indexarCatalogo(catalogo ?? []), [catalogo]);
   const catalogoCargando = catalogo === null && errorCatalogo === null;
+  const enlaceNoEncontrado =
+    torneoEnlace !== null &&
+    historial !== null &&
+    !historial.torneos.some((t) => t.torneoId === torneoEnlace);
 
   return (
     <>
@@ -310,12 +346,18 @@ const HistorialPartidas = () => {
             </p>
           ) : (
             <>
+              {enlaceNoEncontrado && (
+                <p className="mb-4 text-sm text-amber-700">
+                  ⚠️ No se encuentra el torneo {torneoEnlace} en las últimas partidas.
+                </p>
+              )}
               {historial.torneos.map((t) => (
                 <TarjetaTorneo
                   key={t.torneoId}
                   torneo={t}
                   indice={indice}
                   catalogoCargando={catalogoCargando}
+                  destacado={t.torneoId === torneoEnlace}
                 />
               ))}
               {historial.hayMas && (

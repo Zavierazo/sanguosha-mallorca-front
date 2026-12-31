@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Personaje } from "../data";
 import { SelectorPersonaje } from "../Ranking/SelectorPersonaje";
 import { cartasDelMazo, mazoEfectivo } from "../data/mazos";
@@ -45,6 +45,8 @@ import {
 } from "./estadoMesa";
 import { nombreEnMesa } from "./ilustraciones";
 import MazoModal from "./MazoModal";
+import PuntosModal from "../RankingModal/PuntosModal";
+import { leerSistemaDeMesa } from "./sistemaMesa";
 import { CarruselMano, urlPublica, type CartaMano } from "./RepartoAutomatico";
 import { cartaDe } from "./cartaMesa";
 import { guardarEstadoPanel, leerEstadoPanel, type Vista } from "./estadoPanel";
@@ -178,6 +180,11 @@ export default function PanelMesaCompartida({
   const [errorMano, setErrorMano] = useState<string | null>(null);
   const [reintentoMano, setReintentoMano] = useState(0);
   const [mazoAbierto, setMazoAbierto] = useState(false);
+  // "📊 Puntos": la tabla del sistema de la partida para esta mesa.
+  const [puntosAbierto, setPuntosAbierto] = useState(false);
+  const torneoMesa = mesa.torneoId;
+  const sistemaDeLaMesa = useCallback(() => leerSistemaDeMesa(torneoMesa), [torneoMesa]);
+  const cerrarPuntos = useCallback(() => setPuntosAbierto(false), []);
   const [ocupado, setOcupado] = useState(false);
 
   /*
@@ -483,6 +490,13 @@ export default function PanelMesaCompartida({
         <div className="mesa-esquina mesa-esquina--inf-izq">
           <button
             type="button"
+            aria-label="Ver los puntos de esta partida"
+            onClick={() => setPuntosAbierto(true)}
+          >
+            📊 Puntos
+          </button>
+          <button
+            type="button"
             aria-label="Abrir el recuento de cartas del mazo"
             onClick={() => setMazoAbierto(true)}
           >
@@ -526,6 +540,13 @@ export default function PanelMesaCompartida({
       </div>
 
       {mazoAbierto && <MazoModal onCerrar={() => setMazoAbierto(false)} />}
+      {puntosAbierto && (
+        <PuntosModal
+          numJugadores={mesa.asientos.length}
+          obtenerSistema={sistemaDeLaMesa}
+          onCerrar={cerrarPuntos}
+        />
+      )}
 
       {vista !== null && (
         <div className="mesa-hoja-fondo" onClick={() => setVista(null)}>

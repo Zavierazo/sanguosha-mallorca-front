@@ -1,4 +1,11 @@
-import type { DatosJugadorPuntos, PointsData, RoleConfig } from "./config";
+import {
+  FASE_DUELO,
+  FASE_TRIO_REBELDE,
+  SIN_FASE,
+  type DatosJugadorPuntos,
+  type PointsData,
+  type RoleConfig,
+} from "./config";
 import type { ReglasSistema } from "./sistemas";
 
 /**
@@ -54,6 +61,27 @@ export interface DatosAdicionales {
   trioFinalPorEspia?: Record<string, boolean>;
   /** Los rebeldes que mató cada espía. Por `claveEspia`. */
   rebeldesMatadosPorEspia?: Record<string, number>;
+  /*
+   * Sistema 2026 (./config2026.ts), uno para la mesa: ver `PointsData`.
+   * Opcionales: los demás sistemas no los preguntan.
+   */
+  firstRoundWin?: boolean;
+  spyFinalStage?: string | null;
+  loyalDeathOnSpyDeath?: number;
+  rebelDeathOnSpyDeath?: number;
+  spyLastFourLoyalDead?: boolean;
+  /*
+   * 2026 con dos espías y victoria del Rey o de los rebeldes: los de arriba,
+   * por espía (`claveEspia`). Sustituyen a los de la mesa (`POR_ESPIA`).
+   */
+  /** La fase a la que llegó cada espía, o `SIN_FASE`. */
+  faseFinalPorEspia?: Record<string, string>;
+  /** Los leales muertos cuando murió cada espía. */
+  lealesMuertosPorEspia?: Record<string, number>;
+  /** Los rebeldes muertos cuando murió cada espía (ignorado si vive). */
+  rebeldesMuertosPorEspia?: Record<string, number>;
+  /** Si cada espía llegó a los últimos cuatro con algún leal muerto. */
+  ultimosCuatroPorEspia?: Record<string, boolean>;
   /**
    * En los sistemas con kills por jugador (2011) y victoria rebelde: el nombre
    * del rebelde que mató al Rey (+2), o `SIN_ASESINO`. Opcional: sólo existe
@@ -109,11 +137,35 @@ export const CAMPO_TRIO_ESPIA_MUERTO = "spyDeadFinalTrio";
 export const CAMPO_DUELO_POR_ESPIA = "espiaDueloFinal";
 export const CAMPO_TRIO_POR_ESPIA = "trioFinalPorEspia";
 export const CAMPO_MATADOS_POR_ESPIA = "rebeldesMatadosPorEspia";
+// 2026.
+export const CAMPO_FASE_POR_ESPIA = "faseFinalPorEspia";
+export const CAMPO_LEALES_POR_ESPIA = "lealesMuertosPorEspia";
+export const CAMPO_REBELDES_POR_ESPIA = "rebeldesMuertosPorEspia";
+export const CAMPO_CUATRO_POR_ESPIA = "ultimosCuatroPorEspia";
 const POR_ESPIA: Readonly<Record<string, string>> = {
   spyFinalDuel: CAMPO_DUELO_POR_ESPIA,
   spyFinalTrio: CAMPO_TRIO_POR_ESPIA,
   spyRebelKilled: CAMPO_MATADOS_POR_ESPIA,
+  spyFinalStage: CAMPO_FASE_POR_ESPIA,
+  loyalDeathOnSpyDeath: CAMPO_LEALES_POR_ESPIA,
+  rebelDeathOnSpyDeath: CAMPO_REBELDES_POR_ESPIA,
+  spyLastFourLoyalDead: CAMPO_CUATRO_POR_ESPIA,
 };
+
+const SIN_FASES: readonly string[] = [];
+
+/**
+ * Las opciones de "How far did the spy get?" de la mesa y el bando ganador
+ * (sin `SIN_FASE`), o una lista vacía si no se pregunta. Siempre el mismo
+ * array para la misma tabla: el modal memoriza el schema por él.
+ */
+export function fasesEspiaDeRonda(
+  reglas: ReglasSistema,
+  numJugadores: number,
+  ganador: string | null | undefined
+): readonly string[] {
+  return configDeRonda(reglas, numJugadores, ganador)?.fasesEspia ?? SIN_FASES;
+}
 
 /**
  * "Ningún espía llegó al duelo final". No vacío a propósito: index.css oculta
@@ -275,6 +327,103 @@ function erroresKills(jugadores: readonly JugadorRonda[], d: PointsData): string
   return errores;
 }
 
+/**
+ * Los datos del espía del sistema 2026, de la mesa o de cada espía, sólo los
+ * que se preguntan (`pide`):
+ *
+ * - Los leales muertos cuando murió el espía: entre 0 y los leales muertos (sin
+ *   el Rey: si gana, vive). Con el duelo o el trío Rey + espía + rebelde,
+ *   todos: cuando murió, los leales ya habían caído.
+ * - Los rebeldes muertos cuando murió: entre 0 y los rebeldes muertos. De un
+ *   espía vivo no se miran (cuentan los del final).
+ * - Los últimos cuatro con un leal muerto: hace falta algún leal muerto.
+ * - La fase: una de las de la mesa; el duelo, sin leales vivos; y con dos
+ *   espías, sólo uno puede haber llegado a una (las fases son de tres o dos
+ *   jugadores con el Rey: no caben los dos espías).
+ */
+function errores2026(
+  reglas: ReglasSistema,
+  jugadores: readonly JugadorRonda[],
+  ganador: string | null | undefined,
+  a: DatosAdicionales,
+  pide: readonly string[],
+  d: PointsData
+): string[] {
+  const errores: string[] = [];
+  const lealesMuertos = contar(jugadores, ["Loyalist"], false);
+  const leales = contar(jugadores, ["Loyalist"]);
+  const fases = fasesEspiaDeRonda(reglas, jugadores.length, ganador);
+  const espias = jugadores.filter((j) => j.rol === "Spy");
+  const porEspia = (campo: string) => pide.includes(POR_ESPIA[campo]);
+  /** Los datos de un espía ("the spy" con uno, su nombre con dos); undefined: no se pregunta. */
+  const comprobar = (
+    quien: string,
+    vivo: boolean,
+    valores: { fase?: string; leales?: number; rebeldes?: number; cuatro?: boolean }
+  ) => {
+    const { fase, leales: lealesAlMorir, rebeldes, cuatro } = valores;
+    if (lealesAlMorir !== undefined) {
+      if (lealesAlMorir < 0) {
+        errores.push(`Loyalists dead when ${quien} died can't be negative`);
+      } else if (lealesAlMorir > lealesMuertos) {
+        errores.push(
+          `Loyalists dead when ${quien} died can't be more than the dead loyalists (${lealesMuertos}, the King doesn't count)`
+        );
+      } else if (
+        (fase === FASE_DUELO || fase === FASE_TRIO_REBELDE) &&
+        lealesAlMorir !== leales
+      ) {
+        errores.push(
+          `If ${quien} reached the final duel or the trio king + spy + rebel, all the loyalists (${leales}) were dead when ${quien} died`
+        );
+      }
+    }
+    if (rebeldes !== undefined && !vivo) {
+      if (rebeldes < 0) {
+        errores.push(`Rebels dead when ${quien} died can't be negative`);
+      } else if (rebeldes > d.rebelDeath) {
+        errores.push(`Rebels dead when ${quien} died can't be more than the dead rebels (${d.rebelDeath})`);
+      }
+    }
+    if (cuatro && lealesMuertos === 0) {
+      errores.push(`No loyalist is dead, so ${quien} can't have reached the last four with a loyalist dead`);
+    }
+    if (fase !== undefined && fase !== SIN_FASE) {
+      if (!fases.includes(fase)) {
+        errores.push(`That final stage of ${quien} doesn't exist with ${jugadores.length} players`);
+      } else if (fase === FASE_DUELO && d.loyalistAlive - d.kingAlive > 0) {
+        errores.push(`If ${quien} reached the final duel, no loyalist can be alive`);
+      }
+    }
+  };
+
+  if (pide.some((c) => c === "spyFinalStage" || c === "loyalDeathOnSpyDeath" || c === "rebelDeathOnSpyDeath" || c === "spyLastFourLoyalDead")) {
+    comprobar("the spy", espias.some((j) => j.vivo), {
+      ...(pide.includes("spyFinalStage") ? { fase: a.spyFinalStage ?? SIN_FASE } : {}),
+      ...(pide.includes("loyalDeathOnSpyDeath") ? { leales: entero(a.loyalDeathOnSpyDeath) } : {}),
+      ...(pide.includes("rebelDeathOnSpyDeath") ? { rebeldes: entero(a.rebelDeathOnSpyDeath) } : {}),
+      ...(pide.includes("spyLastFourLoyalDead") ? { cuatro: a.spyLastFourLoyalDead === true } : {}),
+    });
+  }
+  if (["spyFinalStage", "loyalDeathOnSpyDeath", "rebelDeathOnSpyDeath", "spyLastFourLoyalDead"].some(porEspia)) {
+    let conFase = 0;
+    for (const espia of espias) {
+      const nombre = espia.nombre ?? "";
+      const clave = claveEspia(nombre);
+      const fase = porEspia("spyFinalStage") ? (a.faseFinalPorEspia?.[clave] ?? SIN_FASE) : undefined;
+      if (fase !== undefined && fase !== SIN_FASE) conFase += 1;
+      comprobar(nombre, espia.vivo, {
+        ...(fase !== undefined ? { fase } : {}),
+        ...(porEspia("loyalDeathOnSpyDeath") ? { leales: entero(a.lealesMuertosPorEspia?.[clave]) } : {}),
+        ...(porEspia("rebelDeathOnSpyDeath") ? { rebeldes: entero(a.rebeldesMuertosPorEspia?.[clave]) } : {}),
+        ...(porEspia("spyLastFourLoyalDead") ? { cuatro: a.ultimosCuatroPorEspia?.[clave] === true } : {}),
+      });
+    }
+    if (conFase > 1) errores.push("Only one spy can reach the final duel or a final trio");
+  }
+  return errores;
+}
+
 /** Los errores que impiden enviar la ronda. Vacío: se puede enviar. */
 export function validarRonda(
   reglas: ReglasSistema,
@@ -336,6 +485,7 @@ export function validarRonda(
       );
     }
   }
+  errors.push(...errores2026(reglas, jugadores, ganador, adicionales, pide, d));
   if (reglas.killsPorJugador) {
     errors.push(...erroresKills(jugadores, d));
     // El duelo final es el Rey contra el espía solos: no queda ningún leal.
@@ -418,6 +568,8 @@ export function puntuarRonda(
   const d = datosPuntos(jugadores, adicionales);
   // Con dos espías y victoria del Rey o rebelde, cada espía con SUS bonus.
   const bonusPorEspia = ganador !== "Spy" && hayDosEspias(jugadores);
+  // Lo que se resta a cada ganador; 0 sin la casilla o en otros sistemas.
+  const primeraRonda = adicionales.firstRoundWin === true ? (reglas.proteccionPrimeraRonda ?? 0) : 0;
   return jugadores.map(({ rol, vivo, nombre, kills }) => {
     const abreviatura = (rol && ABREVIATURA[rol]) ?? "?";
     if (ganador === "Spy" && rol === "Spy" && !vivo) {
@@ -449,15 +601,23 @@ export function puntuarRonda(
             spyFinalDuel: nombre !== undefined && adicionales.espiaDueloFinal === nombre,
             spyFinalTrio: adicionales.trioFinalPorEspia?.[clave] === true,
             spyRebelKilled: entero(adicionales.rebeldesMatadosPorEspia?.[clave]),
+            // 2026: los de cada espía (los demás sistemas no los leen).
+            spyFinalStage: adicionales.faseFinalPorEspia?.[clave] ?? SIN_FASE,
+            loyalDeathOnSpyDeath: entero(adicionales.lealesMuertosPorEspia?.[clave]),
+            rebelDeathOnSpyDeath: entero(adicionales.rebeldesMuertosPorEspia?.[clave]),
+            spyLastFourLoyalDead: adicionales.ultimosCuatroPorEspia?.[clave] === true,
           },
           jugador
         );
       } else if (rol === "Spy") puntos = config.spy.points(d, jugador);
     }
+    const gana = ganador === rol || (ganador === "King" && rol === "Loyalist");
     return {
       rol: abreviatura,
-      puntos,
-      ganador: ganador === rol || (ganador === "King" && rol === "Loyalist"),
+      // Protección de la primera ronda (2026): cada ganador, también los leales
+      // muertos; con dos espías, sólo el que gana (el otro ya salió arriba).
+      puntos: gana && primeraRonda ? puntos - primeraRonda : puntos,
+      ganador: gana,
     };
   });
 }

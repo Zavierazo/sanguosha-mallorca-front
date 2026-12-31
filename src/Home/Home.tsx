@@ -3,7 +3,18 @@ import Navbar from '../Navbar';
 import { Link } from 'react-router-dom';
 
 const Home = () => {
-  const LinkItem = ({ href, children, isInternal = false }: { href: string; children: React.ReactNode; isInternal?: boolean }) => {
+  const LinkItem = ({
+    href,
+    children,
+    isInternal = false,
+    newTab = true,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    isInternal?: boolean;
+    /** false: un fichero estático (p. ej. una página de /docs) que se abre en la misma pestaña. */
+    newTab?: boolean;
+  }) => {
     const baseClasses = "block px-4 py-3 rounded-lg transition-all duration-200 hover:translate-x-1";
     const hoverClasses = "text-blue-600 hover:bg-blue-50 hover:font-semibold";
     
@@ -12,6 +23,14 @@ const Home = () => {
         <Link to={href} className={`${baseClasses} ${hoverClasses}`}>
           {children}
         </Link>
+      );
+    }
+
+    if (!newTab) {
+      return (
+        <a href={href} className={`${baseClasses} ${hoverClasses}`}>
+          {children}
+        </a>
       );
     }
     
@@ -102,6 +121,9 @@ const Home = () => {
                 </LinkItem>
                 <LinkItem href="/docs/faq.pdf">
                   FAQ
+                </LinkItem>
+                <LinkItem href="/docs/modos_de_juego_v2.htm" newTab={false}>
+                  Otros modos de juego
                 </LinkItem>
               </div>
             </div>

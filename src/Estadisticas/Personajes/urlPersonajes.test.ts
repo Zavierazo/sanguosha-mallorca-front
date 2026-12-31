@@ -10,7 +10,7 @@ import { conFiltros, leerFiltros } from "./urlPersonajes";
 
 describe("leerFiltros", () => {
   it("sin parámetros, los valores por defecto y ningún jugador", () => {
-    expect(leerFiltros("")).toEqual({ jugador: null, meses: 3, minimo: 3, todas: false });
+    expect(leerFiltros("")).toEqual({ jugador: null, meses: 3, minimo: 3, todas: false, personaje: null });
   });
 
   it("basura o vacío dan el defecto; fuera de rango se recorta", () => {
@@ -19,6 +19,7 @@ describe("leerFiltros", () => {
       meses: 3,
       minimo: 3,
       todas: false,
+      personaje: null,
     });
     expect(leerFiltros("?meses=0&minimo=999")).toMatchObject({ meses: 1, minimo: 50 });
     expect(leerFiltros("?meses=500&minimo=-4")).toMatchObject({ meses: 120, minimo: 1 });
@@ -43,6 +44,7 @@ describe("conFiltros", () => {
         meses: 12,
         minimo: 3,
         todas: false,
+        personaje: null,
       });
     }
   });
@@ -68,5 +70,21 @@ describe("todas («Ver todas» del desglose)", () => {
       "?jugador=Bea"
     );
     expect(conFiltros("?jugador=Ana&todas=1", { jugador: null, todas: false })).toBe("");
+  });
+});
+
+describe("personaje (el buscador)", () => {
+  it("un excelID va y vuelve, junto a los demás filtros; null no deja rastro", () => {
+    const con = conFiltros("?jugador=Ana", { personaje: 1234 });
+    expect(con).toBe("?jugador=Ana&personaje=1234");
+    expect(leerFiltros(con)).toMatchObject({ jugador: "Ana", personaje: 1234 });
+    expect(conFiltros(con, { personaje: null })).toBe("?jugador=Ana");
+  });
+
+  it("lo que no es un excelID válido se lee como null", () => {
+    for (const malo of ["", "abc", "0", "-3", "2.5", "1e3", "2147483648", "99999999999"]) {
+      expect(leerFiltros(`?personaje=${malo}`).personaje).toBeNull();
+    }
+    expect(leerFiltros("?personaje=2147483647").personaje).toBe(2147483647);
   });
 });

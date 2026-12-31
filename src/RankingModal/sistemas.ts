@@ -2,6 +2,7 @@ import { ESPIA_NO_GANADOR_2024, pointByNumberPlayers, type IPointsMap } from "./
 import { puntos2011 } from "./config2011";
 import { puntos2020 } from "./config2020";
 import { puntos2021 } from "./config2021";
+import { puntos2026 } from "./config2026";
 
 /*
  * Los sistemas de puntuación (`torneo.scoring_system` en la BD) con los que el
@@ -10,7 +11,8 @@ import { puntos2021 } from "./config2021";
  * otro sistema que el del torneo.
  *
  * En la BD hay cuatro: 2011-01-01, 2020-01-01, 2021-04-01 y 2024-01-01, y
- * los cuatro tienen tablas. Un sistema nuevo: su tabla (como ./config2021.ts),
+ * los cuatro tienen tablas. El quinto, 2026-12-01 (./config2026.ts), es para
+ * los torneos desde el 1 de enero de 2027. Un sistema nuevo: su tabla (como ./config2021.ts),
  * su página de reglas en public/docs y su entrada en SISTEMAS. El modal, la
  * mesa, el guardado y el Raw Data leen de aquí.
  */
@@ -34,18 +36,35 @@ export interface ReglasSistema {
    * de cada jugador y, si ganan los rebeldes, quién mató al Rey.
    */
   killsPorJugador?: boolean;
+  /**
+   * Protección de la primera ronda (2026): si la partida acabó en la primera
+   * ronda (`firstRoundWin`), cada ganador cobra estos puntos menos. Sin él, la
+   * casilla no se pregunta ni resta nada.
+   */
+  proteccionPrimeraRonda?: number;
 }
 
 /** El sistema de los torneos nuevos. */
-export const SISTEMA_ACTUAL = "2024-01-01";
+export const SISTEMA_ACTUAL = "2026-12-01";
 
 const SISTEMAS: Readonly<Record<string, ReglasSistema>> = {
+  // Para los torneos desde el 1 de enero de 2027. Pasa a ser el actual a mano
+  // (decisión del cliente): cambiar SISTEMA_ACTUAL y publicar ese día o después.
+  "2026-12-01": {
+    id: "2026-12-01",
+    nombre: "2026",
+    tabla: puntos2026,
+    // Con dos espías, el muerto que no gana cobra lo de 2024 (decisión del cliente).
+    espiaNoGanador: ESPIA_NO_GANADOR_2024,
+    reglamento: { href: "/docs/Puntuaciones_2026.html", texto: "Puntuaciones 2026" },
+    proteccionPrimeraRonda: 5,
+  },
   "2024-01-01": {
     id: "2024-01-01",
     nombre: "2024",
     tabla: pointByNumberPlayers,
     espiaNoGanador: ESPIA_NO_GANADOR_2024,
-    reglamento: { href: "/docs/Puntuaciones_2024_v2.pdf", texto: "Puntuaciones 2024 en PDF" },
+    reglamento: { href: "/docs/Puntuaciones_2024.html", texto: "Puntuaciones 2024" },
   },
   "2021-04-01": {
     id: "2021-04-01",

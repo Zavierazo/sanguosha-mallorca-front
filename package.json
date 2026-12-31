@@ -35,9 +35,10 @@
     "wrangler:deploy": "npm run build:cloudflare && wrangler deploy",
     "wrangler:dev": "wrangler dev"
   },
-  "overrides-comment": "minimatch ^11.0.3 cierra GHSA-g3hv-75wg-m249 (DoS moderado). Lo arrastran eslint/typescript-eslint/eslint-plugin-react (solo devDeps, no llega al bundle: `npm audit --omit=dev` da 0). Esos paquetes aun declaran minimatch ^3/^10 y no hay major que acepte >=11.0.1 en rango. La API de minimatch es estable desde la v3; comprobado: npm audit 0, lint/test/build/tsc OK. Quitar cuando los consumidores suban su rango.",
+  "overrides-comment": "minimatch ^11.0.3 cierra GHSA-g3hv-75wg-m249 (DoS moderado). Lo arrastran eslint/typescript-eslint/eslint-plugin-react (solo devDeps, no llega al bundle: `npm audit --omit=dev` da 0). Esos paquetes aun declaran minimatch ^3/^10 y no hay major que acepte >=11.0.1 en rango. La API de minimatch es estable desde la v3; comprobado: npm audit 0, lint/test/build/tsc OK. Quitar cuando los consumidores suban su rango. ws ^8.23.4 cierra GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w y GHSA-25qv-j4h4-x525 (DoS, high; vulnerable 8.0.0-8.23.3). Solo lo arrastra wrangler -> miniflare (devDep de despliegue), que fija ws 8.23.1 exacto incluso en miniflare 5.20261217.1; es un parche dentro de la 8.x. Quitar cuando `npm view miniflare@latest dependencies.ws` de >=8.23.4.",
   "overrides": {
-    "minimatch": "^11.0.3"
+    "minimatch": "^11.0.3",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.1",

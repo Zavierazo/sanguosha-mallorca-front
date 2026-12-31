@@ -3,6 +3,7 @@ import {
   anadirTanda,
   cursorSiguiente,
   fechaDeRonda,
+  leerTorneoEnlace,
   parsearHistorial,
   type Historial,
   type TorneoHistorial,
@@ -145,5 +146,19 @@ describe("parsearHistorial", () => {
     expect(() => parsearHistorial(null)).toThrow();
     expect(() => parsearHistorial({ hay_mas: false })).toThrow();
     expect(parsearHistorial({ hay_mas: false, torneos: [] })).toEqual({ torneos: [], hayMas: false });
+  });
+});
+
+// El enlace del aviso de Telegram (avisar-partida) monta `?torneo=<id>`: un
+// valor raro tiene que ignorarse, no buscar un torneo que no es.
+describe("leerTorneoEnlace", () => {
+  it("lee el torneo del enlace del aviso", () => {
+    expect(leerTorneoEnlace("?torneo=12")).toBe(12);
+    expect(leerTorneoEnlace("?x=1&torneo=7")).toBe(7);
+  });
+  it("cualquier otra cosa es como no traerlo", () => {
+    for (const s of ["", "?torneo=", "?torneo=0", "?torneo=-3", "?torneo=12abc", "?torneo=1.5", "?torneo=%2012", "?otro=3"]) {
+      expect(leerTorneoEnlace(s)).toBeNull();
+    }
   });
 });

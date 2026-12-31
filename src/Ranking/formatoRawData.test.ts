@@ -8,7 +8,7 @@ import {
   type RawDataPartida,
 } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
-import { SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
+import { SISTEMA_ACTUAL, SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 
 /**
  * Tests del texto de Raw Data.
@@ -47,7 +47,7 @@ const fila = (parcial: Partial<RawDataFila> = {}): RawDataFila => ({
 /** Una mesa de 5 con una ronda completa y distribución de roles válida. */
 const partidaBase = (parcial: Partial<RawDataPartida> = {}): RawDataPartida => ({
   fecha: "2026-09-01",
-  scoringSystem: "2024-01-01",
+  scoringSystem: SISTEMA_ACTUAL,
   torneoId: null,
   descripcion: "",
   jugadores: JUGADORES,
@@ -82,7 +82,7 @@ const ciclo = (partida: RawDataPartida) =>
 const CABECERA = [
   `Sanguosha Mallorca · Puntuaciones (formato v${RAW_DATA_VERSION})`,
   "Fecha: 2026-09-01",
-  "Sistema: 2024-01-01",
+  `Sistema: ${SISTEMA_ACTUAL}`,
   "Torneo: nuevo",
   "Descripción: -",
   `Jugadores: ${JUGADORES.join(", ")}`,
@@ -440,7 +440,7 @@ describe("nivel y ranked en la línea de la ronda", () => {
     const texto = [
       `Sanguosha Mallorca · Puntuaciones (formato v${RAW_DATA_VERSION})`,
       "Fecha: 2026-09-01",
-      "Sistema: 2024-01-01",
+      `Sistema: ${SISTEMA_ACTUAL}`,
       "Torneo: nuevo",
       `Jugadores: ${JUGADORES.join(", ")}`,
       "",
@@ -614,7 +614,7 @@ describe("lo que se rechaza en vez de adivinar", () => {
       // Sin sus tablas no se podría seguir puntuando ese torneo; guardarlo
       // como si fuera de otro reglamento falsearía el ranking.
       const texto = formatRawData(partidaBase({ torneoId: 400 })).replace(
-        "Sistema: 2024-01-01",
+        `Sistema: ${SISTEMA_ACTUAL}`,
         `Sistema: ${sistema}`
       );
 
@@ -640,21 +640,32 @@ describe("lo que se rechaza en vez de adivinar", () => {
     expect(resultado.partida).toEqual(partida);
   });
 
+  // Cuando el actual pasa de 2024 a 2026 (1 de enero de 2027), los torneos
+  // empezados con 2024 se siguen continuando con 2024, y al revés.
+  it.each(SISTEMAS_CON_REGLAS)("una continuación de %s conserva su sistema", (sistema) => {
+    const partida = partidaBase({ scoringSystem: sistema, torneoId: 600 });
+    const resultado = ciclo(partida);
+
+    expect(resultado.ok).toBe(true);
+    if (!resultado.ok) return;
+    expect(resultado.partida.scoringSystem).toBe(sistema);
+  });
+
   it("rechaza un torneo nuevo de 2021", () => {
     const resultado = ciclo(partidaBase({ scoringSystem: "2021-04-01", torneoId: null }));
 
     expect(resultado.ok).toBe(false);
     if (resultado.ok) return;
-    expect(resultado.errores.join(" ")).toContain("un torneo nuevo es siempre del sistema 2024-01-01");
+    expect(resultado.errores.join(" ")).toContain(`un torneo nuevo es siempre del sistema ${SISTEMA_ACTUAL}`);
   });
 
   it("sin línea de sistema, da por hecho el actual (y avisa)", () => {
-    const texto = formatRawData(partidaBase()).replace("Sistema: 2024-01-01\n", "");
+    const texto = formatRawData(partidaBase()).replace(`Sistema: ${SISTEMA_ACTUAL}\n`, "");
     const resultado = parseRawData(texto, OPCIONES);
 
     expect(resultado.ok).toBe(true);
     if (!resultado.ok) return;
-    expect(resultado.partida.scoringSystem).toBe("2024-01-01");
+    expect(resultado.partida.scoringSystem).toBe(SISTEMA_ACTUAL);
     expect(resultado.avisos.join(" ")).toContain("sistema de puntuación");
   });
 

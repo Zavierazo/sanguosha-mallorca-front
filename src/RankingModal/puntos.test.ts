@@ -12,11 +12,14 @@ import {
   type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
-import { REGLAS_ACTUALES as R2024 } from "./sistemas";
+import { reglasDe } from "./sistemas";
+
+// Por su id y no REGLAS_ACTUALES: el actual pasa a ser 2026 el 1 de enero de 2027.
+const R2024 = reglasDe("2024-01-01")!;
 
 /**
  * Lo que se protege: que los puntos de cada rol salgan como dicen las tablas de
- * public/docs/Puntuaciones_2024_v2.pdf, y que la validación no deje pasar datos
+ * 2024 (el PDF original; hoy public/docs/Puntuaciones_2024.html), y que la validación no deje pasar datos
  * adicionales imposibles (entran tal cual en los puntos de toda la mesa).
  */
 

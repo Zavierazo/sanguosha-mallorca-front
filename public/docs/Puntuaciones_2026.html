@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sanguosha Mallorca · Scoring 2026</title>
+<!--
+  Written by hand from src/RankingModal/config2026.ts (FILAS_2026) and, for
+  the King, loyalists and rebels, src/RankingModal/config.ts (the same as
+  2024). If a number changes there, change it here too: nothing checks that
+  they match.
+
+  Each "N players" block is a <section id="jugadores-N">: the Mesa and Ranking
+  show only that table (src/RankingModal/tablaJugadores.ts). Keep the ids.
+-->
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 1rem; max-width: 50rem; color: #1f2937; line-height: 1.4; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0 0.25rem; }
+  h2 { font-size: 1.15rem; margin: 1.5rem 0 0.5rem; }
+  p, li { font-size: 0.95rem; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+  th, td { border: 1px solid #9ca3af; padding: 0.4rem 0.5rem; text-align: center; vertical-align: middle; }
+  th { background: #f3f4f6; }
+  td:first-child { font-weight: 600; background: #f9fafb; }
+  ul, ol { padding-left: 1.2rem; }
+  a { color: #2563eb; }
+  .deducida { color: #92400e; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<p><a href="/ranking">← Back to the scoring generator</a></p>
+<h1>Scoring system 2026</h1>
+<p>The scoring used by tournaments with <code>scoring_system = 2026-12-01</code>, from 1 January 2027.</p>
+
+<h2>Notes</h2>
+<ul>
+  <li>The number in brackets is how many players of that side are alive when the game ends. For the King's side it counts the King. Loyalists score the same as the King.</li>
+  <li><b>First round protection:</b> if a side wins in the first round, each winner scores 5 points less (dead loyalists too; with two spies, only the spy who wins).</li>
+  <li><b>Spy when the King wins:</b> loyalists dead <i>when the spy died</i>, and only the best final stage he reached: final duel (King + spy), final trio King + loyalist + spy, or final trio King + spy + rebel.</li>
+  <li><b>Spy when the rebels win:</b> rebels dead <i>when the spy died</i> (if the spy is alive, when the King died: at the end of the game).</li>
+  <li><b>Base 13</b> (7 to 10 players): if the spy reached the last four players with a loyalist already dead, his base goes up by 4.</li>
+  <li><b>Two spies</b> (6, 8 and 10 players): if the King or the rebels win, each spy scores with his own data. If a spy wins, the dead one scores 4 (6 players), 19 (8) or 28 (10), plus 14, 15 or 16 if he reached the final trio King + spy + spy.</li>
+  <li>The tables for 6 and 8 players are the official ones. <span class="deducida">The tables for 5, 7, 9 and 10 players are deduced from them and from 2024.</span></li>
+</ul>
+
+<h2>Tournament winner tie-break</h2>
+<p>The winner is the player with the most points. If two or more are tied, in this order: best game, best game as spy, best game as King, best game as loyalist, games played as spy, games played as King, games played as loyalist, games won, points minus the points of the games lost as King, loyalist or rebel. If they are still tied, alphabetical order (instead of dice).</p>
+
+<section id="jugadores-5">
+<h2>5 players <span class="deducida">(deduced)</span></h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>48 (2), 42 (1)</td><td>5 per rebel dead</td><td>16</td></tr>
+  <tr><td>Rebel</td><td>9 per loyalist dead when the last rebel died</td><td>49 (2), 45 (0–1)</td><td>9 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>6, +4 per loyalist dead when he died,<br>+10 final duel or +14 trio King + spy + rebel</td><td>6, +5 per rebel dead when he died,<br>+10 trio King + spy + rebel</td><td>65</td></tr>
+</table>
+</section>
+
+<section id="jugadores-6">
+<h2>6 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>54 (2), 48 (1)</td><td>5 per rebel dead</td><td>18</td></tr>
+  <tr><td>Rebel</td><td>9 per loyalist dead when the last rebel died</td><td>49 (3), 45 (2), 41 (0–1)</td><td>9 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>8, +4 per loyalist dead when he died,<br>+14 final duel or +18 trio King + spy + rebel</td><td>8, +4 per rebel dead when he died,<br>+14 trio King + spy + rebel</td><td>75</td></tr>
+</table>
+</section>
+
+<section id="jugadores-7">
+<h2>7 players <span class="deducida">(deduced)</span></h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>51 (3), 47 (2), 43 (1)</td><td>4 per rebel dead</td><td>18</td></tr>
+  <tr><td>Rebel</td><td>6 per loyalist dead when the last rebel died</td><td>53 (3), 49 (2), 45 (0–1)</td><td>6 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>8 (base 13: 12), +5 per loyalist dead when he died,<br>+14 trio King + loyalist + spy or +19 trio King + spy + rebel</td><td>8 (base 13: 12), +4 per rebel dead when he died,<br>+14 trio King + spy + rebel</td><td>80</td></tr>
+</table>
+</section>
+
+<section id="jugadores-8">
+<h2>8 players</h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>57 (3), 53 (2), 49 (1)</td><td>4 per rebel dead</td><td>20</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>51 (4), 48 (3), 45 (2), 43 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>9 (base 13: 13), +5 per loyalist dead when he died,<br>+15 trio King + loyalist + spy or +20 trio King + spy + rebel</td><td>9 (base 13: 13), +5 per rebel dead when he died,<br>+15 trio King + spy + rebel</td><td>85</td></tr>
+</table>
+</section>
+
+<section id="jugadores-9">
+<h2>9 players <span class="deducida">(deduced)</span></h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>57 (4), 53 (3), 49 (2), 46 (1)</td><td>3 per rebel dead</td><td>20</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>56 (4), 54 (3), 52 (2), 51 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>9 (base 13: 13), +5 per loyalist dead when he died,<br>+15 trio King + loyalist + spy or +20 trio King + spy + rebel</td><td>9 (base 13: 13), +4 per rebel dead when he died,<br>+15 trio King + spy + rebel</td><td>95</td></tr>
+</table>
+</section>
+
+<section id="jugadores-10">
+<h2>10 players <span class="deducida">(deduced)</span></h2>
+<table>
+  <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
+  <tr><td>King / Loyalist</td><td>59 (4), 54 (3), 49 (2), 46 (1)</td><td>3 per rebel dead</td><td>22</td></tr>
+  <tr><td>Rebel</td><td>5 per loyalist dead when the last rebel died</td><td>60 (4), 56 (3), 52 (2), 49 (0–1)</td><td>5 per loyalist dead when the last rebel died</td></tr>
+  <tr><td>Spy</td><td>10 (base 13: 14), +6 per loyalist dead when he died,<br>+16 trio King + loyalist + spy or +22 trio King + spy + rebel</td><td>10 (base 13: 14), +5 per rebel dead when he died,<br>+16 trio King + spy + rebel</td><td>105 (the other spy: 28, +16 trio King + spy + spy)</td></tr>
+</table>
+</section>
+</body>
+</html>

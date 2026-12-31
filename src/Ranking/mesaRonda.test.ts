@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REGLAS_ACTUALES, reglasDe, SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
+import { reglasDe, SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 import {
   claveEleccion,
   datosDesdeMesa,
@@ -130,9 +130,10 @@ describe("opcionesEspias", () => {
       expect(e).toBeLessThanOrEqual(tabla.maxSpy);
     }
   });
-  it("2024: sólo 6 y 8 tienen dos repartos, con 1 espía por defecto", () => {
-    expect([5, 6, 7, 8, 9, 10].filter((n) => opcionesEspias(n, REGLAS_ACTUALES) !== null)).toEqual([6, 8]);
-    expect(opcionesEspias(8, REGLAS_ACTUALES)?.[0]).toBe(1);
+  it.each(["2024-01-01", "2026-12-01"])("%s: sólo 6 y 8 tienen dos repartos, con 1 espía por defecto", (id) => {
+    const reglas = reglasDe(id)!;
+    expect([5, 6, 7, 8, 9, 10].filter((n) => opcionesEspias(n, reglas) !== null)).toEqual([6, 8]);
+    expect(opcionesEspias(8, reglas)?.[0]).toBe(1);
   });
   it("2021: las tablas son de un espía, no hay nada que elegir", () => {
     const reglas = reglasDe("2021-04-01")!;

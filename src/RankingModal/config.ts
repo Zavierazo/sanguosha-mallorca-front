@@ -16,7 +16,33 @@ export interface PointsData {
   spyRebelKilled: number; // Number of Rebel killed by Spy
   spyFinalDuel: boolean; // Whether the reach the final duel
   spyFinalTrio: boolean; // Whether the reach the final trio(king + spy + rebel)
+  /*
+   * Sistema 2026 (./config2026.ts). Opcionales: los demás sistemas no los
+   * preguntan, y una ronda apuntada antes no los trae.
+   */
+  /** La partida terminó en la primera ronda (protección de la primera ronda). */
+  firstRoundWin?: boolean;
+  /** Hasta dónde llegó el espía cuando gana el Rey: una de `FASES_ESPIA`. */
+  spyFinalStage?: string | null;
+  /** Leales muertos (sin el Rey) cuando murió el espía. */
+  loyalDeathOnSpyDeath?: number;
+  /** Rebeldes muertos cuando murió el espía (si vive, cuenta los del final). */
+  rebelDeathOnSpyDeath?: number;
+  /** El espía llegó a los últimos cuatro jugadores con algún leal muerto. */
+  spyLastFourLoyalDead?: boolean;
 }
+
+/*
+ * Hasta dónde llegó el espía cuando gana el Rey (sistema 2026): cada mesa
+ * ofrece las suyas (`RoleConfig.fasesEspia`) y cobra sólo la que más paga.
+ */
+export const SIN_FASE = "None";
+/** Duelo final: el Rey y el espía solos. */
+export const FASE_DUELO = "Duel";
+/** Trío final Rey + leal + espía. */
+export const FASE_TRIO_LEAL = "KingLoyalSpy";
+/** Trío final Rey + espía + rebelde. */
+export const FASE_TRIO_REBELDE = "KingSpyRebel";
 
 export interface IPointsMap {
   [key: number]: {
@@ -42,6 +68,11 @@ export interface RoleConfig {
   rebel: RolePoints;
   spy: RolePoints;
   required: string[];
+  /**
+   * Las opciones de "How far did the spy get?" (`spyFinalStage`), sin
+   * `SIN_FASE`. Sólo en las tablas que lo preguntan (2026, gana el Rey).
+   */
+  fasesEspia?: readonly string[];
 }
 
 /**
@@ -77,7 +108,11 @@ export const ESPIA_NO_GANADOR_2024: Readonly<Record<number, { base: number; trio
   10: { base: 28, trio: 16 },
 };
 
-/** Las tablas del sistema de 2024, de public/docs/Puntuaciones_2024_v2.pdf. */
+/**
+ * Las tablas del sistema de 2024 (comprobadas contra el PDF original, ya
+ * retirado). Para consultar: public/docs/Puntuaciones_2024.html, escrita a
+ * mano desde aquí: al cambiar un número, cambiar la página.
+ */
 export const pointByNumberPlayers: IPointsMap = {
   5: {
     minRebel: 2,

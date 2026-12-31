@@ -1,6 +1,6 @@
 /**
  * Los filtros de /estadisticas/personajes viven en la URL:
- * `?jugador=Arcan&meses=12&minimo=5&todas=1`.
+ * `?jugador=Arcan&meses=12&minimo=5&todas=1&personaje=123`.
  *
  * Motivo: cada carta enlaza a su ficha (/mesa?ficha=…) y al volver la página
  * se monta de nuevo. Con los filtros en memoria volvían a 3 y 3 y el desglose
@@ -27,12 +27,24 @@ export interface FiltrosPersonajes {
    * que se lee como false.
    */
   todas: boolean;
+  /**
+   * `excelID` de la carta elegida en el buscador, o null. Que exista en el
+   * catálogo lo comprueba la página (un id que ya no está se ignora).
+   */
+  personaje: number | null;
 }
 
 /** Entero dentro de [min, max]; lo que no es un entero da el defecto. */
 export function acotar(valor: string | null, min: number, max: number, defecto: number): number {
   if (valor === null || !/^\s*-?\d+\s*$/.test(valor)) return defecto;
   return Math.max(min, Math.min(max, parseInt(valor, 10)));
+}
+
+/** Un `excelID` válido (entero de 1 a 2.147.483.647, columna integer) o null. */
+function leerExcelId(valor: string | null): number | null {
+  if (valor === null || !/^\d{1,10}$/.test(valor.trim())) return null;
+  const n = parseInt(valor, 10);
+  return n >= 1 && n <= 2147483647 ? n : null;
 }
 
 export function leerFiltros(search: string): FiltrosPersonajes {
@@ -43,6 +55,7 @@ export function leerFiltros(search: string): FiltrosPersonajes {
     meses: acotar(p.get("meses"), MESES_MIN, MESES_MAX, MESES_POR_DEFECTO),
     minimo: acotar(p.get("minimo"), MINIMO_MIN, MINIMO_MAX, MINIMO_POR_DEFECTO),
     todas: jugador !== null && p.get("todas") === "1",
+    personaje: leerExcelId(p.get("personaje")),
   };
 }
 
@@ -62,6 +75,8 @@ export function conFiltros(search: string, cambios: Partial<FiltrosPersonajes>):
   if (cambios.minimo !== undefined)
     poner("minimo", cambios.minimo === MINIMO_POR_DEFECTO ? null : String(cambios.minimo));
   if (cambios.todas !== undefined) poner("todas", cambios.todas ? "1" : null);
+  if ("personaje" in cambios)
+    poner("personaje", cambios.personaje == null ? null : String(cambios.personaje));
   const texto = p.toString();
   return texto ? `?${texto}` : "";
 }

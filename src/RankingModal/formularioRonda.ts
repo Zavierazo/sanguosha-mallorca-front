@@ -1,9 +1,14 @@
 import type { JsonSchema } from "@jsonforms/core";
 import type { GameScore, PlayerScore } from "../Ranking/tipos";
+import { FASE_DUELO, FASE_TRIO_LEAL, FASE_TRIO_REBELDE, SIN_FASE } from "./config";
 import {
+  CAMPO_CUATRO_POR_ESPIA,
   CAMPO_DUELO_POR_ESPIA,
+  CAMPO_FASE_POR_ESPIA,
+  CAMPO_LEALES_POR_ESPIA,
   CAMPO_MATADOS_POR_ESPIA,
   CAMPO_QUIEN_MATO_AL_REY,
+  CAMPO_REBELDES_POR_ESPIA,
   CAMPO_TRIO_POR_ESPIA,
   claveEspia,
   ROL_DE_ABREVIATURA,
@@ -55,7 +60,39 @@ export const PROPIEDADES_DATOS_ADICIONALES = {
     type: "boolean",
     title: "Dead spy reached the final trio (king + spy + spy)?",
   },
+  // Sistema 2026 (config2026.ts). La fase (`spyFinalStage`) va aparte: sus
+  // opciones dependen de la mesa (esquemaDatosAdicionales).
+  loyalDeathOnSpyDeath: {
+    type: "integer",
+    title: "How many loyalists were dead when the spy died?",
+  },
+  rebelDeathOnSpyDeath: {
+    type: "integer",
+    title: "How many rebels were dead when the spy died? (ignored if the spy is alive)",
+  },
+  spyLastFourLoyalDead: {
+    type: "boolean",
+    title: "Spy reached the last four players with a loyalist already dead?",
+  },
+  firstRoundWin: {
+    type: "boolean",
+    title: "Game ended in the first round?",
+  },
 };
+
+/** Cómo se lee cada fase del espía en los desplegables. */
+const TITULO_FASE: Readonly<Record<string, string>> = {
+  [SIN_FASE]: "None",
+  [FASE_DUELO]: "Final duel (king + spy)",
+  [FASE_TRIO_LEAL]: "Final trio king + loyalist + spy",
+  [FASE_TRIO_REBELDE]: "Final trio king + spy + rebel",
+};
+
+/** Las opciones del desplegable de la fase: las de la mesa y "None" al final. */
+const opcionesFase = (fases: readonly string[]) => [
+  ...fases.map((fase) => ({ const: fase, title: TITULO_FASE[fase] ?? fase })),
+  { const: SIN_FASE, title: TITULO_FASE[SIN_FASE] },
+];
 
 const esObjetoPlano = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -91,11 +128,21 @@ export function datosConEspias<T extends DatosAdicionales>(datos: T, espias: rea
   if (espias.length !== 2) return datos;
   const trio: Record<string, boolean> = {};
   const matados: Record<string, number> = {};
+  // Los de 2026 (en los demás sistemas no se preguntan y no cuentan).
+  const fase: Record<string, string> = {};
+  const leales: Record<string, number> = {};
+  const rebeldes: Record<string, number> = {};
+  const cuatro: Record<string, boolean> = {};
+  const numero = (v: unknown) => (typeof v === "number" ? v : 0);
   for (const nombre of espias) {
     const k = claveEspia(nombre);
     trio[k] = datos.trioFinalPorEspia?.[k] === true;
-    const m = datos.rebeldesMatadosPorEspia?.[k];
-    matados[k] = typeof m === "number" ? m : 0;
+    matados[k] = numero(datos.rebeldesMatadosPorEspia?.[k]);
+    const f = datos.faseFinalPorEspia?.[k];
+    fase[k] = typeof f === "string" ? f : SIN_FASE;
+    leales[k] = numero(datos.lealesMuertosPorEspia?.[k]);
+    rebeldes[k] = numero(datos.rebeldesMuertosPorEspia?.[k]);
+    cuatro[k] = datos.ultimosCuatroPorEspia?.[k] === true;
   }
   const duelo =
     typeof datos.espiaDueloFinal === "string" && espias.includes(datos.espiaDueloFinal)
@@ -106,6 +153,10 @@ export function datosConEspias<T extends DatosAdicionales>(datos: T, espias: rea
     [CAMPO_DUELO_POR_ESPIA]: duelo,
     [CAMPO_TRIO_POR_ESPIA]: trio,
     [CAMPO_MATADOS_POR_ESPIA]: matados,
+    [CAMPO_FASE_POR_ESPIA]: fase,
+    [CAMPO_LEALES_POR_ESPIA]: leales,
+    [CAMPO_REBELDES_POR_ESPIA]: rebeldes,
+    [CAMPO_CUATRO_POR_ESPIA]: cuatro,
   };
 }
 
@@ -398,8 +449,42 @@ export function uiEsquemaJugadores(
  * un campo vaciado y luego oculto (se cambió el ganador) bloqueaba Submit sin
  * nada en rojo, como pasaba con el `minimum: 0` que se quitó de estos campos.
  */
-function propiedadesPorEspia(espias: readonly string[], exigirMatados: boolean) {
+function propiedadesPorEspia(
+  espias: readonly string[],
+  requeridos: readonly string[],
+  fases: readonly string[]
+) {
+  const porEspia = (titulo: (nombre: string) => string, tipo: "integer" | "boolean") =>
+    Object.fromEntries(espias.map((nombre) => [claveEspia(nombre), { type: tipo, title: titulo(nombre) }]));
+  // Los recuentos, como el `spyRebelKilled` de un solo espía: vaciar el campo
+  // no vale 0. Sólo exigidos cuando se preguntan (ver arriba).
+  const exigir = (campo: string) =>
+    requeridos.includes(campo) ? { required: espias.map(claveEspia) } : {};
   return {
+    // 2026 (config2026.ts).
+    [CAMPO_FASE_POR_ESPIA]: {
+      type: "object",
+      properties: Object.fromEntries(
+        espias.map((nombre) => [
+          claveEspia(nombre),
+          { type: "string", title: `How far did ${nombre} get?`, oneOf: opcionesFase(fases) },
+        ])
+      ),
+    },
+    [CAMPO_LEALES_POR_ESPIA]: {
+      type: "object",
+      properties: porEspia((n) => `Loyalists dead when ${n} died`, "integer"),
+      ...exigir(CAMPO_LEALES_POR_ESPIA),
+    },
+    [CAMPO_REBELDES_POR_ESPIA]: {
+      type: "object",
+      properties: porEspia((n) => `Rebels dead when ${n} died (ignored if alive)`, "integer"),
+      ...exigir(CAMPO_REBELDES_POR_ESPIA),
+    },
+    [CAMPO_CUATRO_POR_ESPIA]: {
+      type: "object",
+      properties: porEspia((n) => `Did ${n} reach the last four players with a loyalist already dead?`, "boolean"),
+    },
     [CAMPO_DUELO_POR_ESPIA]: {
       type: "string",
       title: "Which spy reached the final duel?",
@@ -428,14 +513,28 @@ function propiedadesPorEspia(espias: readonly string[], exigirMatados: boolean) 
           { type: "integer", title: `Rebels killed by ${nombre}` },
         ])
       ),
-      // Como el `spyRebelKilled` de un solo espía: vaciar el campo no vale 0.
-      ...(exigirMatados ? { required: espias.map(claveEspia) } : {}),
+      ...exigir(CAMPO_MATADOS_POR_ESPIA),
     },
   };
 }
 
 /** Los campos con un control por espía (el resto, uno para toda la mesa). */
-const CAMPOS_CON_CONTROL_POR_ESPIA = new Set([CAMPO_TRIO_POR_ESPIA, CAMPO_MATADOS_POR_ESPIA]);
+const CAMPOS_CON_CONTROL_POR_ESPIA = new Set([
+  CAMPO_TRIO_POR_ESPIA,
+  CAMPO_MATADOS_POR_ESPIA,
+  CAMPO_FASE_POR_ESPIA,
+  CAMPO_LEALES_POR_ESPIA,
+  CAMPO_REBELDES_POR_ESPIA,
+  CAMPO_CUATRO_POR_ESPIA,
+]);
+
+/** Los campos que son desplegables y no autocompletar. */
+const CAMPOS_DESPLEGABLE = new Set([
+  CAMPO_DUELO_POR_ESPIA,
+  CAMPO_QUIEN_MATO_AL_REY,
+  CAMPO_FASE_POR_ESPIA,
+  "spyFinalStage",
+]);
 
 /**
  * El schema de los datos adicionales: sólo exige lo que pide el bando ganador
@@ -445,15 +544,23 @@ const CAMPOS_CON_CONTROL_POR_ESPIA = new Set([CAMPO_TRIO_POR_ESPIA, CAMPO_MATADO
 export function esquemaDatosAdicionales(
   requeridos: string[],
   espias: readonly string[] = [],
-  rebeldes: readonly string[] = []
+  rebeldes: readonly string[] = [],
+  fases: readonly string[] = []
 ) {
-  const base =
+  const conEspias =
     espias.length === 2
       ? {
           ...PROPIEDADES_DATOS_ADICIONALES,
-          ...propiedadesPorEspia(espias, requeridos.includes(CAMPO_MATADOS_POR_ESPIA)),
+          ...propiedadesPorEspia(espias, requeridos, fases),
         }
       : PROPIEDADES_DATOS_ADICIONALES;
+  // "How far did the spy get?" (2026, gana el Rey): las fases de la mesa.
+  const base = requeridos.includes("spyFinalStage")
+    ? {
+        ...conEspias,
+        spyFinalStage: { type: "string", title: "How far did the spy get?", oneOf: opcionesFase(fases) },
+      }
+    : conEspias;
   // "Who killed the King?" (2011, victoria rebelde): los rebeldes marcados.
   const properties = requeridos.includes(CAMPO_QUIEN_MATO_AL_REY)
     ? {
@@ -488,14 +595,15 @@ export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly
           ? espias.map((nombre) => ({
               type: "Control",
               scope: `#/properties/${requiredField}/properties/${claveEspia(nombre)}`,
+              ...(CAMPOS_DESPLEGABLE.has(requiredField) ? { options: { autocomplete: false } } : {}),
             }))
           : [
               {
                 type: "Control",
                 scope: `#/properties/${requiredField}`,
                 // Un desplegable y no un autocompletar (el espía del duelo,
-                // quién mató al Rey).
-                ...(requiredField === CAMPO_DUELO_POR_ESPIA || requiredField === CAMPO_QUIEN_MATO_AL_REY
+                // quién mató al Rey, la fase del espía).
+                ...(CAMPOS_DESPLEGABLE.has(requiredField)
                   ? { options: { autocomplete: false } }
                   : {}),
               },

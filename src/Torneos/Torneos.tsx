@@ -310,8 +310,12 @@ const Torneos = () => {
           <div className="mt-6 space-y-1 text-xs text-slate-500">
             <p>
               Sólo aparece quien haya ganado al menos un torneo completo. El
-              ganador de un torneo es quien más puntos suma; si hay empate,
-              decide la mejor partida, luego las partidas ganadas.
+              ganador de un torneo es quien más puntos suma. Si hay empate,
+              deciden, por este orden: la mejor partida; la mejor partida de
+              espía, de Rey y de leal; las partidas jugadas de espía, de Rey y
+              de leal; las partidas ganadas; los puntos sin contar las partidas
+              perdidas de Rey, leal o rebelde; y, si siguen empatados, el orden
+              alfabético.
             </p>
             <p>
               Aquí cuentan todas las partidas del torneo, también las de cuatro

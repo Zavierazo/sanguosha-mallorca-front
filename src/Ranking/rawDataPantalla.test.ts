@@ -5,7 +5,7 @@ import { buildFilas, emparejarFilas, personajesSinResolver } from "../supabase/c
 import { rondasDeTorneo } from "./continuarTorneo";
 import { formatRawData, parseRawData, type RawDataPartida } from "./formatoRawData";
 import { NIVELES_PARTIDA } from "./niveles";
-import { SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
+import { SISTEMA_ACTUAL, SISTEMAS_CON_REGLAS } from "../RankingModal/sistemas";
 import type { PlayerScore } from "./tipos";
 import {
   filasRawData,
@@ -55,7 +55,7 @@ const RONDA: PlayerScore[] = [
 function ciclo(playerScores: PlayerScore[][], catalogoImportador: Personaje[] | null) {
   const partida: RawDataPartida = {
     fecha: "2026-12-01",
-    scoringSystem: "2024-01-01",
+    scoringSystem: SISTEMA_ACTUAL,
     torneoId: null,
     descripcion: "",
     jugadores: JUGADORES,

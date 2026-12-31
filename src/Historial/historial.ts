@@ -215,6 +215,18 @@ export function fechaDeRonda(torneo: TorneoHistorial, ronda: RondaHistorial): st
   return ronda.fecha !== null && ronda.fecha !== torneo.fecha ? ronda.fecha : null;
 }
 
+/**
+ * El torneo de `?torneo=N`: el enlace que pone el aviso de Telegram de
+ * `avisar-partida` al guardar. Sólo dígitos y mayor que 0; cualquier otra
+ * cosa es como no traer parámetro.
+ */
+export function leerTorneoEnlace(search: string): number | null {
+  const valor = new URLSearchParams(search).get("torneo");
+  if (valor === null || !/^\d+$/.test(valor)) return null;
+  const n = Number(valor);
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 const FORMATO_FECHA = new Intl.DateTimeFormat("es-ES", {
   day: "numeric",
   month: "short",

@@ -124,6 +124,55 @@ export function topWinrate(
     .slice(0, n);
 }
 
+export interface CartaBuscada {
+  /** Null si nadie ha jugado esta carta. */
+  carta: EstadisticaCarta | null;
+  /** Su puesto (desde 1) en el ranking de win-rate; null si no llega al mínimo. */
+  puesto: number | null;
+  /** Cuántas cartas entran en el ranking (llegan al mínimo), contándola a ella. */
+  total: number;
+}
+
+/**
+ * La carta que se busca en la página, por su `excelID` del Excel.
+ *
+ * El top agrupa por `personaje_id` (la fila de `personajes`), pero varias
+ * filas pueden compartir `excel_id`: si el Excel cambia un campo de la clave,
+ * la siguiente partida crea otra fila (BD, script 28). Lo que se elige en el
+ * buscador es la carta del Excel, así que aquí se suman todas; los datos que
+ * se enseñan (expansión, versión) son los de la fila más reciente.
+ *
+ * El puesto se cuenta en el ranking de `topWinrate` (mismo mínimo y mismo
+ * orden), con esta carta ya sumada en lugar de sus filas sueltas.
+ */
+export function estadisticaDeCarta(
+  filas: readonly FilaPersonajeJugador[],
+  excelId: number,
+  minimo: number
+): CartaBuscada {
+  const suyas = filas.filter((f) => f.excel_id === excelId);
+  const resto = sumarPorCarta(filas.filter((f) => f.excel_id !== excelId));
+  let carta: EstadisticaCarta | null = null;
+  if (suyas.length > 0) {
+    const reciente = suyas.reduce((a, b) => (b.personaje_id > a.personaje_id ? b : a));
+    [carta] = sumarPorCarta(
+      suyas.map((f) => ({
+        ...f,
+        personaje_id: reciente.personaje_id,
+        nombre: reciente.nombre,
+        servidor: reciente.servidor,
+        expansion: reciente.expansion,
+        version: reciente.version,
+      }))
+    );
+  }
+  const ranking = (carta ? [...resto, carta] : resto)
+    .filter((c) => c.partidas >= minimo)
+    .sort(porWinrate);
+  const indice = carta ? ranking.indexOf(carta) : -1;
+  return { carta, puesto: indice >= 0 ? indice + 1 : null, total: ranking.length };
+}
+
 /** Para cada jugador activo, su carta más jugada y la de mejor win-rate. */
 export function porJugador(
   filas: readonly FilaPersonajeJugador[],

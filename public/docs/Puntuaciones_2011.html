@@ -7,6 +7,9 @@
 <!--
   Written by hand from src/RankingModal/config2011.ts. If a number changes there, change it here too: nothing
   checks that they match.
+
+  Each "N players" block is a <section id="jugadores-N">: the Mesa and Ranking
+  show only that table (src/RankingModal/tablaJugadores.ts). Keep the ids.
 -->
 <style>
   body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0 auto; padding: 1rem; max-width: 46rem; color: #1f2937; line-height: 1.4; }
@@ -54,6 +57,7 @@ Unlike the later systems, every player also scores his own kills.</p>
   <li>With 10 players there are two spies. If a spy wins, the other one scores 0. Only the spy who reached the final duel scores it.</li>
 </ul>
 
+<section id="jugadores-5">
 <h2>5 players</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -62,7 +66,9 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>6 (2 rebels alive), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 5, otherwise 0</td><td>1 alive, 0 dead</td><td>14</td></tr>
 </table>
+</section>
 
+<section id="jugadores-6">
 <h2>6 players</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -71,7 +77,9 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>9 (3 rebels alive), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 6, otherwise 0</td><td>1 alive, 0 dead</td><td>16</td></tr>
 </table>
+</section>
 
+<section id="jugadores-7">
 <h2>7 players</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -80,7 +88,9 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>9 (3 rebels alive), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 7, otherwise 0</td><td>1 alive, 0 dead</td><td>18</td></tr>
 </table>
+</section>
 
+<section id="jugadores-8">
 <h2>8 players</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -89,7 +99,9 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 8, otherwise 0</td><td>1 alive, 0 dead</td><td>20</td></tr>
 </table>
+</section>
 
+<section id="jugadores-9">
 <h2>9 players</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -98,7 +110,9 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 9, otherwise 0</td><td>1 alive, 0 dead</td><td>22</td></tr>
 </table>
+</section>
 
+<section id="jugadores-10">
 <h2>10 players (two spies)</h2>
 <table>
   <tr><th></th><th>King wins</th><th>Rebels win</th><th>Spy wins</th></tr>
@@ -107,6 +121,7 @@ Unlike the later systems, every player also scores his own kills.</p>
   <tr><td>Rebel</td><td>0</td><td>12 (4 rebels alive), 9 (3), 6 (2), 3 (1), 0 (0)</td><td>0</td></tr>
   <tr><td>Spy</td><td>Final duel 10, otherwise 0</td><td>1 alive, 0 dead</td><td>24 (the other spy, 0)</td></tr>
 </table>
+</section>
 <p>All the numbers above are before kills.</p>
 </body>
 </html>

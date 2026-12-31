@@ -3,6 +3,7 @@ import type { Personaje } from "../../data";
 import {
   buscarJugador,
   desgloseJugador,
+  estadisticaDeCarta,
   indexarCatalogo,
   porJugador,
   resolverCarta,
@@ -282,6 +283,68 @@ describe("desgloseJugador", () => {
         j.mejorWinrate?.personajeId ?? null
       );
     }
+  });
+});
+
+describe("estadisticaDeCarta (el buscador)", () => {
+  // Acoplamiento con el top: el puesto que dice el buscador tiene que ser la
+  // fila en la que la carta sale en la tabla de encima. Si topWinrate cambia
+  // de mínimo u orden sin estadisticaDeCarta, este test falla.
+  it("una carta del top tiene de puesto su fila en la tabla", () => {
+    const filas = [
+      fila({ personaje_id: 1, nombre: "Zeta", partidas: 3, ganadas: 1 }),
+      fila({ personaje_id: 2, nombre: "Beta", partidas: 6, ganadas: 2 }),
+      fila({ personaje_id: 3, nombre: "Alfa", partidas: 3, ganadas: 1 }),
+      fila({ personaje_id: 4, nombre: "Gamma", rol: "R", partidas: 2, ganadas: 2 }),
+      fila({ personaje_id: 4, nombre: "Gamma", rol: "V", partidas: 1, ganadas: 1 }),
+      fila({ personaje_id: 5, nombre: "Eta", partidas: 2, ganadas: 2 }),
+    ];
+    for (const minimo of [1, 3]) {
+      const top = topWinrate(filas, minimo, Infinity);
+      top.forEach((c, i) => {
+        const r = estadisticaDeCarta(filas, c.excelId as number, minimo);
+        expect(r.puesto).toBe(i + 1);
+        expect(r.total).toBe(top.length);
+        expect(r.carta).toMatchObject({ partidas: c.partidas, ganadas: c.ganadas });
+      });
+    }
+  });
+
+  it("suma las filas de personajes con el mismo excel_id, con su desglose por rol", () => {
+    const r = estadisticaDeCarta(
+      [
+        fila({ personaje_id: 1, excel_id: 7, expansion: "Vieja", rol: "R", partidas: 2, ganadas: 1 }),
+        fila({ personaje_id: 9, excel_id: 7, expansion: "Nueva", rol: "R", partidas: 1, ganadas: 1 }),
+        fila({ personaje_id: 9, excel_id: 7, expansion: "Nueva", rol: "A", partidas: 1, ganadas: 0 }),
+        fila({ personaje_id: 2, partidas: 3, ganadas: 3 }),
+      ],
+      7,
+      3
+    );
+    expect(r.carta).toMatchObject({ partidas: 4, ganadas: 2, expansion: "Nueva" });
+    expect(r.carta?.porRol).toEqual({
+      R: { partidas: 3, ganadas: 2 },
+      L: null,
+      V: null,
+      A: { partidas: 1, ganadas: 0 },
+    });
+    // Sumada llega al mínimo (4 ≥ 3); cada fila suelta no llegaba.
+    expect([r.puesto, r.total]).toEqual([2, 2]);
+  });
+
+  it("bajo el mínimo sale la carta sin puesto, y no cuenta en el total", () => {
+    const r = estadisticaDeCarta(
+      [fila({ personaje_id: 1, partidas: 2, ganadas: 2 }), fila({ personaje_id: 2, partidas: 3 })],
+      10,
+      3
+    );
+    expect(r.carta).toMatchObject({ partidas: 2, ganadas: 2 });
+    expect([r.puesto, r.total]).toEqual([null, 1]);
+  });
+
+  it("una carta que nadie ha jugado da null", () => {
+    const r = estadisticaDeCarta([fila({ personaje_id: 1, partidas: 3 })], 999, 3);
+    expect([r.carta, r.puesto, r.total]).toEqual([null, null, 1]);
   });
 });
 

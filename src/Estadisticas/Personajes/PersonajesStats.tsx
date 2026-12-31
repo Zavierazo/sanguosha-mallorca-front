@@ -7,20 +7,21 @@ import { describeError, type Personaje } from "../../data";
 import { cargarPersonajes } from "../../data/catalogo";
 import CampoNumero from "../../ui/CampoNumero";
 import ErrorConexion from "../../ui/ErrorConexion";
+import { SelectorPersonaje } from "../../Ranking/SelectorPersonaje";
 import MiniaturaPersonaje from "./MiniaturaPersonaje";
 import CeldaWinrate from "./CeldaWinrate";
 import DesgloseJugador from "./DesgloseJugador";
+import TablaWinrate, { claseCabecera, claseColumnaFija } from "./TablaWinrate";
 import {
-  ROLES,
   buscarJugador,
   desgloseJugador,
+  estadisticaDeCarta,
   indexarCatalogo,
   porJugador,
   resolverCarta,
   topWinrate,
   type EstadisticaCarta,
   type FilaPersonajeJugador,
-  type Rol,
 } from "./agregarPersonajes";
 import {
   MESES_MAX,
@@ -51,18 +52,17 @@ import {
  * volver de una ficha lo deje todo como estaba; la URL es su única fuente.
  * Abrir otro jugador o cerrarlo vuelve a 10.
  *
+ * Encima del top, un buscador con el mismo selector del modal de ronda y de la
+ * Mesa (sin tramos de nivel: aquí no hay partida) enseña la fila de cualquier
+ * carta del Excel, sin mínimo, y su puesto en el ranking si llega al mínimo
+ * (`estadisticaDeCarta`). Cuenta toda la historia, como el top. La carta va en
+ * la URL (`personaje=<excelID>`).
+ *
  * No usa ../comun/graficos.tsx a propósito: importa @mui/x-charts, que esta
  * página no necesita.
  */
 
 const TAMANO_TOP = 10;
-
-const NOMBRE_ROL: Record<Rol, string> = {
-  R: "Rey",
-  L: "Leal",
-  V: "Rebelde",
-  A: "Espía",
-};
 
 const Seccion = ({
   id,
@@ -88,14 +88,16 @@ const SinDatos = ({ children }: { children: React.ReactNode }) => (
   <p className="py-8 text-center text-slate-500">{children}</p>
 );
 
-const claseCabecera = "px-3 py-2 text-xs font-semibold uppercase";
-/** Primera columna fija al hacer scroll horizontal en el móvil. */
-const claseColumnaFija = "sticky left-0 z-10 bg-white";
-
 const PersonajesStats = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const { jugador: jugadorPedido, meses, minimo, todas } = leerFiltros(location.search);
+  const {
+    jugador: jugadorPedido,
+    meses,
+    minimo,
+    todas,
+    personaje: personajePedido,
+  } = leerFiltros(location.search);
   // `replace`: cambiar un filtro o abrir un jugador no deja una entrada en el
   // historial (atrás tiene que salir de la página, no deshacer clics).
   const cambiarFiltros = (cambios: Partial<FiltrosPersonajes>) => {
@@ -187,6 +189,16 @@ const PersonajesStats = () => {
         ? null
         : desgloseJugador(filas, abierto, minimo, todas ? Infinity : TAMANO_TOP),
     [filas, abierto, minimo, todas]
+  );
+  // La carta del buscador. Un excelID de la URL que no está en el catálogo
+  // (o mientras el catálogo no ha llegado) se ignora: el selector no podría
+  // enseñarla.
+  const cartaBuscada =
+    personajePedido === null ? null : indice.porExcelId.get(personajePedido) ?? null;
+  const buscada = useMemo(
+    () =>
+      cartaBuscada === null ? null : estadisticaDeCarta(filas, cartaBuscada.excelId, minimo),
+    [filas, cartaBuscada, minimo]
   );
 
   // Al volver de una ficha la página se monta otra vez arriba del todo: en
@@ -282,7 +294,8 @@ const PersonajesStats = () => {
           {errorCatalogo && (
             <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800" role="status">
               {/* El mensaje ya dice qué ha fallado (../../data/catalogo.ts). */}
-              {errorCatalogo} Las tablas salen sin imagen y sin enlace a la ficha.
+              {errorCatalogo} Las tablas salen sin imagen y sin enlace a la ficha,
+              y no se puede buscar un personaje.
             </p>
           )}
 
@@ -310,6 +323,60 @@ const PersonajesStats = () => {
                 </p>
               )}
               <Seccion
+                id="buscar-personaje"
+                titulo="Buscar un personaje"
+                descripcion={
+                  <>
+                    El win-rate de una carta concreta, general y por rol, de
+                    todos los jugadores, aunque tenga menos partidas que el
+                    mínimo.
+                  </>
+                }
+              >
+                <div className="max-w-md">
+                  <SelectorPersonaje
+                    personajes={catalogo}
+                    sinTramos
+                    nivel={cartaBuscada?.nivel ?? 1}
+                    valor={cartaBuscada?.nombre ?? null}
+                    excelId={cartaBuscada?.excelId ?? null}
+                    onChange={(excelId) => cambiarFiltros({ personaje: excelId })}
+                    label="Personaje"
+                    ariaLabel="Buscar un personaje"
+                  />
+                </div>
+                {buscada && (
+                  <div className="mt-4">
+                    {buscada.carta === null ? (
+                      <SinDatos>Nadie ha jugado aún con esta carta.</SinDatos>
+                    ) : (
+                      <>
+                        <TablaWinrate
+                          filas={[{ carta: buscada.carta, numero: buscada.puesto }]}
+                          titulo="Win-rate de la carta buscada, general y por rol"
+                          miniatura={miniatura}
+                        />
+                        <p className="mt-2 text-sm text-slate-600" role="status">
+                          {buscada.puesto !== null ? (
+                            <>
+                              Puesto {buscada.puesto} de {buscada.total} en win-rate.
+                            </>
+                          ) : (
+                            <>
+                              No entra en el ranking de win-rate: tiene{" "}
+                              {buscada.carta.partidas}{" "}
+                              {buscada.carta.partidas === 1 ? "partida" : "partidas"} y el
+                              mínimo es {minimo}.
+                            </>
+                          )}
+                        </p>
+                      </>
+                    )}
+                  </div>
+                )}
+              </Seccion>
+
+              <Seccion
                 id="top-winrate"
                 titulo={`Los ${TAMANO_TOP} personajes con más win-rate`}
                 descripcion={
@@ -326,50 +393,11 @@ const PersonajesStats = () => {
                   // El mínimo ya lo dice la descripción, justo encima.
                   <SinDatos>Ninguna carta llega al mínimo.</SinDatos>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full border-collapse text-left text-sm">
-                      <caption className="sr-only">
-                        Personajes con más win-rate, general y por rol
-                      </caption>
-                      <thead>
-                        <tr className="border-b-2 border-slate-300 text-slate-600">
-                          <th scope="col" className={`${claseCabecera} ${claseColumnaFija} text-left`}>
-                            Personaje
-                          </th>
-                          <th scope="col" className={`${claseCabecera} text-right`}>
-                            General
-                          </th>
-                          {ROLES.map((rol) => (
-                            <th key={rol} scope="col" className={`${claseCabecera} text-right`}>
-                              {NOMBRE_ROL[rol]}
-                            </th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {top.map((c, i) => (
-                          <tr key={c.personajeId} className="border-t border-slate-200">
-                            <th scope="row" className={`${claseColumnaFija} px-3 py-1.5 font-normal`}>
-                              <span className="flex items-center gap-2">
-                                <span className="w-5 shrink-0 text-right text-xs text-slate-400">
-                                  {i + 1}
-                                </span>
-                                <span className="min-w-0 max-w-[12rem] sm:max-w-xs">{miniatura(c)}</span>
-                              </span>
-                            </th>
-                            <td className="px-3 py-1.5 text-right tabular-nums">
-                              <CeldaWinrate r={c} destacada />
-                            </td>
-                            {ROLES.map((rol) => (
-                              <td key={rol} className="px-3 py-1.5 text-right tabular-nums">
-                                <CeldaWinrate r={c.porRol[rol]} />
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  <TablaWinrate
+                    filas={top.map((carta, i) => ({ carta, numero: i + 1 }))}
+                    titulo="Personajes con más win-rate, general y por rol"
+                    miniatura={miniatura}
+                  />
                 )}
               </Seccion>
 

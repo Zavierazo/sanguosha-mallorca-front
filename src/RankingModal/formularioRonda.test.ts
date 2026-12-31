@@ -20,6 +20,7 @@ import {
   CAMPO_QUIEN_MATO_AL_REY,
   camposDatosAdicionales,
   claveEspia,
+  fasesEspiaDeRonda,
   nombresEspias,
   nombresRebeldes,
   puntuarRonda,
@@ -27,7 +28,10 @@ import {
   type DatosAdicionales,
   type JugadorRonda,
 } from "./puntos";
-import { REGLAS_ACTUALES as R2024, reglasDe } from "./sistemas";
+import { reglasDe } from "./sistemas";
+
+// Por su id y no REGLAS_ACTUALES: el actual pasa a ser 2026 el 1 de enero de 2027.
+const R2024 = reglasDe("2024-01-01")!;
 
 /*
  * El formulario de jugadores del modal de ronda. Dos acoplamientos que no se
@@ -407,3 +411,74 @@ describe("datos de cada espía: del formulario a los puntos", () => {
     expect(datosConEspias(base, espias)).toBe(base);
   });
 });
+
+/*
+ * Lo que se protege (sistema 2026): las opciones de "How far did the spy get?"
+ * salen de la tabla de cada mesa (el duelo sólo en 5 y 6, el trío con leal de
+ * 7 a 10), y con dos espías los controles de cada uno apuntan a datos que
+ * existen, que el schema acepta y que cuentan en los puntos. Si el desplegable
+ * ofreciera una fase que la tabla no paga, el espía se quedaría sin sus puntos
+ * y sólo lo diría la validación.
+ */
+describe("2026: las preguntas del espía en el formulario", () => {
+  const R2026 = reglasDe("2026-12-01")!;
+  const opciones = (schema: { properties: object }, campo: string) =>
+    ((schema.properties as Record<string, { oneOf: { const: string }[] }>)[campo]?.oneOf ?? []).map(
+      (o) => o.const
+    );
+  const mesaRey = (n: number, espias: number): JugadorRonda[] =>
+    Array.from({ length: n }, (_, i) => ({
+      rol: i === 0 ? "King" : i > n - 1 - espias ? "Spy" : i === 1 ? "Loyalist" : i === 2 && n >= 7 ? "Loyalist" : "Rebel",
+      vivo: i === 0,
+      nombre: i > n - 1 - espias ? (i === n - 1 ? "Dr. Bea" : "Ana") : `J${i}`,
+    }));
+
+  it("la fase: duelo en 6, trío con leal en 8, y None siempre", () => {
+    for (const [n, menor] of [[6, "Duel"], [8, "KingLoyalSpy"]] as const) {
+      const m = mesaRey(n, 1);
+      const campos = camposDatosAdicionales(R2026, m, "King");
+      const fases = fasesEspiaDeRonda(R2026, n, "King");
+      const schema = esquemaDatosAdicionales(campos, [], [], fases);
+      expect(opciones(schema, "spyFinalStage")).toEqual([menor, "KingSpyRebel", "None"]);
+      expect(createAjv().validate(schema, { ...base2026, spyFinalStage: "KingSpyRebel" })).toBe(true);
+    }
+  });
+
+  it("con dos espías, cada control apunta a un dato que existe y la fase de uno sólo le cuenta a él", () => {
+    const m = mesaRey(8, 2);
+    const espias = nombresEspias(m);
+    const campos = camposDatosAdicionales(R2026, m, "King");
+    const schema = esquemaDatosAdicionales(campos, espias, [], fasesEspiaDeRonda(R2026, 8, "King"));
+    const datos = datosConEspias(base2026, espias);
+    const ui = uiEsquemaDatosAdicionales(campos, espias);
+    const rutas = (ui.elements as { type: string; scope?: string }[])
+      .filter((e) => e.type === "Control")
+      .map((e) => (e.scope as string).replace(/^#\//, "").split("/").filter((_, i) => i % 2 === 1));
+    for (const r of rutas) {
+      const propiedad = r.length === 2
+        ? (schema.properties as unknown as Record<string, { properties: Record<string, unknown> }>)[r[0]].properties[r[1]]
+        : (schema.properties as Record<string, unknown>)[r[0]];
+      expect(propiedad).toBeDefined();
+      expect(r.reduce<unknown>((o, s) => (o as Record<string, unknown>)[s], datos)).toBeDefined();
+    }
+    expect(createAjv().validate(schema, datos)).toBe(true);
+
+    const clave = claveEspia("Dr. Bea");
+    const marcados = { ...datos, faseFinalPorEspia: { ...datos.faseFinalPorEspia, [clave]: "KingLoyalSpy" } };
+    const puntos = puntuarRonda(R2026, m, "King", marcados).map((p) => p.puntos);
+    expect(puntos.at(-1)! - puntos.at(-2)!).toBe(15);
+  });
+});
+
+const base2026: DatosAdicionales = {
+  loyalDeathOnLastRebelDeath: 0,
+  spyRebelKilled: 0,
+  spyFinalDuel: false,
+  spyFinalTrio: false,
+  spyDeadFinalTrio: false,
+  firstRoundWin: false,
+  spyFinalStage: "None",
+  loyalDeathOnSpyDeath: 0,
+  rebelDeathOnSpyDeath: 0,
+  spyLastFourLoyalDead: false,
+};

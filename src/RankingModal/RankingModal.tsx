@@ -30,8 +30,10 @@ import {
   materialCells,
 } from "@jsonforms/material-renderers";
 import { JsonForms } from "@jsonforms/react";
+import { SIN_FASE } from "./config";
 import {
   camposDatosAdicionales,
+  fasesEspiaDeRonda,
   nombresEspias,
   nombresRebeldes,
   puntuarRonda,
@@ -520,6 +522,23 @@ const RankingModal = ({
         : {}),
       // 2011: quién mató al Rey (lo normaliza `datosConAsesino`).
       ...(conKills ? { quienMatoAlRey: previousScore?.quienMatoAlRey ?? SIN_ASESINO } : {}),
+      // 2026 (config2026.ts). Siempre con valor: el schema los exige cuando se
+      // preguntan, y un borrador de antes no los trae.
+      firstRoundWin: previousScore?.firstRoundWin ?? false,
+      spyFinalStage: previousScore?.spyFinalStage ?? SIN_FASE,
+      loyalDeathOnSpyDeath: previousScore?.loyalDeathOnSpyDeath ?? 0,
+      rebelDeathOnSpyDeath: previousScore?.rebelDeathOnSpyDeath ?? 0,
+      spyLastFourLoyalDead: previousScore?.spyLastFourLoyalDead ?? false,
+      ...(previousScore?.faseFinalPorEspia ? { faseFinalPorEspia: previousScore.faseFinalPorEspia } : {}),
+      ...(previousScore?.lealesMuertosPorEspia
+        ? { lealesMuertosPorEspia: previousScore.lealesMuertosPorEspia }
+        : {}),
+      ...(previousScore?.rebeldesMuertosPorEspia
+        ? { rebeldesMuertosPorEspia: previousScore.rebeldesMuertosPorEspia }
+        : {}),
+      ...(previousScore?.ultimosCuatroPorEspia
+        ? { ultimosCuatroPorEspia: previousScore.ultimosCuatroPorEspia }
+        : {}),
     };
     return borrador ? ({ ...inicial, ...borrador.dinamicos } as DatosAdicionales) : inicial;
   });
@@ -684,14 +703,17 @@ const RankingModal = ({
     setDynamicData((actual) => datosConAsesino(actual, rebeldes));
   }, [claveRebeldes, conKills]);
 
+  // 2026: las opciones de "How far did the spy get?" (mismo array por tabla).
+  const fasesEspia = fasesEspiaDeRonda(reglas, players.length, playersData.winner);
   const dynamicDataSchema = useMemo(
     () =>
       esquemaDatosAdicionales(
         requeridos,
         claveEspias ? claveEspias.split("\u0000") : [],
-        claveRebeldes ? claveRebeldes.split("\u0000") : []
+        claveRebeldes ? claveRebeldes.split("\u0000") : [],
+        fasesEspia
       ),
-    [requeridos, claveEspias, claveRebeldes]
+    [requeridos, claveEspias, claveRebeldes, fasesEspia]
   );
   const dynamicDataUISchema = useMemo(
     () => uiEsquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
