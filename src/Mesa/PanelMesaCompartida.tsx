@@ -141,7 +141,7 @@ export default function PanelMesaCompartida({
   onCambiarMiPosicion,
 }: Props) {
   const automatica = mesa.modo === "automatico";
-  // El mazo que eligió el host (columna IMPRESO): en la compartida decide qué
+  // El mazo que eligió el host (columna Impreso_Por): en la compartida decide qué
   // cartas ofrece "Tu personaje". En la automática ya lo aplicó el reparto.
   const mazoDeMesa = mazoEfectivo(personajes, mesa.impreso);
   const [mio, setMio] = useState<MiAsiento | null>(() => leerMiAsiento(mesa.id));

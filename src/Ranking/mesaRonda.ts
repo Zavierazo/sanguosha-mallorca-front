@@ -31,7 +31,7 @@ export interface MesaRondaGuardada {
   nivel: number;
   isRanked: boolean;
   /**
-   * El mazo (columna IMPRESO) con que se creó, o null ("Todos"): el modal de
+   * El mazo (columna Impreso_Por) con que se creó, o null ("Todos"): el modal de
    * la ronda ofrece las mismas cartas que la mesa (../data/mazos.ts).
    */
   impreso: string | null;

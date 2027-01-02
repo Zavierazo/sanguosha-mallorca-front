@@ -131,7 +131,7 @@ export interface DatosNuevaMesa {
    */
   espias?: number;
   /**
-   * El mazo (columna IMPRESO), o null: "Todos". Se guarda en la mesa para que
+   * El mazo (columna Impreso_Por), o null: "Todos". Se guarda en la mesa para que
    * los móviles de los jugadores ofrezcan las mismas cartas (script 35).
    */
   impreso: string | null;

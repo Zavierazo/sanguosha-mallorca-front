@@ -415,7 +415,7 @@ const Ranking = () => {
   const [mesasRonda, setMesasRonda] = useLocalStorage<MesasPorRonda>("mesasRonda-v2", {});
 
   /**
-   * El mazo del desplegable del paso «Mesa de la ronda» (columna IMPRESO; null:
+   * El mazo del desplegable del paso «Mesa de la ronda» (columna Impreso_Por; null:
    * "Todos"). Se recuerda en el navegador: el host suele usar su móvil, y la
    * ronda siguiente (o la próxima sesión) propone el mismo. Sin mesa compartida
    * es el que usa el modal de la ronda; con mesa, el de la mesa.

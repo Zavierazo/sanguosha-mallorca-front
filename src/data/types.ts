@@ -155,7 +155,7 @@ export interface Personaje {
    */
   practicoOffline?: string | null;
   /**
-   * Columna opcional `IMPRESO`: los jugadores que tienen esta carta impresa
+   * Columna opcional `Impreso_Por`: los jugadores que tienen esta carta impresa
    * (separados por "," en el Excel), recortados y sin repetir (sin distinguir
    * mayúsculas). Sin la clave si la celda está vacía: la carta sólo sale con el
    * mazo "Todos". Ver ./mazos.ts.

@@ -12,7 +12,7 @@ import { claveDinastia, separarHibrida } from "./dinastias";
  *
  *   * Mazo general: las cartas del tramo del nivel de la partida (las mismas
  *     que el selector sugiere primero, `rangoSugerido`) del mazo de la mesa
- *     (IMPRESO) y sin nada en "Práctico offline" (../data/mazos.ts),
+ *     (Impreso_Por) y sin nada en "Práctico offline" (../data/mazos.ts),
  *     barajadas con el peso de dinastías.
  *   * Mazo de reyes: las de ese mismo conjunto con isRuler, barajadas sin
  *     peso (decisión del cliente). También están en el mazo general, como

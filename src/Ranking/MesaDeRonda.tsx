@@ -52,7 +52,7 @@ interface Props {
   /** El catálogo, o null si no ha cargado: sin él no hay reparto automático. */
   personajes: Personaje[] | null;
   /**
-   * El mazo del desplegable (columna IMPRESO), ya comprobado contra el
+   * El mazo del desplegable (columna Impreso_Por), ya comprobado contra el
    * catálogo. Lo recuerda Ranking (`mazoMesa-v1`).
    */
   mazo: MazoEfectivo;
@@ -96,7 +96,7 @@ export function mensajeMesaTelegram(
  * de personaje»; ver NOMBRE_MODO_MESA).
  *
  * El host elige rey, nivel, ranked, (con 6 y 8 jugadores) espías y el mazo
- * de personajes (columna IMPRESO: ../data/mazos.ts), y crea la
+ * de personajes (columna Impreso_Por: ../data/mazos.ts), y crea la
  * mesa (un enlace fijo para toda la ronda). Cada jugador pone allí su rol y su
  * personaje; aquí se ve cuántos van listos. «✍️ Cerrar la ronda» abre el modal
  * de la ronda, que toma de la mesa el rey, el nivel, el ranked, los
@@ -344,7 +344,7 @@ export default function MesaDeRonda({
         )}
         {/*
           Qué cartas se ofrecen: las impresas por ese jugador (columna
-          IMPRESO). Vale para la mesa y, sin mesa, para el modal. Sin
+          Impreso_Por). Vale para la mesa y, sin mesa, para el modal. Sin
           catálogo no se sabe qué mazos hay: deshabilitado con el recordado.
         */}
         <label className="flex items-center gap-2 text-sm font-medium">

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { createAjv } from "@jsonforms/core";
+import { createAjv, isEnabled, type UISchemaElement } from "@jsonforms/core";
 import { playerScoreVacio } from "../Ranking/rawDataPantalla";
 import type { GameScore, PlayerScore } from "../Ranking/tipos";
 import {
   conRey,
   datosConBorrador,
   datosConEspias,
+  datosConUltimosCuatro,
   datosInicialesJugadores,
   esquemaDatosAdicionales,
   jugadoresParaBorrador,
@@ -21,6 +22,7 @@ import {
   camposDatosAdicionales,
   claveEspia,
   fasesEspiaDeRonda,
+  ultimosCuatroImplicitoDeRonda,
   nombresEspias,
   nombresRebeldes,
   puntuarRonda,
@@ -467,6 +469,118 @@ describe("2026: las preguntas del espía en el formulario", () => {
     const marcados = { ...datos, faseFinalPorEspia: { ...datos.faseFinalPorEspia, [clave]: "KingLoyalSpy" } };
     const puntos = puntuarRonda(R2026, m, "King", marcados).map((p) => p.puntos);
     expect(puntos.at(-1)! - puntos.at(-2)!).toBe(15);
+  });
+});
+
+/*
+ * Lo que se protege: "Spy reached the last four players with a loyalist
+ * already dead?" se marca sola y queda bloqueada mientras la fase la implique
+ * (decisión del cliente): el trío Rey + espía + rebelde de 7 a 10, el trío
+ * Rey + leal + espía en 9 y 10, y el trío cuando ganan los rebeldes. La marca
+ * (`datosConUltimosCuatro`) y el bloqueo (la regla del uischema) salen de la
+ * misma tabla; si se separan, la casilla quedaría bloqueada sin marcar, o
+ * marcada y editable.
+ */
+describe("2026: la casilla de los últimos cuatro, marcada y bloqueada por la fase", () => {
+  const R2026 = reglasDe("2026-12-01")!;
+  const ajv = createAjv();
+  const control = (ui: { elements: unknown[] }, scope: string) =>
+    (ui.elements as UISchemaElement[]).find((e) => (e as { scope?: string }).scope === scope)!;
+  const bloqueada = (ui: { elements: unknown[] }, scope: string, datos: object) =>
+    !isEnabled(control(ui, scope), datos, "", ajv, undefined);
+  const mesa = (n: number, espias: number): JugadorRonda[] =>
+    Array.from({ length: n }, (_, i) => ({
+      rol: i === 0 ? "King" : i >= n - espias ? "Spy" : i <= (n >= 9 ? 3 : 2) ? "Loyalist" : "Rebel",
+      vivo: i === 0,
+      nombre: i >= n - espias ? (i === n - 1 ? "Dr. Bea" : "Ana") : `J${i}`,
+    }));
+
+  it.each([
+    [7, "KingSpyRebel", true],
+    [7, "KingLoyalSpy", false],
+    [8, "KingSpyRebel", true],
+    [8, "KingLoyalSpy", false],
+    [9, "KingLoyalSpy", true],
+    [10, "KingLoyalSpy", true],
+    [10, "None", false],
+  ])("gana el Rey, mesa de %i, fase %s: marcada y bloqueada = %s", (n, fase, implica) => {
+    const m = mesa(n, 1);
+    const implicito = ultimosCuatroImplicitoDeRonda(R2026, n, "King");
+    const ui = uiEsquemaDatosAdicionales(camposDatosAdicionales(R2026, m, "King"), [], implicito);
+    const datos = datosConUltimosCuatro(implicito, { ...base2026, spyFinalStage: fase });
+    expect(datos.spyLastFourLoyalDead).toBe(implica);
+    expect(bloqueada(ui, "#/properties/spyLastFourLoyalDead", datos)).toBe(implica);
+  });
+
+  it("ganan los rebeldes: el trío la marca y la bloquea; sin trío se puede tocar", () => {
+    const m = mesa(8, 1);
+    const implicito = ultimosCuatroImplicitoDeRonda(R2026, 8, "Rebel");
+    const ui = uiEsquemaDatosAdicionales(camposDatosAdicionales(R2026, m, "Rebel"), [], implicito);
+    const conTrio = datosConUltimosCuatro(implicito, { ...base2026, spyFinalTrio: true });
+    expect(conTrio.spyLastFourLoyalDead).toBe(true);
+    expect(bloqueada(ui, "#/properties/spyLastFourLoyalDead", conTrio)).toBe(true);
+    expect(bloqueada(ui, "#/properties/spyLastFourLoyalDead", base2026)).toBe(false);
+  });
+
+  it("en 5 y 6 no hay casilla ni nada que marcar", () => {
+    expect(ultimosCuatroImplicitoDeRonda(R2026, 6, "King")).toBeUndefined();
+    const d = { ...base2026, spyFinalStage: "KingSpyRebel" };
+    expect(datosConUltimosCuatro(undefined, d)).toBe(d);
+  });
+
+  it("con dos espías, cada casilla según la fase de su espía", () => {
+    const m = mesa(8, 2);
+    const espias = nombresEspias(m);
+    const implicito = ultimosCuatroImplicitoDeRonda(R2026, 8, "King");
+    const ui = uiEsquemaDatosAdicionales(camposDatosAdicionales(R2026, m, "King"), espias, implicito);
+    const completos = datosConEspias(base2026, espias);
+    const bea = claveEspia("Dr. Bea");
+    const ana = claveEspia("Ana");
+    const datos = datosConUltimosCuatro(
+      implicito,
+      { ...completos, faseFinalPorEspia: { ...completos.faseFinalPorEspia, [bea]: "KingSpyRebel" } },
+      espias
+    );
+    expect(datos.ultimosCuatroPorEspia).toEqual({ [ana]: false, [bea]: true });
+    expect(bloqueada(ui, `#/properties/ultimosCuatroPorEspia/properties/${bea}`, datos)).toBe(true);
+    expect(bloqueada(ui, `#/properties/ultimosCuatroPorEspia/properties/${ana}`, datos)).toBe(false);
+    // Ya marcada: los mismos datos (el efecto del modal no entra en bucle).
+    expect(datosConUltimosCuatro(implicito, datos, espias)).toBe(datos);
+  });
+});
+
+/*
+ * Lo que se protege: con dos espías y victoria rebelde, "Rebels dead when X
+ * died" sólo se enseña y se exige para el espía muerto. Si el schema lo
+ * exigiera también para el vivo (cuyo control no se ve), un campo vaciado
+ * bloquearía Submit sin nada en rojo.
+ */
+describe("2026: los rebeldes muertos de un espía vivo no se preguntan", () => {
+  const R2026 = reglasDe("2026-12-01")!;
+  it("con dos espías, sólo el control y el required del muerto", () => {
+    const m: JugadorRonda[] = [
+      { rol: "King", vivo: false, nombre: "Rey" },
+      { rol: "Loyalist", vivo: false, nombre: "L1" },
+      { rol: "Loyalist", vivo: false, nombre: "L2" },
+      { rol: "Rebel", vivo: true, nombre: "V1" },
+      { rol: "Rebel", vivo: false, nombre: "V2" },
+      { rol: "Rebel", vivo: false, nombre: "V3" },
+      { rol: "Spy", vivo: true, nombre: "Ana" },
+      { rol: "Spy", vivo: false, nombre: "Dr. Bea" },
+    ];
+    const espias = nombresEspias(m);
+    const campos = camposDatosAdicionales(R2026, m, "Rebel");
+    const ui = uiEsquemaDatosAdicionales(campos, espias, undefined, ["Ana"]);
+    const scopes = (ui.elements as { scope?: string }[]).map((e) => e.scope ?? "");
+    expect(scopes).toContain(`#/properties/rebeldesMuertosPorEspia/properties/${claveEspia("Dr. Bea")}`);
+    expect(scopes).not.toContain(`#/properties/rebeldesMuertosPorEspia/properties/${claveEspia("Ana")}`);
+
+    const schema = esquemaDatosAdicionales(campos, espias, [], [], ["Ana"]);
+    const datos = datosConEspias(base2026, espias);
+    const { [claveEspia("Ana")]: _vaciado, ...soloBea } = datos.rebeldesMuertosPorEspia ?? {};
+    void _vaciado;
+    expect(createAjv().validate(schema, { ...datos, rebeldesMuertosPorEspia: soloBea })).toBe(true);
+    expect(createAjv().validate(schema, { ...datos, rebeldesMuertosPorEspia: {} })).toBe(false);
   });
 });
 

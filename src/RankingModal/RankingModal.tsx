@@ -33,7 +33,11 @@ import { JsonForms } from "@jsonforms/react";
 import { SIN_FASE } from "./config";
 import {
   camposDatosAdicionales,
+  datosAcotados,
   fasesEspiaDeRonda,
+  maximosRonda,
+  ultimosCuatroImplicitoDeRonda,
+  type MaximosRonda,
   nombresEspias,
   nombresRebeldes,
   puntuarRonda,
@@ -50,13 +54,16 @@ import {
   datosConAsesino,
   datosConBorrador,
   datosConEspias,
+  datosConUltimosCuatro,
   datosInicialesJugadores,
   esquemaDatosAdicionales,
   esquemaJugadores,
   filasEnviadas,
   igualesPorValor,
   jugadoresParaBorrador,
+  killsAcotadas,
   killsDelFormulario,
+  killsMaximasDe,
   SIN_REQUERIDOS,
   uiEsquemaDatosAdicionales,
   uiEsquemaJugadores,
@@ -649,13 +656,6 @@ const RankingModal = ({
   /** Los errores de validación del pie: la de JsonForms resumida, y los de `validarRonda`. */
   const [additionalErrors, setAdditionalErrors] = useState<string[]>([]);
 
-  // Los schemas, en ./formularioRonda.ts. Memorizados: ver allí por qué.
-  const playerRoleSchema = useMemo(() => esquemaJugadores(players, conKills), [players, conKills]);
-  const playerRoleUISchema = useMemo(
-    () => uiEsquemaJugadores(players, aliveDesdeMesa, conKills),
-    [players, aliveDesdeMesa, conKills]
-  );
-
   /** Lo que `puntos.ts` necesita de cada jugador, en orden de asiento. */
   const jugadoresRonda = (): JugadorRonda[] =>
     players.map((player) => {
@@ -667,6 +667,45 @@ const RankingModal = ({
         ...(conKills ? { kills: typeof kills === "number" ? kills : 0 } : {}),
       };
     });
+
+  /*
+   * Hasta cuánto puede valer cada recuento (leales, rebeldes y espías
+   * muertos) y las kills de cada jugador (2011): las opciones de los
+   * desplegables. Como cadena para los memos: los schemas sólo cambian al
+   * tocar un rol o Alive?, no al escribir (el campo Personaje no pierde el foco).
+   */
+  const maximosActuales = maximosRonda(jugadoresRonda());
+  const claveMaximos = `${maximosActuales.leales}|${maximosActuales.rebeldes}|${maximosActuales.espias}`;
+  const killsMaximasActuales = conKills ? killsMaximasDe(players, jugadoresRonda(), maximosActuales) : null;
+  const claveKillsMaximas = killsMaximasActuales ? players.map((p) => killsMaximasActuales[p]).join("|") : "";
+  const maximos = useMemo<MaximosRonda>(() => {
+    const [leales, rebeldes, espias] = claveMaximos.split("|").map(Number);
+    return { leales, rebeldes, espias };
+  }, [claveMaximos]);
+  const killsMaximas = useMemo<Record<string, number> | undefined>(() => {
+    if (!claveKillsMaximas) return undefined;
+    const valores = claveKillsMaximas.split("|").map(Number);
+    return Object.fromEntries(players.map((p, i) => [p, valores[i]]));
+  }, [claveKillsMaximas, players]);
+
+  // Los schemas, en ./formularioRonda.ts. Memorizados: ver allí por qué.
+  const playerRoleSchema = useMemo(
+    () => esquemaJugadores(players, conKills, killsMaximas),
+    [players, conKills, killsMaximas]
+  );
+  const playerRoleUISchema = useMemo(
+    () => uiEsquemaJugadores(players, aliveDesdeMesa, conKills, killsMaximas),
+    [players, aliveDesdeMesa, conKills, killsMaximas]
+  );
+  // Un valor elegido que deja de ser posible (se revive a alguien, cambia un
+  // rol) baja a su máximo (decisión del cliente). Sin cambios, los mismos datos.
+  useEffect(() => {
+    setDynamicData((actual) => datosAcotados(actual, maximos));
+  }, [dynamicData, maximos]);
+  useEffect(() => {
+    if (!killsMaximas) return;
+    setPlayersData((actual) => killsAcotadas(players, actual, killsMaximas));
+  }, [playersData, killsMaximas, players]);
 
   // Ranking sólo abre el modal con 5 a 10 jugadores, que es donde hay tabla.
   // camposDatosAdicionales devuelve siempre el mismo array para el mismo
@@ -705,20 +744,44 @@ const RankingModal = ({
 
   // 2026: las opciones de "How far did the spy get?" (mismo array por tabla).
   const fasesEspia = fasesEspiaDeRonda(reglas, players.length, playersData.winner);
+  // 2026: los espías vivos, como cadena (no se les pregunta "Rebels dead when
+  // X died": cuentan los del final).
+  const claveEspiasVivos = jugadoresRonda()
+    .filter((j) => j.rol === "Spy" && j.vivo)
+    .map((j) => j.nombre ?? "")
+    .join("\u0000");
   const dynamicDataSchema = useMemo(
     () =>
       esquemaDatosAdicionales(
         requeridos,
         claveEspias ? claveEspias.split("\u0000") : [],
         claveRebeldes ? claveRebeldes.split("\u0000") : [],
-        fasesEspia
+        fasesEspia,
+        claveEspiasVivos ? claveEspiasVivos.split("\u0000") : [],
+        maximos
       ),
-    [requeridos, claveEspias, claveRebeldes, fasesEspia]
+    [requeridos, claveEspias, claveRebeldes, fasesEspia, claveEspiasVivos, maximos]
   );
+  // 2026: cuándo "last four with a loyalist dead" va marcada y bloqueada
+  // (mismo objeto por tabla).
+  const ultimosCuatro = ultimosCuatroImplicitoDeRonda(reglas, players.length, playersData.winner);
   const dynamicDataUISchema = useMemo(
-    () => uiEsquemaDatosAdicionales(requeridos, claveEspias ? claveEspias.split("\u0000") : []),
-    [requeridos, claveEspias]
+    () =>
+      uiEsquemaDatosAdicionales(
+        requeridos,
+        claveEspias ? claveEspias.split("\u0000") : [],
+        ultimosCuatro,
+        claveEspiasVivos ? claveEspiasVivos.split("\u0000") : [],
+        maximos
+      ),
+    [requeridos, claveEspias, ultimosCuatro, claveEspiasVivos, maximos]
   );
+  // La marca en cuanto la fase o el trío la implican (y los datos no cambian
+  // si ya estaba). La regla del uischema la deja bloqueada mientras tanto.
+  useEffect(() => {
+    const espias = claveEspias ? claveEspias.split("\u0000") : [];
+    setDynamicData((actual) => datosConUltimosCuatro(ultimosCuatro, actual, espias));
+  }, [dynamicData, ultimosCuatro, claveEspias]);
 
   /**
    * "Siguiente ronda" y "Guardar sesión" hacen lo mismo (validar, puntuar,

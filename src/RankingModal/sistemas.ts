@@ -2,7 +2,7 @@ import { ESPIA_NO_GANADOR_2024, pointByNumberPlayers, type IPointsMap } from "./
 import { puntos2011 } from "./config2011";
 import { puntos2020 } from "./config2020";
 import { puntos2021 } from "./config2021";
-import { puntos2026 } from "./config2026";
+import { ESPIA_NO_GANADOR_2026, puntos2026 } from "./config2026";
 
 /*
  * Los sistemas de puntuación (`torneo.scoring_system` en la BD) con los que el
@@ -48,14 +48,13 @@ export interface ReglasSistema {
 export const SISTEMA_ACTUAL = "2026-12-01";
 
 const SISTEMAS: Readonly<Record<string, ReglasSistema>> = {
-  // Para los torneos desde el 1 de enero de 2027. Pasa a ser el actual a mano
-  // (decisión del cliente): cambiar SISTEMA_ACTUAL y publicar ese día o después.
   "2026-12-01": {
     id: "2026-12-01",
     nombre: "2026",
     tabla: puntos2026,
-    // Con dos espías, el muerto que no gana cobra lo de 2024 (decisión del cliente).
-    espiaNoGanador: ESPIA_NO_GANADOR_2024,
+    // Con dos espías, el muerto que no gana cobra lo de 2024 salvo el trío de
+    // la mesa de 10 (+22; decisión del cliente).
+    espiaNoGanador: ESPIA_NO_GANADOR_2026,
     reglamento: { href: "/docs/Puntuaciones_2026.html", texto: "Puntuaciones 2026" },
     proteccionPrimeraRonda: 5,
   },

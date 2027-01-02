@@ -88,7 +88,7 @@ export interface MesaCompartida {
    */
   espias: number | null;
   /**
-   * El mazo de la mesa (columna IMPRESO: qué cartas se ofrecen, ver
+   * El mazo de la mesa (columna Impreso_Por: qué cartas se ofrecen, ver
    * ../data/mazos.ts), o null: "Todos". Null también en las mesas creadas
    * antes del script 35.
    */

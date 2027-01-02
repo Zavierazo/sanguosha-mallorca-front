@@ -23,7 +23,7 @@ export function leerEsStealth(valor: unknown): boolean {
 }
 
 /**
- * La celda `IMPRESO` ("Arcan, Miquel"): los nombres recortados, sin vacíos y
+ * La celda `Impreso_Por` ("Arcan, Miquel"): los nombres recortados, sin vacíos y
  * sin repetir sin distinguir mayúsculas (se queda la primera grafía). Vacía,
  * sin la clave.
  */
@@ -145,7 +145,7 @@ export async function parsearCatalogoPersonajes(
   const columnaRuler = encabezados.indexOf("isRuler");
   const columnaPracticoOffline = encabezados.indexOf("Práctico offline");
   // Quién tiene la carta impresa: el mazo de la mesa (./mazos.ts).
-  const columnaImpreso = encabezados.indexOf("IMPRESO");
+  const columnaImpreso = encabezados.indexOf("Impreso_Por");
   // El formato (negritas, colores) es decorativo: si no se puede leer (el
   // Excel guardado con otra herramienta, un XML que el lector no entiende),
   // las fichas salen en texto plano. Lo que no puede pasar es que tumbe el

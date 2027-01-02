@@ -31,11 +31,24 @@ import {
  *   (`proteccionPrimeraRonda` en ./sistemas.ts, la aplica puntuarRonda).
  *
  * Con dos espías se pregunta todo por espía y el espía muerto que no gana
- * cobra lo de 2024 (`ESPIA_NO_GANADOR_2024`).
+ * cobra `ESPIA_NO_GANADOR_2026` (abajo).
  *
  * La página de reglas, public/docs/Puntuaciones_2026.html, está escrita a mano
  * a partir de FILAS_2026: si cambia un número aquí, cambiarlo allí.
  */
+
+/**
+ * Lo que cobra el espía muerto cuando gana el otro espía: una base por mesa,
+ * más `trio` si llegó al trío final Rey + espía + espía. Lo de 2024
+ * (`ESPIA_NO_GANADOR_2024`) salvo el trío de la mesa de 10: 22 en lugar de 16
+ * (decisión del cliente). Una tabla propia, no la de 2024: cambiar una no debe
+ * cambiar la otra.
+ */
+export const ESPIA_NO_GANADOR_2026: Readonly<Record<number, { base: number; trio: number }>> = {
+  6: { base: 4, trio: 14 },
+  8: { base: 19, trio: 15 },
+  10: { base: 28, trio: 22 },
+};
 
 interface Fila2026 {
   /** La base del espía. */
@@ -70,8 +83,41 @@ export const FILAS_2026: Readonly<Record<number, Fila2026>> = {
 /** Un recuento del formulario: lo que no sea un entero cuenta como 0. */
 const entero = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) ? v : 0);
 
-const baseEspia = (f: Fila2026, d: PointsData): number =>
-  f.baseUltimosCuatro !== null && d.spyLastFourLoyalDead === true ? f.baseUltimosCuatro : f.base;
+/**
+ * Las fases que obligan a haber pasado por los últimos cuatro con algún leal
+ * muerto (decisión del cliente, 2026-12-16): cuando quedaban cuatro, el
+ * trío Rey + espía + rebelde deja fuera como mucho a un leal, y en las mesas
+ * con dos leales el otro ya había muerto; en 9 y 10 (tres leales) también el
+ * trío Rey + leal + espía. En 7 y 8 ese trío no: los cuatro últimos pudieron
+ * ser Rey + leal + leal + espía. Cuando ganan los rebeldes, su trío (Rey +
+ * espía + rebelde) también.
+ */
+function implicitoDe(n: number, f: Fila2026) {
+  if (f.baseUltimosCuatro === null) return undefined;
+  return {
+    fases: n >= 9 ? [FASE_TRIO_LEAL, FASE_TRIO_REBELDE] : [FASE_TRIO_REBELDE],
+    conTrio: true,
+  };
+}
+
+/**
+ * La base, con la de los últimos cuatro si se marcó la casilla o si la fase la
+ * implica (así puntúa bien aunque el formulario no la hubiera marcado).
+ */
+function baseEspia(
+  f: Fila2026,
+  d: PointsData,
+  implicito: { fases: readonly string[]; conTrio: boolean } | undefined,
+  fase: "rey" | "rebeldes"
+): number {
+  if (f.baseUltimosCuatro === null) return f.base;
+  const porFase =
+    implicito !== undefined &&
+    (fase === "rey"
+      ? implicito.fases.includes(d.spyFinalStage ?? "")
+      : implicito.conTrio && d.spyFinalTrio === true);
+  return d.spyLastFourLoyalDead === true || porFase ? f.baseUltimosCuatro : f.base;
+}
 
 function puntosFase(f: Fila2026, fase: string | null | undefined): number {
   if (fase === FASE_TRIO_REBELDE) return f.puntosTrioRebelde;
@@ -83,6 +129,7 @@ function mesa2026(n: number): IPointsMap[number] {
   const f = FILAS_2026[n];
   const t2024 = pointByNumberPlayers[n];
   const ultimosCuatro = f.baseUltimosCuatro !== null ? ["spyLastFourLoyalDead"] : [];
+  const implicito = implicitoDe(n, f);
   return {
     minRebel: t2024.minRebel,
     maxRebel: t2024.maxRebel,
@@ -95,8 +142,11 @@ function mesa2026(n: number): IPointsMap[number] {
       rebel: t2024.king.rebel,
       spy: {
         points: (d: PointsData) =>
-          baseEspia(f, d) + f.porLeal * entero(d.loyalDeathOnSpyDeath) + puntosFase(f, d.spyFinalStage),
+          baseEspia(f, d, implicito, "rey") +
+          f.porLeal * entero(d.loyalDeathOnSpyDeath) +
+          puntosFase(f, d.spyFinalStage),
       },
+      ...(implicito ? { ultimosCuatroImplicito: { fases: implicito.fases, conTrio: false } } : {}),
       required: [
         "loyalDeathOnLastRebelDeath",
         "loyalDeathOnSpyDeath",
@@ -113,11 +163,12 @@ function mesa2026(n: number): IPointsMap[number] {
         // Si el espía vive, los rebeldes muertos cuando murió el Rey: los del
         // final (la partida acaba con el Rey).
         points: (d: PointsData, jugador: DatosJugadorPuntos) =>
-          baseEspia(f, d) +
+          baseEspia(f, d, implicito, "rebeldes") +
           f.porRebelde * (jugador.vivo ? d.rebelDeath : entero(d.rebelDeathOnSpyDeath)) +
           (d.spyFinalTrio ? f.trioGananRebeldes : 0),
       },
       required: ["rebelDeathOnSpyDeath", "spyFinalTrio", ...ultimosCuatro, "firstRoundWin"],
+      ...(implicito ? { ultimosCuatroImplicito: { fases: [], conTrio: true } } : {}),
     },
     spy: {
       king: t2024.spy.king,

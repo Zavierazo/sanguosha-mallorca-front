@@ -68,7 +68,7 @@ describe("el Excel real (reglas, no contenido)", () => {
    *   - isRuler: el rey de la mesa automática se quedaría sin cartas de rey;
    *   - Práctico offline: entrarían en el reparto cartas que no se juegan;
    *   - Name_Pinyin / image: la Mesa sin nombres con tonos ni ilustraciones;
-   *   - IMPRESO: el desplegable "Mazo" de Ranking sólo tendría "Todos";
+   *   - Impreso_Por: el desplegable "Mazo" de Ranking sólo tendría "Todos";
    *   - Prefijo_EN: las SP y demás saldrían sin su prefijo en toda la web.
    * Por eso se exige que cada una aparezca en alguna carta.
    */

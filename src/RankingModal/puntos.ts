@@ -193,6 +193,7 @@ export function nombresRebeldes(jugadores: readonly JugadorRonda[]): string[] {
  */
 const conTrioEspiaMuerto = new WeakMap<readonly string[], string[]>();
 const conDatosPorEspia = new WeakMap<readonly string[], string[]>();
+const conEspiaVivo = new WeakMap<readonly string[], string[]>();
 
 /** Exactamente dos jugadores marcados de espía: entonces hay datos por espía. */
 export function hayDosEspias(jugadores: readonly JugadorRonda[]): boolean {
@@ -213,7 +214,19 @@ export function camposDatosAdicionales(
   sinCampos: string[] = []
 ): string[] {
   const base = configDeRonda(reglas, jugadores.length, ganador)?.required ?? sinCampos;
-  if (!hayDosEspias(jugadores)) return base;
+  if (!hayDosEspias(jugadores)) {
+    // 2026: con el espía vivo cuentan los rebeldes muertos del final (ya se
+    // saben por Alive?), así que no se pregunta. Con dos espías, el control
+    // del vivo se oculta en el formulario (uiEsquemaDatosAdicionales).
+    const espiaVivo = jugadores.some((j) => j.rol === "Spy" && j.vivo);
+    if (!espiaVivo || !base.includes("rebelDeathOnSpyDeath")) return base;
+    let sinMuertos = conEspiaVivo.get(base);
+    if (!sinMuertos) {
+      sinMuertos = base.filter((campo) => campo !== "rebelDeathOnSpyDeath");
+      conEspiaVivo.set(base, sinMuertos);
+    }
+    return sinMuertos;
+  }
   if (ganador === "Spy" && !reglas.espiaNoGanador[jugadores.length]) return base;
   const cache = ganador === "Spy" ? conTrioEspiaMuerto : conDatosPorEspia;
   let derivada = cache.get(base);
@@ -225,6 +238,20 @@ export function camposDatosAdicionales(
     cache.set(base, derivada);
   }
   return derivada;
+}
+
+/**
+ * Cuándo "Spy reached the last four players with a loyalist already dead?" se
+ * marca sola y no se puede desmarcar (`RoleConfig.ultimosCuatroImplicito`), o
+ * undefined si nunca (otros sistemas, mesas de 5 y 6, victoria del espía).
+ * El mismo objeto para la misma tabla: el modal memoriza el uischema por él.
+ */
+export function ultimosCuatroImplicitoDeRonda(
+  reglas: ReglasSistema,
+  numJugadores: number,
+  ganador: string | null | undefined
+): RoleConfig["ultimosCuatroImplicito"] {
+  return configDeRonda(reglas, numJugadores, ganador)?.ultimosCuatroImplicito;
 }
 
 /** Los nombres de los jugadores marcados de espía, en orden de asiento. */
@@ -244,6 +271,86 @@ export function claveEspia(nombre: string): string {
 
 /** Un recuento del formulario: lo que no sea un entero cuenta como 0. */
 const entero = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) ? v : 0);
+
+/**
+ * Hasta cuánto puede valer cada recuento del formulario, según los roles y
+ * Alive? marcados: los leales muertos (sin el Rey: cuando se pregunta, vivía o
+ * no cuenta), los rebeldes muertos y los espías muertos. De aquí salen las
+ * opciones de los desplegables (formularioRonda.ts) y los topes de
+ * `validarRonda`: si divergieran, un valor del desplegable no dejaría enviar.
+ */
+export interface MaximosRonda {
+  leales: number;
+  rebeldes: number;
+  espias: number;
+}
+
+export function maximosRonda(jugadores: readonly JugadorRonda[]): MaximosRonda {
+  return {
+    leales: contar(jugadores, ["Loyalist"], false),
+    rebeldes: contar(jugadores, ["Rebel"], false),
+    espias: contar(jugadores, ["Spy"], false),
+  };
+}
+
+/** Los recuentos de los datos adicionales y qué muertos cuentan (de la mesa o por espía). */
+const RECUENTOS: Readonly<Record<string, "leales" | "rebeldes">> = {
+  loyalDeathOnLastRebelDeath: "leales",
+  spyRebelKilled: "rebeldes",
+  loyalDeathOnSpyDeath: "leales",
+  rebelDeathOnSpyDeath: "rebeldes",
+  [CAMPO_MATADOS_POR_ESPIA]: "rebeldes",
+  [CAMPO_LEALES_POR_ESPIA]: "leales",
+  [CAMPO_REBELDES_POR_ESPIA]: "rebeldes",
+};
+
+/** Los campos que son recuentos por espía (objeto por `claveEspia`). */
+const RECUENTOS_POR_ESPIA = new Set([CAMPO_MATADOS_POR_ESPIA, CAMPO_LEALES_POR_ESPIA, CAMPO_REBELDES_POR_ESPIA]);
+
+/** El máximo de un recuento de los datos adicionales, o undefined si `campo` no lo es. */
+export function maximoRecuento(campo: string, m: MaximosRonda): number | undefined {
+  const tipo = RECUENTOS[campo];
+  return tipo === undefined ? undefined : m[tipo];
+}
+
+/**
+ * Las kills que puede tener un jugador (2011) según su rol: el bando del Rey
+ * mata rebeldes y espías; un rebelde, leales (el Rey va con "Who killed the
+ * King?") y espías; el espía no cobra kills. La suma de un bando se sigue
+ * comprobando al enviar (`erroresKills`).
+ */
+export function maximoKills(rol: string | null | undefined, m: MaximosRonda): number {
+  if (rol === "King" || rol === "Loyalist") return m.rebeldes + m.espias;
+  if (rol === "Rebel") return m.leales + m.espias;
+  return 0;
+}
+
+/**
+ * Los datos adicionales con cada recuento bajado a su máximo (de la mesa y de
+ * cada espía): al revivir a alguien o cambiar un rol, un valor elegido puede
+ * dejar de ser una opción del desplegable. Los mismos datos si no cambia nada
+ * (el modal lo aplica en un efecto).
+ */
+export function datosAcotados<T extends DatosAdicionales>(datos: T, m: MaximosRonda): T {
+  let siguiente: T = datos;
+  const registro = datos as unknown as Record<string, unknown>;
+  for (const campo of Object.keys(RECUENTOS)) {
+    const max = maximoRecuento(campo, m)!;
+    const valor = registro[campo];
+    if (RECUENTOS_POR_ESPIA.has(campo)) {
+      if (typeof valor !== "object" || valor === null) continue;
+      const porEspia = valor as Record<string, unknown>;
+      if (!Object.values(porEspia).some((v) => typeof v === "number" && v > max)) continue;
+      const recortado = Object.fromEntries(
+        Object.entries(porEspia).map(([k, v]) => [k, typeof v === "number" && v > max ? max : v])
+      );
+      siguiente = { ...siguiente, [campo]: recortado };
+    } else if (typeof valor === "number" && valor > max) {
+      siguiente = { ...siguiente, [campo]: max };
+    }
+  }
+  return siguiente;
+}
 
 /**
  * Las fórmulas del bando ganador. Sin ganador marcado se usa la del espía,
@@ -350,7 +457,8 @@ function errores2026(
   d: PointsData
 ): string[] {
   const errores: string[] = [];
-  const lealesMuertos = contar(jugadores, ["Loyalist"], false);
+  const maximos = maximosRonda(jugadores);
+  const lealesMuertos = maximos.leales;
   const leales = contar(jugadores, ["Loyalist"]);
   const fases = fasesEspiaDeRonda(reglas, jugadores.length, ganador);
   const espias = jugadores.filter((j) => j.rol === "Spy");
@@ -381,7 +489,7 @@ function errores2026(
     if (rebeldes !== undefined && !vivo) {
       if (rebeldes < 0) {
         errores.push(`Rebels dead when ${quien} died can't be negative`);
-      } else if (rebeldes > d.rebelDeath) {
+      } else if (rebeldes > maximos.rebeldes) {
         errores.push(`Rebels dead when ${quien} died can't be more than the dead rebels (${d.rebelDeath})`);
       }
     }
@@ -448,6 +556,8 @@ export function validarRonda(
   // ni entran en los puntos, y un valor que quedó en el formulario de antes no
   // debe impedir enviar.
   const pide = camposDatosAdicionales(reglas, jugadores, ganador);
+  // Los mismos topes que las opciones de los desplegables.
+  const maximos = maximosRonda(jugadores);
   const espias = nombresEspias(jugadores);
   if (pide.includes(CAMPO_DUELO_POR_ESPIA)) {
     const elegido = adicionales.espiaDueloFinal ?? SIN_ESPIA;
@@ -461,14 +571,14 @@ export function validarRonda(
     );
     if (matados.some((m) => m < 0)) {
       errors.push("Rebels killed by a spy can't be negative");
-    } else if (matados.reduce((a, b) => a + b, 0) > d.rebelDeath) {
+    } else if (matados.reduce((a, b) => a + b, 0) > maximos.rebeldes) {
       errors.push("The spies killed more rebels than rebels dead");
     }
   }
   if (pide.includes("spyRebelKilled")) {
     if (d.spyRebelKilled < 0) {
       errors.push("Rebels killed by the spy can't be negative");
-    } else if (d.spyRebelKilled > d.rebelDeath) {
+    } else if (d.spyRebelKilled > maximos.rebeldes) {
       errors.push("Spy killed more rebels than rebels dead");
     }
   }
@@ -476,7 +586,7 @@ export function validarRonda(
     // Sin el Rey: cuando murió el último rebelde el Rey seguía vivo (si no,
     // habrían ganado los rebeldes). Contarlo dejaría apuntar un leal de más,
     // y cada uno vale entre 5 y 9 puntos para cada rebelde.
-    const lealesMuertos = contar(jugadores, ["Loyalist"], false);
+    const lealesMuertos = maximos.leales;
     if (d.loyalDeathOnLastRebelDeath < 0) {
       errors.push("Loyalists dead when the last rebel died can't be negative");
     } else if (d.loyalDeathOnLastRebelDeath > lealesMuertos) {

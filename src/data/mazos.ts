@@ -2,7 +2,7 @@ import type { Personaje } from "./types";
 
 /*
  * El mazo de la mesa: qué cartas tiene impresas quien organiza (columna
- * IMPRESO del Excel). Decide las cartas que se ofrecen en los tres sitios donde
+ * Impreso_Por del Excel). Decide las cartas que se ofrecen en los tres sitios donde
  * se elige personaje, que tienen que coincidir (decisión del cliente):
  *
  *   * el modal de la ronda (RankingModal, campo Personaje);

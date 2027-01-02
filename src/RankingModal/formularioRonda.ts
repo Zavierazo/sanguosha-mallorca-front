@@ -14,8 +14,11 @@ import {
   ROL_DE_ABREVIATURA,
   SIN_ASESINO,
   SIN_ESPIA,
+  maximoKills,
+  maximoRecuento,
   type DatosAdicionales,
   type JugadorRonda,
+  type MaximosRonda,
   type PuntuacionJugador,
 } from "./puntos";
 
@@ -68,7 +71,7 @@ export const PROPIEDADES_DATOS_ADICIONALES = {
   },
   rebelDeathOnSpyDeath: {
     type: "integer",
-    title: "How many rebels were dead when the spy died? (ignored if the spy is alive)",
+    title: "How many rebels were dead when the spy died?",
   },
   spyLastFourLoyalDead: {
     type: "boolean",
@@ -160,6 +163,65 @@ export function datosConEspias<T extends DatosAdicionales>(datos: T, espias: rea
   };
 }
 
+type UltimosCuatroImplicito = { fases: readonly string[]; conTrio: boolean } | undefined;
+
+/**
+ * Los datos con "últimos cuatro con un leal muerto" marcado allí donde la fase
+ * lo implica (`ultimosCuatroImplicito` de la tabla): la casilla de la mesa y,
+ * con dos espías (`espias`), la de cada espía según SU fase y SU trío. Los
+ * mismos datos si no cambia nada. Nunca desmarca: al cambiar de fase la
+ * casilla vuelve a poderse tocar, con lo que tuviera.
+ */
+export function datosConUltimosCuatro<T extends DatosAdicionales>(
+  implicito: UltimosCuatroImplicito,
+  datos: T,
+  espias: readonly string[] = []
+): T {
+  if (!implicito) return datos;
+  const implica = (fase: unknown, trio: unknown) =>
+    (typeof fase === "string" && implicito.fases.includes(fase)) || (implicito.conTrio && trio === true);
+  let siguiente = datos;
+  if (implica(datos.spyFinalStage, datos.spyFinalTrio) && datos.spyLastFourLoyalDead !== true) {
+    siguiente = { ...siguiente, spyLastFourLoyalDead: true };
+  }
+  if (espias.length === 2) {
+    const cuatro = { ...(datos.ultimosCuatroPorEspia ?? {}) };
+    let cambia = false;
+    for (const nombre of espias) {
+      const k = claveEspia(nombre);
+      if (implica(datos.faseFinalPorEspia?.[k], datos.trioFinalPorEspia?.[k]) && cuatro[k] !== true) {
+        cuatro[k] = true;
+        cambia = true;
+      }
+    }
+    if (cambia) siguiente = { ...siguiente, [CAMPO_CUATRO_POR_ESPIA]: cuatro };
+  }
+  return siguiente;
+}
+
+/**
+ * La regla de JsonForms que bloquea la casilla de los últimos cuatro mientras
+ * la fase (o el trío) la implique: `faseScope` y `trioScope`, los de la mesa o
+ * los del espía.
+ */
+function reglaUltimosCuatro(implicito: UltimosCuatroImplicito, faseScope: string, trioScope: string) {
+  if (!implicito) return {};
+  const condiciones = [
+    ...(implicito.fases.length > 0
+      ? [{ scope: faseScope, schema: { enum: [...implicito.fases] }, failWhenUndefined: true }]
+      : []),
+    ...(implicito.conTrio ? [{ scope: trioScope, schema: { const: true }, failWhenUndefined: true }] : []),
+  ];
+  if (condiciones.length === 0) return {};
+  return {
+    rule: {
+      effect: "DISABLE",
+      // Con una sola condición, la condición tal cual; con dos, cualquiera de ellas.
+      condition: condiciones.length === 1 ? condiciones[0] : { type: "OR", conditions: condiciones },
+    },
+  };
+}
+
 /**
  * Los datos de "Who killed the King?" con un valor válido para los `rebeldes`
  * marcados ahora: el elegido si sigue siendo rebelde y, si no (o no había),
@@ -173,6 +235,35 @@ export function datosConAsesino<T extends DatosAdicionales>(datos: T, rebeldes: 
   const actual = datos.quienMatoAlRey;
   if (actual === SIN_ASESINO || (typeof actual === "string" && rebeldes.includes(actual))) return datos;
   return { ...datos, [CAMPO_QUIEN_MATO_AL_REY]: SIN_ASESINO };
+}
+
+/** Las kills que puede tener cada jugador (2011), por nombre, según su rol y los muertos. */
+export function killsMaximasDe(
+  players: readonly string[],
+  jugadores: readonly JugadorRonda[],
+  maximos: MaximosRonda
+): Record<string, number> {
+  return Object.fromEntries(players.map((p, i) => [p, maximoKills(jugadores[i]?.rol, maximos)]));
+}
+
+/**
+ * El formulario de jugadores con las kills de cada uno bajadas a su máximo
+ * (`killsMaximasDe`): al cambiar un rol o Alive?, un valor elegido puede dejar
+ * de ser una opción. Los mismos datos si no cambia nada.
+ */
+export function killsAcotadas<T extends Record<string, unknown>>(
+  players: readonly string[],
+  datos: T,
+  killsMaximas: Readonly<Record<string, number>>
+): T {
+  let siguiente: T = datos;
+  for (const p of players) {
+    const clave = claveKills(p);
+    const valor = datos[clave];
+    const max = killsMaximas[p] ?? 0;
+    if (typeof valor === "number" && valor > max) siguiente = { ...siguiente, [clave]: max };
+  }
+  return siguiente;
 }
 
 /** La clave de las kills de un jugador en el formulario de jugadores. */
@@ -310,7 +401,12 @@ export function datosConBorrador<T extends Record<string, unknown>>(
  * El schema del formulario de jugadores: ganador, y rol, vivo y personaje de
  * cada uno; con `conKills` (2011), también sus kills.
  */
-export function esquemaJugadores(players: string[], conKills = false): JsonSchema {
+export function esquemaJugadores(
+  players: string[],
+  conKills = false,
+  /** Las kills que puede tener cada jugador: con ellas, Kills es un desplegable. */
+  killsMaximas?: Readonly<Record<string, number>>
+): JsonSchema {
   return {
     type: "object",
     properties: players.reduce(
@@ -332,7 +428,14 @@ export function esquemaJugadores(players: string[], conKills = false): JsonSchem
           // Sin `minimum`: un negativo lo dice validarRonda en el pie (con
           // `minimum`, JsonForms lo marcaría en rojo aunque el campo esté
           // oculto, el del espía).
-          ...(conKills ? { [claveKills(player)]: { type: "integer" } } : {}),
+          ...(conKills
+            ? {
+                [claveKills(player)]: {
+                  type: "integer",
+                  ...(killsMaximas ? { oneOf: opcionesRecuento(killsMaximas[player] ?? 0) } : {}),
+                },
+              }
+            : {}),
         };
       },
       {
@@ -365,7 +468,12 @@ export function esquemaJugadores(players: string[], conKills = false): JsonSchem
 export function uiEsquemaJugadores(
   players: string[],
   aliveDesdeMesa: ReadonlySet<string> = new Set(),
-  conKills = false
+  conKills = false,
+  /**
+   * Las kills que puede tener cada jugador: Kills es un desplegable y, con
+   * máximo 0 (el espía, o sin muertos que pudiera causar), no se enseña.
+   */
+  killsMaximas?: Readonly<Record<string, number>>
 ) {
   return {
     type: "VerticalLayout",
@@ -407,12 +515,13 @@ export function uiEsquemaJugadores(
                   ? { options: { readonly: true } }
                   : {}),
               },
-              ...(conKills
+              ...(conKills && (!killsMaximas || (killsMaximas[player] ?? 0) > 0)
                 ? [
                     {
                       type: "Control",
                       scope: `#/properties/${claveKills(player)}`,
                       label: "Kills",
+                      ...(killsMaximas ? { options: { autocomplete: false } } : {}),
                       rule: {
                         effect: "HIDE",
                         condition: {
@@ -452,7 +561,8 @@ export function uiEsquemaJugadores(
 function propiedadesPorEspia(
   espias: readonly string[],
   requeridos: readonly string[],
-  fases: readonly string[]
+  fases: readonly string[],
+  espiasVivos: readonly string[]
 ) {
   const porEspia = (titulo: (nombre: string) => string, tipo: "integer" | "boolean") =>
     Object.fromEntries(espias.map((nombre) => [claveEspia(nombre), { type: tipo, title: titulo(nombre) }]));
@@ -478,8 +588,11 @@ function propiedadesPorEspia(
     },
     [CAMPO_REBELDES_POR_ESPIA]: {
       type: "object",
-      properties: porEspia((n) => `Rebels dead when ${n} died (ignored if alive)`, "integer"),
-      ...exigir(CAMPO_REBELDES_POR_ESPIA),
+      properties: porEspia((n) => `Rebels dead when ${n} died`, "integer"),
+      // Sólo los de los espías muertos: el del vivo no se enseña ni cuenta.
+      ...(requeridos.includes(CAMPO_REBELDES_POR_ESPIA)
+        ? { required: espias.filter((n) => !espiasVivos.includes(n)).map(claveEspia) }
+        : {}),
     },
     [CAMPO_CUATRO_POR_ESPIA]: {
       type: "object",
@@ -545,13 +658,17 @@ export function esquemaDatosAdicionales(
   requeridos: string[],
   espias: readonly string[] = [],
   rebeldes: readonly string[] = [],
-  fases: readonly string[] = []
+  fases: readonly string[] = [],
+  /** 2026: los espías vivos (sin "Rebels dead when X died"). */
+  espiasVivos: readonly string[] = [],
+  /** Los máximos de la mesa: con ellos, los recuentos son desplegables. */
+  maximos?: MaximosRonda
 ) {
   const conEspias =
     espias.length === 2
       ? {
           ...PROPIEDADES_DATOS_ADICIONALES,
-          ...propiedadesPorEspia(espias, requeridos, fases),
+          ...propiedadesPorEspia(espias, requeridos, fases, espiasVivos),
         }
       : PROPIEDADES_DATOS_ADICIONALES;
   // "How far did the spy get?" (2026, gana el Rey): las fases de la mesa.
@@ -575,14 +692,79 @@ export function esquemaDatosAdicionales(
         },
       }
     : base;
-  return { type: "object", properties, required: requeridos };
+  return {
+    type: "object",
+    properties: maximos ? conDesplegables(properties, maximos) : properties,
+    required: requeridos,
+  };
+}
+
+/** Las opciones de un recuento: de 0 a `max`. */
+export const opcionesRecuento = (max: number) =>
+  Array.from({ length: Math.max(0, max) + 1 }, (_, n) => ({ const: n, title: String(n) }));
+
+/**
+ * Las propiedades con cada recuento (de la mesa y de cada espía) convertido en
+ * desplegable de 0 a su máximo (`maximoRecuento`): sin teclado en el móvil y
+ * sin números imposibles (decisión del cliente).
+ */
+function conDesplegables<P extends Record<string, unknown>>(properties: P, m: MaximosRonda): P {
+  const salida: Record<string, unknown> = { ...properties };
+  for (const [campo, prop] of Object.entries(properties)) {
+    const max = maximoRecuento(campo, m);
+    if (max === undefined) continue;
+    const p = prop as { type?: string; properties?: Record<string, object> };
+    salida[campo] =
+      p.type === "object" && p.properties
+        ? {
+            ...p,
+            properties: Object.fromEntries(
+              Object.entries(p.properties).map(([k, v]) => [k, { ...v, oneOf: opcionesRecuento(max) }])
+            ),
+          }
+        : { ...p, oneOf: opcionesRecuento(max) };
+  }
+  return salida as P;
 }
 
 /**
  * El uischema de los datos adicionales: sólo se ven los que pide el bando
  * ganador. El trío y los rebeldes matados de cada espía, un control por espía.
  */
-export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly string[] = []) {
+export function uiEsquemaDatosAdicionales(
+  requeridos: string[],
+  espias: readonly string[] = [],
+  /** 2026: cuándo la casilla de los últimos cuatro se bloquea (marcada). */
+  ultimosCuatro: UltimosCuatroImplicito = undefined,
+  /**
+   * 2026: los espías vivos. Su "Rebels dead when X died" no se enseña: con el
+   * espía vivo cuentan los rebeldes muertos del final, que ya da Alive?.
+   */
+  espiasVivos: readonly string[] = [],
+  /**
+   * Los máximos de la mesa: los recuentos son desplegables y, con máximo 0,
+   * no se enseñan (valen 0; decisión del cliente).
+   */
+  maximos?: MaximosRonda
+) {
+  const visible = (campo: string) => !maximos || maximoRecuento(campo, maximos) !== 0;
+  const desplegable = (campo: string) =>
+    CAMPOS_DESPLEGABLE.has(campo) || (maximos !== undefined && maximoRecuento(campo, maximos) !== undefined);
+  // La casilla de los últimos cuatro, bloqueada mientras la fase o el trío la
+  // impliquen (`datosConUltimosCuatro` la marca): la de la mesa y la de cada espía.
+  const regla = (campo: string, clave?: string) => {
+    if (campo === "spyLastFourLoyalDead") {
+      return reglaUltimosCuatro(ultimosCuatro, "#/properties/spyFinalStage", "#/properties/spyFinalTrio");
+    }
+    if (campo === CAMPO_CUATRO_POR_ESPIA && clave !== undefined) {
+      return reglaUltimosCuatro(
+        ultimosCuatro,
+        `#/properties/${CAMPO_FASE_POR_ESPIA}/properties/${clave}`,
+        `#/properties/${CAMPO_TRIO_POR_ESPIA}/properties/${clave}`
+      );
+    }
+    return {};
+  };
   return {
     type: "VerticalLayout",
     elements: [
@@ -590,12 +772,15 @@ export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly
         type: "Label",
         text: "Additional data",
       },
-      ...requeridos.flatMap((requiredField) =>
+      ...requeridos.filter(visible).flatMap((requiredField) =>
         CAMPOS_CON_CONTROL_POR_ESPIA.has(requiredField)
-          ? espias.map((nombre) => ({
+          ? espias
+              .filter((nombre) => !(requiredField === CAMPO_REBELDES_POR_ESPIA && espiasVivos.includes(nombre)))
+              .map((nombre) => ({
               type: "Control",
               scope: `#/properties/${requiredField}/properties/${claveEspia(nombre)}`,
-              ...(CAMPOS_DESPLEGABLE.has(requiredField) ? { options: { autocomplete: false } } : {}),
+              ...(desplegable(requiredField) ? { options: { autocomplete: false } } : {}),
+              ...regla(requiredField, claveEspia(nombre)),
             }))
           : [
               {
@@ -603,9 +788,10 @@ export function uiEsquemaDatosAdicionales(requeridos: string[], espias: readonly
                 scope: `#/properties/${requiredField}`,
                 // Un desplegable y no un autocompletar (el espía del duelo,
                 // quién mató al Rey, la fase del espía).
-                ...(CAMPOS_DESPLEGABLE.has(requiredField)
+                ...(desplegable(requiredField)
                   ? { options: { autocomplete: false } }
                   : {}),
+                ...regla(requiredField),
               },
             ]
       ),

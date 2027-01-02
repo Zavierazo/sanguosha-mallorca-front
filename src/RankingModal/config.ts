@@ -73,6 +73,14 @@ export interface RoleConfig {
    * `SIN_FASE`. Sólo en las tablas que lo preguntan (2026, gana el Rey).
    */
   fasesEspia?: readonly string[];
+  /**
+   * Cuándo el espía llegó por fuerza a los últimos cuatro con algún leal
+   * muerto (`spyLastFourLoyalDead`, la "base 13" de 2026): con estas fases
+   * (`spyFinalStage`) o, con `conTrio`, si llegó al trío final
+   * (`spyFinalTrio`). Entonces la casilla se marca sola y no se puede
+   * desmarcar (decisión del cliente). Sólo en las tablas con base 13.
+   */
+  ultimosCuatroImplicito?: { fases: readonly string[]; conTrio: boolean };
 }
 
 /**
